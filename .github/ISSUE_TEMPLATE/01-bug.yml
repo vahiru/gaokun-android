@@ -46,8 +46,8 @@ body:
     attributes:
       label: Version / 版本
       description: |
-        If you can use adb, please paste the output of the command below. Otherwise, the release you installed (e.g. v1.0.0-rc.5) is enough.
-        能使用adb的话，请粘贴下面这条命令的输出；不方便的话，写明安装的版本（如v1.0.0-rc.5）即可。
+        If you can use adb, please paste the output of the command below. Otherwise, the release you installed (e.g. v1.0.0) is enough.
+        能使用adb的话，请粘贴下面这条命令的输出；不方便的话，写明安装的版本（如v1.0.0）即可。
         ```
         adb shell 'getprop ro.build.date.utc; getprop ro.vendor.gaokun3.version; uname -a'
         ```

@@ -176,7 +176,7 @@ Live安装器启动时通常会把安装文件全部读入内存，此后可以�
    bash scripts/google/gsf-android-id.sh <设备序列号>
    ```
 
-   （1.0.0-rc.4起设备序列号为本机真实序列号，脚本无参默认尝试`gaokun3`会连接失败。）这个ID存放在Google Play服务的私有目录中，读取需要root权限。请先安装ReSukiSU管理器，为Shell授予root权限，脚本会自动使用它。adb的设置方法见[常见问题](FAQ.zh-CN.md)。
+   （请务必传入`adb devices`显示的设备序列号；不传参数时脚本会默认尝试连接`gaokun3`。）这个ID存放在Google Play服务的私有目录中，读取需要root权限。请先安装ReSukiSU管理器，为Shell授予root权限，脚本会自动使用它。adb的设置方法见[常见问题](FAQ.zh-CN.md)。
 3. 用同一个Google账号打开<https://www.google.com/android/uncertified/>，填入这个ID并登记。
 4. 等待几分钟，然后清除Google Play商店的存储数据（也可以运行`adb shell pm clear com.android.vending`）。
 

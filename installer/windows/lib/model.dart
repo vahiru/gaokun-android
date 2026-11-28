@@ -214,7 +214,7 @@ class LiveCd {
   LiveCd(this.r);
   final Gk3Record r;
 
-  /// 标签版本：标签去掉 live-installer-v，形如 0.2.0-for-v1.0.0-rc.5（每个 ROM 发布后各出一版，见 .github/workflows/installer-live.yml）
+  /// 标签版本：标签去掉 live-installer-v，形如 0.2.0-for-v1.0.0（每个 ROM 发布后各出一版，见 .github/workflows/installer-live.yml）
   String get id => r['id'];
 
   /// 界面上显示的安装器版本（0.2.0）：一并写入的系统文件是最新版本或本地文件，"for"后面的 ROM 只决定 Live 系统用的内核
