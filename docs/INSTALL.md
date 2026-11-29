@@ -176,7 +176,7 @@ This system is not on Google's list of certified devices, so the Play Store show
    bash scripts/google/gsf-android-id.sh <adb-serial>
    ```
 
-   (Since 1.0.0-rc.4 the device reports its real serial number, so running the script without arguments fails because it defaults to `gaokun3`.) The ID is stored in Google Play services' private directory, so reading it needs root. Install the ReSukiSU manager first and grant root to Shell; the script uses it automatically. For setting up adb, see the [FAQ](FAQ.md).
+   (Be sure to pass the serial number shown by `adb devices`; without arguments, the script defaults to `gaokun3`.) The ID is stored in Google Play services' private directory, so reading it needs root. Install the ReSukiSU manager first and grant root to Shell; the script uses it automatically. For setting up adb, see the [FAQ](FAQ.md).
 3. With the same Google account, open <https://www.google.com/android/uncertified/>, enter the ID and register it.
 4. Wait a few minutes, then clear the Google Play Store's storage (or run `adb shell pm clear com.android.vending`).
 

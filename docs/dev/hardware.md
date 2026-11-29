@@ -41,7 +41,7 @@ BIOS 2.16的UEFI DXE卷结构与显示表参数详见[bios-2.16/README.md](hw/bi
   - `1600x2560@120`：像素时钟313.524 MHz，`htotal=1912`、`vtotal=2736`（默认首选模式）。
   - `1600x2560@60`：像素时钟313.524 MHz，`htotal=1912`、`vtotal=5472`（通过将`vtotal`翻倍保持相同DSI link clock实现无闪切60 Hz）。
 - **图层与格式**：DPU提供6个CRTC与25个plane，支持`XR24`/`AR24`/`XB24`/`AB24`/`RG16`/`NV12`/`P010`等格式，均同时支持`LINEAR`与Qualcomm UBWC（`QCOM_COMPRESSED`，modifier `0x0800000000000001`）。
-- **背光**：MIPI DCS背光（`/sys/class/backlight/ae96000.dsi.0`，范围`0..4095`）。
+- **背光**：MIPI DCS背光（`/sys/class/backlight/ae96000.dsi.0`，范围`0..4095`，线性刻度；同目录`cabc`节点控制面板CABC模式，详见[display-color.md](display-color.md#内容自适应背光cabc)）。
 - **多供应商面板识别**（`patches/kernel/drm/0003`、`patches/kernel/dts/0017`）：通过TLMM `GPIO 102`（`ID0`）与`GPIO 91`（`ID1`）在probe时读取硬件编码（`ID0=0, ID1=1` → BOE `0x0F`；`ID0=0, ID1=0` → CSOT `0x0D`），色彩与Gamma校准详见[display-color.md](display-color.md)。
 
 ### 2. 触控、手写笔与键盘盖

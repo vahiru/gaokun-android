@@ -15,6 +15,7 @@
 * [Erasing your data](#erasing-your-data)
 * [Removing Android, getting Windows back](#removing-android-getting-windows-back)
 * [App display](#app-display)
+* [Device settings and stylus](#device-settings-and-stylus)
 * [Developer options and adb](#developer-options-and-adb)
 
 ## Starting up and the boot menu
@@ -43,7 +44,7 @@ There are two possible causes:
 It depends on whether the new version starts:
 
 - **The new version does not finish starting** (for example it keeps restarting): the machine goes back to the previous version by itself, and you get a notification once Android is up.
-- **The new version starts, but something does not work**: you cannot go back. Once the new version has booted successfully, the previous system is merged away, and from then on the old slot's entry in the boot menu no longer starts; choosing it only wastes a restart. Please wait for a fixed version, or reinstall the older version with the Live installer (see the next question).
+- **The new version starts, but something does not work**: you cannot go back. Once the new version has booted successfully, the previous system is merged away, and from then on the old slot's entry in the boot menu no longer starts. Please wait for a fixed version, or reinstall the older version with the Live installer (see the next question).
 
 On a freshly installed machine that has not been updated yet, the other slot holds no system.
 
@@ -156,10 +157,33 @@ The app is closed when the switch is changed; the change applies the next time t
 
 ### The interface and icons got larger after an update — how do I change them back?
 
-Since 1.0.0-rc.5, the default display density was raised from 240 to 280 (about 17% larger on devices that had not customized display size; devices that already customized it keep their existing setting) to suit typical tablet viewing distances. To make UI elements smaller:
+Since 1.0.0, the default display density was raised from 240 to 280 (about 17% larger on devices that had not customized display size; devices that already customized it keep their existing setting) to suit typical tablet viewing distances. To make UI elements smaller:
 
 - Lower the level under Settings → Display → Display size.
 - The earlier 240 density is no longer a slider stop (the nearest stops are 224 and 252); to match the exact earlier scale, enable [Developer options](#enabling-developer-options) and set "Smallest width" to `1067` dp.
+
+### How do I use desktop mode?
+
+Enable it under Settings → MateBook E Go settings → Display → Desktop mode, or tap the "Desktop mode" tile in Quick Settings:
+
+- When enabled, apps open in desktop windows by default, and you can create and switch between multiple desktops in Overview.
+- When disabled, apps open in full screen by default and can still be moved into a desktop window using the app handle at the top.
+- Attaching or detaching the keyboard cover does not change the mode automatically.
+
+### Bright elements dim on dark backgrounds, or brightness changes slowly
+
+The panel enables content-adaptive backlight control (CABC) by default, matching the factory Windows configuration. When the image is dark, the panel lowers the backlight and boosts pixel values to compensate, which can dim near-white elements on dark backgrounds and partially offset HDR brightness boost. To disable it, turn off "Power saving" under Settings → Display → LiveDisplay.
+
+## Device settings and stylus
+
+### Where can I find the device-specific settings?
+
+Open Settings → MateBook E Go settings (directly below crDroid Settings on the Settings home screen) to access all device-specific options in one place: stylus, detachable keyboard, accidental touch protection (and auto-disable for games), speaker sound effects, microphone noise suppression, desktop mode, performance mode (and auto-enable for games), force activity embedding, GPU driver compatibility, kernel version spoofing, and startup options. Each entry also remains in its corresponding system Settings section. After initial setup (or on first boot after updating from an older build), the "Detachable keyboard", "Touch protection", and "Desktop mode" tiles are added to Quick Settings automatically.
+
+### How do I pair or disconnect an M-Pencil, or recover it after using another Huawei device?
+
+- **Pairing and recovery**: attach a second- or third-generation M-Pencil to the charging area at the top of the tablet to pair it automatically. If a pen previously used with another Huawei device stops writing or draws broken strokes after returning to this tablet, attaching it to the charging area restores normal writing. Attaching a connected pen also shows a small model and battery popup at the top of the screen.
+- **Disconnecting and settings**: open Settings → MateBook E Go settings → Stylus settings (or Settings → Connected devices → Stylus settings) to view or disconnect the connected pen, adjust ink smoothing, or configure the side double-tap action (disabled by default).
 
 ## Developer options and adb
 

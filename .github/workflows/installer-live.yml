@@ -8,7 +8,7 @@
 #     （installer/windows/lib/backend/net.dart 的 githubVariants），改名会让它们无法制作安装介质
 #
 # 什么时候跑（不随每次推送跑）：
-#   - 推送 live-installer-v<安装器版本>-for-<ROM 标签> 标签（如 live-installer-v0.2.0-for-v1.0.0-rc.5）：发布构建。
+#   - 推送 live-installer-v<安装器版本>-for-<ROM 标签> 标签（如 live-installer-v0.2.0-for-v1.0.0）：发布构建。
 #     每个 ROM 发布之后出一版，标签打在那个 ROM 标签所在的提交上；安装器版本要等于 installer/live/pubspec.yaml 的
 #     版本，安装器代码有改动时先改版本号（docs/dev/release-checklist.md 第 5 节）。打包后建一个【草稿】Release，
 #     维护者改好说明再发布（不设为最新版本）
@@ -50,7 +50,7 @@ permissions:
 env:
   ROM_REPO: vahiru/gaokun-android
   # 只有测试构建用它（手动运行没有指定时）；发布构建的 ROM 写在标签里
-  ROM_TAG: v1.0.0-rc.4
+  ROM_TAG: v1.0.0
   FW_REPO: KawaiiHachimi/linux-gaokun-buildbot
   FW_COMMIT: 315528c028843794ccd0f3d9dab373b03033150f
 
@@ -80,7 +80,7 @@ jobs:
             # live-installer-v<安装器版本>-for-<ROM 标签>：安装器版本的预发布后缀里不能有 -，所以两段只有一种拆法
             t=${GITHUB_REF#refs/tags/live-installer-v}
             [[ "$t" =~ ^([0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?)-for-(v[0-9][0-9A-Za-z.-]*)$ ]] \
-              || { echo "::error::the tag must look like live-installer-v1.2.3-for-v1.0.0-rc.5: the installer version, then the ROM release tag"; exit 1; }
+              || { echo "::error::the tag must look like live-installer-v1.2.3-for-v1.0.0: the installer version, then the ROM release tag"; exit 1; }
             v=${BASH_REMATCH[1]}
             echo "version=$v" >> "$GITHUB_OUTPUT"
             echo "tagver=$t" >> "$GITHUB_OUTPUT"

@@ -7,7 +7,7 @@ Unofficial port of crDroid 13 for Huawei MateBook E Go (gaokun3).
 <p align="center">
   <a href="https://t.me/gaokunAndroid"><img alt="Telegram channel: gaokunAndroid" src="https://img.shields.io/badge/Telegram-gaokunAndroid-26A5E4?logo=telegram&logoColor=white"></a>
   <a href="https://qm.qq.com/q/3VIV2KY6o0"><img alt="QQ group: 920133252" src="https://img.shields.io/badge/QQ%20Group-920133252-12B7F5?logo=qq&logoColor=white"></a>
-  <a href="https://github.com/vahiru/gaokun-android/releases/tag/v1.0.0-rc.5"><img alt="Latest release: 1.0.0-rc.5" src="https://img.shields.io/badge/Latest-1.0.0--rc.5-yellow"></a>
+  <a href="https://github.com/vahiru/gaokun-android/releases/tag/v1.0.0"><img alt="Latest release: 1.0.0" src="https://img.shields.io/badge/Latest-1.0.0-brightgreen"></a>
 </p>
 
 ## Status
@@ -17,55 +17,41 @@ Unofficial port of crDroid 13 for Huawei MateBook E Go (gaokun3).
 >
 > More known issues are listed under [Known limitations](#known-limitations); common questions (collecting logs, the boot menu, wiping before you sell) are answered in the [FAQ](docs/FAQ.md).
 
-The table below shows how the main features work in the current version. See the [detailed documentation](docs/) for more.
+The table below shows how the main hardware components work in the current version. See the [detailed documentation](docs/) for more.
 
 - ✅: works
 - ⚠️: usable, with known issues
 - ❌: not available
 
-| Feature | State | Notes |
+| Component | State | Notes |
 |---|:--:|---|
-| Boot and system updates | ✅ | Seamless A/B system updates |
-| Factory reset | ⚠️ | Not yet tested on hardware; to wipe the device, reinstall with the Live installer |
-| Display | ✅ | 120 Hz, factory-calibrated colour, wide colour gamut, HDR and experimental force activity embedding |
-| GPU | ✅ | Hardware acceleration and Vulkan |
-| Touchscreen | ✅ | Accidental touch protection can be enabled under Settings → Display to suppress accidental palm touches while writing with the stylus |
-| Stylus (M-Pencil) | ✅ | Compatible with second- and third-generation M-Pencils; supports pressure, hover, tilt and the side double-tap, with adjustable stroke smoothing and 4096 pressure levels |
+| Display | ✅ | 120 Hz, factory-calibrated colour, wide colour gamut |
+| GPU | ✅ | OpenGL ES is translated through ANGLE |
+| Touchscreen | ✅ | |
+| Stylus (M-Pencil) | ✅ | 4096 pressure levels |
 | Detachable keyboard and touchpad | ✅ | |
 | Wi-Fi | ✅ | |
-| Wi-Fi hotspot | ✅ | |
-| Wi-Fi Direct | ✅ | |
 | Bluetooth | ✅ | |
-| Speakers | ✅ | Bass enhancement or Huawei Histen can be turned on in Settings |
-| Microphones | ✅ | Beamforming, with echo cancellation and noise suppression that can be switched per scenario |
-| Headphones | ⚠️ | The microphone of a wired headset has not been tested yet |
-| Battery and charging | ✅ | |
-| Standby | ✅ | About 0.5 W in standby, about three days on a full charge |
-| Push notifications | ⚠️ | In sleep, FCM can wake the system and deliver messages promptly; apps that do not use FCM (such as WeChat and QQ) receive their messages at the next system wake-up, usually a minute or two late |
-| Sensors | ✅ | Accelerometer, gyroscope and ambient light sensor work, with auto-rotate and auto-brightness; there is no magnetometer |
-| Games | ⚠️ | Genshin Impact runs smoothly at the highest settings, Arknights, Delta Force and others run; League of Legends: Wild Rift starts; gamepads are supported. **Playing games that come with ACE framework or other anti-cheat mechanisms on this system may get your account banned** |
+| Speakers | ✅ | |
+| Microphones | ✅ | Beamforming |
+| 3.5 mm headphones | ✅ | |
+| Battery and charging | ✅ | Up to 65 W PD, about 0.5 W in standby, about three days of standby on a full charge |
+| Sensors | ✅ | Accelerometer, gyroscope and ambient light sensor work |
 | Thermals and CPU scheduling | ✅ | |
-| Video playback | ✅ | Hardware decoding for H.264, HEVC and VP9 |
+| Video decoding | ✅ | Hardware decoding for H.264, HEVC and VP9, up to 4K 120 fps (HEVC/VP9) / 60 fps (H.264) |
 | Video encoding | ✅ | Hardware encoding for H.264 and HEVC |
 | Camera | ✅ | |
 | USB-C | ⚠️ | Currently only the left USB-C port supports device role; the right port always stays in host mode |
-| Fingerprint | ⚠️ | Enrolment, screen unlock and verification in apps work (Goodix and FocalTech sensors); fingerprint payment in WeChat Pay, Alipay and similar apps does not work |
-| Location | ❌ | No GPS hardware |
+| Fingerprint | ✅ | |
 | TPM | ❌ | Not supported |
-| Video copy protection (DRM) | ❌ | Widevine is not included, paid streaming content such as Netflix does not play |
-| Root | ⚠️ | ReSukiSU is built into the kernel |
-| Chinese input method | ✅ | fcitx5 is preinstalled |
 
-## Hardware
+## Additional features
 
-| Component | Specification |
-|---|---|
-| SoC | Qualcomm Snapdragon 8cx Gen 3 (SC8280XP) |
-| Model | HUAWEI GK-W7X |
-| GPU | Adreno 690 |
-| Display | PPC357DB1-4 (supplied by CSOT or BOE), Himax HX83121A driver IC, 1600×2560, 120 Hz |
-| Wi-Fi / Bluetooth | WCN6855 |
-| Storage | NVMe |
+Beyond hardware bring-up, we have added the following features on top of crDroid (most entries are gathered under *MateBook E Go settings* on the Settings home screen):
+
+- **Tablet display and windowing**: force activity embedding, desktop mode, factory colour calibration, Display P3 colour gamut, and HDR content display.
+- **Stylus, palm rejection and keyboard**: M-Pencil support and **accidental touch protection** with palm recognition.
+- **Audio enhancements**: **Bass enhancement** and **Huawei Histen** sound effects for the built-in speakers; speakerphone echo cancellation and per-scenario **NPU microphone noise suppression** (calls, recording, video recording).
 
 ## Installing
 
@@ -79,7 +65,7 @@ There are two installers to choose from:
 | How it runs | Inside the Windows installed on the machine | Started from a USB drive or from the installer partition on the internal disk |
 | System installation files | The latest release is downloaded, or files you have already downloaded are used | Carried on the installation media; no network is used during installation |
 | Where to get it | The `Windows installer` releases on the [Releases](https://github.com/vahiru/gaokun-android/releases) page | The `Live installer` releases on the [Releases](https://github.com/vahiru/gaokun-android/releases) page |
-| Latest version | [Windows installer 0.2.1](https://github.com/vahiru/gaokun-android/releases/tag/windows-installer-v0.2.1) | [Live installer 0.2.0 (v1.0.0-rc.5)](https://github.com/vahiru/gaokun-android/releases/tag/live-installer-v0.2.0-for-v1.0.0-rc.5) |
+| Latest version | [Windows installer 0.2.1](https://github.com/vahiru/gaokun-android/releases/tag/windows-installer-v0.2.1) | [Live installer 0.2.0 (v1.0.0)](https://github.com/vahiru/gaokun-android/releases/tag/live-installer-v0.2.0-for-v1.0.0) |
 
 Default partition layout after erasing the entire disk:
 
@@ -114,7 +100,7 @@ The table below lists the limitations to keep in mind in daily use. The full exp
 
 You are welcome to help in these ways:
 
-- **Testing and feedback**: if you have tried a feature marked "not yet tested" under [Status](#status), please [open an issue](https://github.com/vahiru/gaokun-android/issues/new/choose) and tell us how it went, whatever the result. Before reporting a problem, please read [issues.md](issues.md).
+- **Testing and feedback**: if you have tried a feature marked "not tested yet" in [Known limitations](docs/known-limitations.md) or run into a problem, please [open an issue](https://github.com/vahiru/gaokun-android/issues/new/choose) and tell us how it went, whatever the result. Before reporting a problem, please read [issues.md](issues.md).
 - **Development**: open tasks and the next step for each are in [`docs/TODO.md`](docs/TODO.md).
 
 Please read [CONTRIBUTING.md](CONTRIBUTING.md) before opening an issue or a pull request.

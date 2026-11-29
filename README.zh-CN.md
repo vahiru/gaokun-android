@@ -7,7 +7,7 @@
 <p align="center">
   <a href="https://t.me/gaokunAndroid"><img alt="Telegram频道：gaokunAndroid" src="https://img.shields.io/badge/Telegram-gaokunAndroid-26A5E4?logo=telegram&logoColor=white"></a>
   <a href="https://qm.qq.com/q/3VIV2KY6o0"><img alt="QQ群：920133252" src="https://img.shields.io/badge/QQ%E7%BE%A4-920133252-12B7F5?logo=qq&logoColor=white"></a>
-  <a href="https://github.com/vahiru/gaokun-android/releases/tag/v1.0.0-rc.5"><img alt="最新版本：1.0.0-rc.5" src="https://img.shields.io/badge/Latest-1.0.0--rc.5-yellow"></a>
+  <a href="https://github.com/vahiru/gaokun-android/releases/tag/v1.0.0"><img alt="最新版本：1.0.0" src="https://img.shields.io/badge/Latest-1.0.0-brightgreen"></a>
 </p>
 
 ## 现状
@@ -17,7 +17,7 @@
 >
 > 更多已知问题详见[已知限制](#已知限制)；常见问题（获取日志、开机菜单、出售或送修前清除数据）见[常见问题](docs/FAQ.zh-CN.md)。
 
-以下列出各主要功能在当前版本的工作状况，请阅读[各部分的详细文档](docs/)了解详情。
+以下列出各主要硬件在当前版本的工作状况，请阅读[各部分的详细文档](docs/)了解详情。
 
 - ✅：功能正常
 - ⚠️：功能可用，但存在已知问题
@@ -25,47 +25,33 @@
 
 | 项目 | 状态 | 说明 |
 |---|:--:|---|
-| 启动与系统更新 | ✅ | 支持A/B无缝系统更新 |
-| 恢复出厂设置 | ⚠️ | 还未上机验证，如要清空数据请用Live安装器重装 |
-| 屏幕 | ✅ | 120 Hz，使用出厂校准的色彩，支持广色域、HDR与实验性平行视界 |
-| GPU | ✅ | 支持硬件加速与Vulkan |
-| 触摸屏 | ✅ | 可在“设置 → 显示”中开启防误触模式，减少使用手写笔书写等场景下的手掌误触 |
-| 手写笔（M-Pencil） | ✅ | 兼容二代和三代M-Pencil，支持压感、悬停、倾斜和侧边双击功能，笔迹平滑强度可调节，支持4096级压感 |
+| 屏幕 | ✅ | 120 Hz，使用出厂校准的色彩，支持广色域 |
+| GPU | ✅ | OpenGL ES使用ANGLE进行转译 |
+| 触摸屏 | ✅ | |
+| 手写笔（M-Pencil） | ✅ | 支持4096级压感 |
 | 磁吸键盘和触控板 | ✅ | |
 | Wi-Fi | ✅ | |
-| Wi-Fi热点 | ✅ | |
-| WLAN直连 | ✅ | |
 | 蓝牙 | ✅ | |
-| 扬声器 | ✅ | 可在设置中开启低音增强或华为Histen音效 |
-| 麦克风 | ✅ | 支持波束成形，有可按场景开关的回声消除和降噪 |
-| 耳机 | ⚠️ | 有线耳机上的麦克风还未实测 |
-| 电池与充电 | ✅ | |
-| 待机 | ✅ | 待机功耗约0.5W，满电待机续航约三天 |
-| 消息推送 | ⚠️ | 休眠时，FCM可唤醒系统并及时推送消息；微信、QQ等不使用FCM的应用的消息要在系统下次唤醒时才能收到，通常延迟一两分钟 |
-| 传感器 | ✅ | 加速度计、陀螺仪与环境光传感器正常工作，支持自动旋转和自动亮度，无磁力计硬件 |
-| 游戏 | ⚠️ | 原神最高画质运行流畅，明日方舟、三角洲行动等均可运行；英雄联盟手游可以启动；支持游戏手柄。**游玩使用ACE等反作弊框架的游戏可能导致封号** |
+| 扬声器 | ✅ | |
+| 麦克风 | ✅ | 支持波束成形 |
+| 3.5mm耳机 | ✅ | |
+| 电池与充电 | ✅ | 最高65W PD，待机功耗约0.5W，满电待机续航约三天 |
+| 传感器 | ✅ | 加速度计、陀螺仪与环境光传感器正常工作 |
 | 温控和CPU调度 | ✅ | |
-| 视频播放 | ✅ | 支持H.264、HEVC和VP9硬件解码 |
+| 视频解码 | ✅ | 支持H.264、HEVC和VP9硬件解码，最高4K120fps(HEVC/VP9)/60fps(H.264) |
 | 视频编码 | ✅ | 支持H.264与HEVC硬件编码 |
 | 摄像头 | ✅ | |
 | USB-C | ⚠️ | 目前仅左侧USB-C接口支持device role，右侧接口始终保持host模式 |
-| 指纹 | ⚠️ | 支持录入、锁屏解锁和应用内验证（兼容Goodix与FocalTech传感器）；微信支付、支付宝等应用的指纹支付无法使用 |
-| 定位 | ❌ | 无GPS硬件 |
+| 指纹 | ✅ | |
 | TPM | ❌ | 不支持 |
-| 视频版权保护（DRM） | ❌ | 系统未集成Widevine，Netflix等付费流媒体的内容无法播放 |
-| Root | ⚠️ | 内核内置ReSukiSU |
-| 中文输入法 | ✅ | 预装fcitx5 |
 
-## 硬件
+## 特色功能
 
-| 组件 | 规格 |
-|---|---|
-| SoC | 高通骁龙8cx Gen 3（SC8280XP） |
-| 型号 | HUAWEI GK-W7X |
-| GPU | Adreno 690 |
-| 屏幕 | PPC357DB1-4（由CSOT或BOE供应），驱动芯片Himax HX83121A，1600×2560，120 Hz |
-| Wi-Fi / 蓝牙 | WCN6855 |
-| 存储 | NVMe |
+除硬件适配外，我们还在crDroid的基础上加入了以下功能（多数入口集中在设置首页的“MateBook E Go设置”中）：
+
+- **平板显示与窗口**：平行视界、桌面模式、出厂校色、P3色域与HDR内容显示。
+- **手写笔、防误触与键盘**：支持M-Pencil，提供带手掌识别的**防误触模式**。
+- **音频增强**：内置扬声器提供**低音增强**与**华为Histen**音效；内置麦克风支持通话回声消除，以及按通话、录音、录像分场景开关的**NPU降噪**。
 
 ## 安装
 
@@ -79,7 +65,7 @@
 | 运行方式 | 在机器上的Windows中运行 | 从U盘或本机磁盘上的安装器分区启动 |
 | 系统安装文件 | 联网下载最新版本，或使用已下载的本地文件 | 随安装介质附带，安装时不联网 |
 | 获取方式 | [Releases](https://github.com/vahiru/gaokun-android/releases)页面中的`Windows installer`发布 | [Releases](https://github.com/vahiru/gaokun-android/releases)页面中的`Live installer`发布 |
-| 最新版本 | [Windows安装器0.2.1](https://github.com/vahiru/gaokun-android/releases/tag/windows-installer-v0.2.1) | [Live安装器0.2.0（v1.0.0-rc.5）](https://github.com/vahiru/gaokun-android/releases/tag/live-installer-v0.2.0-for-v1.0.0-rc.5) |
+| 最新版本 | [Windows安装器0.2.1](https://github.com/vahiru/gaokun-android/releases/tag/windows-installer-v0.2.1) | [Live安装器0.2.0（v1.0.0）](https://github.com/vahiru/gaokun-android/releases/tag/live-installer-v0.2.0-for-v1.0.0) |
 
 清除整个磁盘安装的默认分区布局：
 
@@ -114,7 +100,7 @@
 
 欢迎通过以下方式参与：
 
-- **测试与反馈**：[现状](#现状)中标注“还未实测”或“还未上机验证”的功能，如果你测试过，无论结果如何，都欢迎[提交issue](https://github.com/vahiru/gaokun-android/issues/new/choose)告诉我们。报告问题前请先阅读[issues.md](issues.md)。
+- **测试与反馈**：如果你测试了[已知限制](docs/known-limitations.zh-CN.md)中标注“尚未实测”的功能，或在使用中遇到问题，无论结果如何，都欢迎[提交issue](https://github.com/vahiru/gaokun-android/issues/new/choose)告诉我们。报告问题前请先阅读[issues.md](issues.md)。
 - **参与开发**：待办事项和每项的下一步见[`docs/TODO.md`](docs/TODO.md)。
 
 提交issue或PR之前，请先阅读[CONTRIBUTING.md](CONTRIBUTING.md)。

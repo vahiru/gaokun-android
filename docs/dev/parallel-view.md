@@ -88,7 +88,7 @@ AOSP拖动分隔条时不实时调整两侧大小（否则应用每一帧都要�
 - 规则载入：`adb logcat -s ParallelView`，应用启动时输出模式、比例、分隔条与规则数量。
 - 覆盖状态：`adb shell dumpsys platform_compat | grep -E 'PARALLEL_VIEW|FORCE_RESIZE_APP'`。
 - 分栏状态：`adb shell dumpsys activity containers`中，该应用任务下的两个`TaskFragment`为`MULTI-WINDOW`，边界分别为左右两侧。
-- 回归项见[`release-checklist.md`](release-checklist.md)中的"平行视界设置"。
+- 回归项见[`release-checklist.md`](release-checklist.md#3-按改动触发的专项检查)中的“显示、色彩、桌面与平行视界”。
 
 ## 限制
 

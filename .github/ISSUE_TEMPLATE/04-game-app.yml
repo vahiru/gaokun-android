@@ -37,7 +37,7 @@ body:
     attributes:
       label: System version / 系统版本
       description: The release you installed, or the output of `adb shell getprop ro.build.date.utc`. / 安装的版本，或`adb shell getprop ro.build.date.utc`的输出。
-      placeholder: "v1.0.0-rc.5"
+      placeholder: "v1.0.0"
     validations:
       required: true
 

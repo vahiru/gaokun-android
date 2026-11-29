@@ -13,7 +13,7 @@
 
 ## 第0步：先确认是不是已知问题
 
-1. 读最新发版说明：<https://github.com/vahiru/gaokun-android/releases>（候选版是pre-release，也要看）。
+1. 读最新发版说明：<https://github.com/vahiru/gaokun-android/releases>（包含正式版与候选版）。
 2. 读[docs/known-limitations.md](docs/known-limitations.md)（[中文](docs/known-limitations.zh-CN.md)）——长期限制和不支持的功能都在这里。
 3. 在<https://github.com/vahiru/gaokun-android/issues>搜索现有issue，**包括已关闭的**。
 4. 已经有人报过：在那个issue下补充你的版本、复现情况和日志，不要另开新的。
@@ -90,7 +90,7 @@ adb shell su -c dmesg > dmesg.txt          # 内核日志，要root
 | Game & app compatibility / 游戏与应用兼容性 | 某个游戏或应用的兼容性、显示、性能 |
 | Feature request / 功能建议 · Documentation / 文档问题 · Other / 其他 | 功能建议、文档问题、其他 |
 
-* *Version / 版本*一栏贴第2步的输出；没有adb时写安装的发布tag（例如`v1.0.0-rc.5`），自己编译的写"self-built"。
+* *Version / 版本*一栏贴第2步的输出；没有adb时写安装的发布tag（例如`v1.0.0`），自己编译的写"self-built"。
 * 长日志作为**文件附件**上传，不要贴进正文；拍屏只能作补充，不能代替文字日志。
 * 标题一句话说清"在什么情况下、什么东西、出了什么错"。
 

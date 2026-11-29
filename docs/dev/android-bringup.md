@@ -52,6 +52,8 @@ UEFI 2.16 (关闭Secure Boot)
 - **Power HAL**：使用Lineage的`android.hardware.power-service.lineage-libperfmgr`，配置为`device/huawei/gaokun3/power/powerhint.json`：触摸、启动应用时提高top-app的uclamp下限，省电模式限制CPU频率上限，并为HWUI等的ADPF会话调整线程的uclamp；RT任务的uclamp默认值由HAL改为0；接电源时，温控HAL通过Power HAL的扩展接口开启`AC_POWER`模式，给CPU设频率下限；用电池时只给小核设较低的下限，并限制后台进程与离顶层较远的自由窗口的频率。取值依据见[power/README.md](../../device/huawei/gaokun3/power/README.md)。
 - **电池与充电器状态**：由内核`ec_huawei_gaokun`驱动暴露`/sys/class/power_supply/gaokun-ec-battery`与`gaokun-ec-adapter`，对接`android.hardware.health-service.example`（锁屏充电信息补丁`patches/android/system-core/0001`按已识别电池节点读取）。
 - **导航栏与侧滑返回手势**：平板设备必须在framework overlay（`overlay/frameworks/base/core/res/res/values/config.xml`）中声明`config_showNavigationBar = true`。在Android中，全屏边缘侧滑返回（Edge Back Gesture）的输入监听器由`NavigationBar` / `Taskbar`组件负责创建；若未启用该项，系统既无底部任务栏也无法响应侧滑返回手势。
+- **LiveDisplay面板CABC HAL（`device/huawei/gaokun3/livedisplay/`）**：实现`vendor.lineage.livedisplay`的`IAdaptiveBacklight`，对接面板背光设备的`cabc`节点（`patches/kernel/drm/0022`）与LineageParts“设置 → 显示 → LiveDisplay → 降低耗电”，默认开启，详见[display-color.md](display-color.md#内容自适应背光cabc)。
+- **设备设置集中入口与快捷设置磁贴（`parts/`、`rro/Gaokun3SystemUIQsOverlay/`）**：所有设备专属开关与页面在保留原系统设置分类注入入口的同时，集中汇总于设置首页的「MateBook E Go设置」（`DeviceSettingsActivity`）；`Gaokun3SystemUIQsOverlay`在开机向导完成后将磁吸键盘、防误触与桌面模式三个磁贴自动添加到控制中心。
 - **游戏兼容、内存与待机**：游戏兼容性、内存与调度调优详见[gaming.md](gaming.md)，深度待机（`s2idle`）详见[deep-sleep.md](deep-sleep.md)。
 
 ### 3. 桌面模式
@@ -113,7 +115,7 @@ UEFI 2.16 (关闭Secure Boot)
 设备侧SELinux策略位于`device/huawei/gaokun3/sepolicy/`，遵循以下原则：
 
 1. **自定义服务与节点域隔离**：
-   - 为自研HAL与服务配置独立安全上下文：`hal_camera_default`、`hal_sensors_default`、`hal_thermal_default`、`hal_power_default`、`hal_fingerprint_default`、`hal_usb_default`、`hexagonrpcd`等。
+   - 为自研HAL与服务配置独立安全上下文：`hal_camera_default`、`hal_sensors_default`、`hal_thermal_default`、`hal_power_default`、`hal_fingerprint_default`、`hal_usb_default`、`hal_lineage_livedisplay_sysfs`、`hexagonrpcd`等。
    - 补齐AOSP默认策略未覆盖的主线内核设备节点：`/dev/media[0-9]+`与`/dev/v4l-subdev[0-9]+`标为`video_device`；`/dev/fastrpc-[a-z]+`标为`gaokun3_fastrpc_device`（`ueventd.gaokun3.rc`仅开放`/dev/fastrpc-sdsp`与`/dev/fastrpc-cdsp`）；`/dev/dri/renderD128`标为`gpu_device`。
 2. **块设备按GPT分区名匹配而非分区号**：
    - 用户通过双系统安装器（Windows收缩分区后追加）与全盘安装创建的NVMe分区号（`nvme0n1pX`）并不相同。
