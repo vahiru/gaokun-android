@@ -1,17 +1,8 @@
-# 触摸手感模式。改一个属性就行：
-#   setprop persist.sys.gaokun3.touch_mode game    # 不做手掌识别（默认）
-#   setprop persist.sys.gaokun3.touch_mode daily   # 识别手掌
-#   ⚠️ enforcing 下普通 adb shell 设不了 system_prop（policy-query：shell system_prop set DENY）：
-#      开发构建先 adb root 再 setprop；发布构建（ro.debuggable=0，没有 adb root）装 ReSukiSU 管理器、
-#      给 Shell（com.android.shell）授 root 后 adb shell su -c "setprop …"（⬜ 发布构建上的 su 路径未实测）。
-#      ★ 用户不必走 adb：「设置 → 显示 → 防误触模式」（开启 = daily）与控制中心「防误触」磁贴改的就是这个属性
-#      （parts/…/TouchProtectionProvider.java、TouchModeTileService.java）。
-#
-# ★ 用 persist.sys.* 与键盘开关同理：属性上下文是 system_prop，系统应用
-#   （Settings，uid system）能直接 SystemProperties.set()，不必再造一个服务。
-#
-# ⚠️ 默认给 game（device.mk 里设）—— 这台机器的目标就是跑手游。两个预设只差手掌识别
-#    （hand_enabled），不改任何信号处理门限；手掌常搭在屏幕上（写字、画画）时切 daily。
+# 触摸模式控制：通过persist.sys.gaokun3.touch_mode切换game（关闭手掌识别，device.mk默认）
+# 与daily（开启手掌识别）。对应“设置->显示->防误触模式”及快捷设置磁贴
+# （parts/.../TouchProtectionProvider.java、TouchModeTileService.java）。
+# 使用persist.sys.*（system_prop）以便system_app直接调用SystemProperties.set()；
+# SELinux enforcing模式下需root权限才可通过setprop手动修改。
 
 service gaokun3_touch_game /vendor/bin/gaokun3-touch-mode.sh game
     user root
@@ -25,15 +16,11 @@ service gaokun3_touch_daily /vendor/bin/gaokun3-touch-mode.sh daily
     oneshot
     disabled
 
-# 游戏时自动关闭防误触（persist.sys.gaokun3.touch_mode_auto=1，Parts的开关）：防误触开启（daily）时，
-# 只要游戏在前台（vendor.gaokun3.game=1，Power HAL按框架的GAME模式设置，见power/README.md）就改用
-# game预设，离开游戏后恢复daily；用户设置的touch_mode本身不改。判断放在init中，因为vendor域的脚本
-# 无法读取persist.sys.*所在的system_prop（核心策略的neverallow禁止非coredomain读取，见
-# sepolicy/hal_audio_default.te）。三个属性任一变化时，下面只有与新状态相符的触发器会执行（daily的
-# 两条可能同时执行，结果相同）。先停另一个服务、再启动目标服务，两个预设快速交替时以最后一次为准，
-# 不会两个脚本同时写。目标服务已在运行时，它写入的就是目标预设，所以用start而不用restart：restart
-# 会杀掉刚启动的脚本，按init的重启间隔5秒后才重跑。目标服务刚被停止、尚未退出时，start让init在它
-# 退出后重新启动（同样按5秒的间隔）。
+# 游戏时自动关闭防误触（persist.sys.gaokun3.touch_mode_auto=1）：
+# 当touch_mode=daily且Power HAL置位vendor.gaokun3.game=1（见power/README.md）时临时应用game预设，
+# 退出游戏后恢复daily而不改动touch_mode本身。逻辑置于init中以规避vendor域无法读取system_prop的限制
+# （见sepolicy/hal_audio_default.te）。先停对立服务再start目标服务以防并发写入；使用start而非restart，
+# 避免中止已在执行的目标服务并触发init的5秒重启节流。
 on property:persist.sys.gaokun3.touch_mode=game
     stop gaokun3_touch_daily
     start gaokun3_touch_game
@@ -50,7 +37,7 @@ on property:persist.sys.gaokun3.touch_mode=daily && property:vendor.gaokun3.game
     stop gaokun3_touch_daily
     start gaokun3_touch_game
 
-# 开机补一次：属性触发器在 init 早期不会重放，而触摸驱动 probe 也要时间。
+# 开机补设：属性触发器在init早期不会重放，同时等待触摸驱动完成probe。
 on boot && property:persist.sys.gaokun3.touch_mode=game
     start gaokun3_touch_game
 

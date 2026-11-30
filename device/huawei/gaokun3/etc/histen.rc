@@ -1,16 +1,10 @@
-# 扬声器增强（试验功能，PR #7）的总开关：把 Parts 写的 system 属性镜像成音频 HAL 读得到的 vendor 属性。
+# 扬声器增强总开关：将Parts写入的system属性镜像至音频HAL可读的vendor属性。
 #
-# ★ 为什么要这一跳（2026-09-26 编译器实测，不是推理）：
-#   Parts 是 system_app（coredomain），只能写 system 属性 —— 所以开关是 persist.sys.gaokun3.histen；
-#   但 persist.sys.* 的上下文 system_prop 是 core_property_type（private/property.te:157），
-#   compatible_property_only 里那条 neverallow 禁止一切非 coredomain 读 core_property_type：
-#       violated by allow hal_audio_default system_prop:file { read open };
-#   反过来 coredomain 又不许写任何 vendor 属性（vendor_gaokun3_props.te 顶上）。
-#   两头都堵死，只能靠 init：触发条件由 init 本身求值（不需要谁有读权限，keyboard.rc 就是这么
-#   用 persist.sys.* 的，#65 实测通过），动作在 vendor_init 里执行 setprop（vendor_gaokun3_props.te 给了权限）。
-#
-# 镜像是【非持久】的 vendor.gaokun3.histen.on：真值只有 Parts 那一个。只有 "1" 算开 ——
-# 没设过 / 设成 0，镜像要么不存在、要么是 0，effect 都当关（gaokun_effect.cpp 的 masterOn()）。
+# 原因：Parts作为system_app（coredomain）只能写system_prop（persist.sys.*）而无法写vendor属性，
+# 而Treble compatible_property_only neverallow（system/sepolicy/private/property.te）禁止
+# hal_audio_default等非coredomain读取core_property_type。因此通过init触发器求值并由vendor_init
+# 镜像为非持久属性vendor.gaokun3.histen.on（sepolicy/vendor_gaokun3_props.te授权）。
+# 仅"1"表示开启，未设置或"0"均视为关闭（见gaokun_effect.cpp的masterOn()）。
 
 on property:persist.sys.gaokun3.histen=1
     setprop vendor.gaokun3.histen.on 1
@@ -18,15 +12,14 @@ on property:persist.sys.gaokun3.histen=1
 on property:persist.sys.gaokun3.histen=0
     setprop vendor.gaokun3.histen.on 0
 
-# 开机补一次：属性触发器在 init 早期不会重放（同 keyboard.rc / touchmode.rc 的做法）。
-# 只补"开"：关着的时候镜像不存在，本来就等于关。
+# 开机补设：属性触发器在init早期不会重放；仅需补设开启状态（属性缺失默认关闭）。
 on boot && property:persist.sys.gaokun3.histen=1
     setprop vendor.gaokun3.histen.on 1
 
-# 处理方式（Parts 写 persist.sys.gaokun3.speakerfx.engine）：同样镜像成 vendor.gaokun3.speakerfx.engine，
-# speakerfx 与会话音效都读镜像。只有 "histen" 交给会话音效里的 Histen；没设过 / "bass" = 低音增强（speakerfx），
-# 两边判据相同（speakerfx.cpp 的 wanted()、gaokun_effect.cpp 的 engineInHal()）。
-# 和总开关同一种写法：按值逐条写触发器（触发条件由 init 自己求值），不用 ${…} 把 system_prop 的值展开进动作。
+# 扬声器增强模式镜像（persist.sys.gaokun3.speakerfx.engine -> vendor.gaokun3.speakerfx.engine）：
+# 仅"histen"交由会话音效Histen处理，未设置或"bass"由speakerfx执行低音增强
+# （判据见speakerfx.cpp的wanted()与gaokun_effect.cpp的engineInHal()）。
+# 按字面值分别匹配，不通过${...}在动作中展开system_prop。
 
 on property:persist.sys.gaokun3.speakerfx.engine=histen
     setprop vendor.gaokun3.speakerfx.engine histen
@@ -34,6 +27,6 @@ on property:persist.sys.gaokun3.speakerfx.engine=histen
 on property:persist.sys.gaokun3.speakerfx.engine=bass
     setprop vendor.gaokun3.speakerfx.engine bass
 
-# 开机补一次，只补 histen：镜像不存在本来就是低音增强。
+# 开机补设histen模式（属性缺失默认走低音增强）。
 on boot && property:persist.sys.gaokun3.speakerfx.engine=histen
     setprop vendor.gaokun3.speakerfx.engine histen

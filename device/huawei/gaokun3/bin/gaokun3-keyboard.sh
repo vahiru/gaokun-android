@@ -1,17 +1,10 @@
 #!/vendor/bin/sh
-# 开/关磁吸键盘（键盘 + 触控板一起）。
+# 启用/禁用磁吸键盘（同步控制键盘与触控板）。
+# 用法：gaokun3-keyboard.sh on|off
 #
-# 用法: gaokun3-keyboard.sh on|off
-#
-# 机制：内核的 /sys/class/input/inputN/inhibited。写 1 之后设备还在、
-# evdev 节点还在，但不再上报事件也不再唤醒系统 —— 这正是"关掉键盘"该有的语义，
-# 比解绑 USB 干净得多（解绑会让重新插拔才能恢复）。
-#
-# ★ 为什么按名字匹配而不是写死 eventN：本机这套键盘一共注册【6 个】input 设备
-#   （两个 interface 各自的 keyboard / mouse / touchpad / consumer-control），
-#   编号还会随插拔顺序变。实测名字全部以 "HID 12d1:10b8" 开头。
-#
-# ⚠️ 触控板一起关是有意的：只关键盘会留下一个能动光标却打不了字的半残状态。
+# 通过内核/sys/class/input/inputN/inhibited实现：写入1后保留evdev节点，但停止事件上报与系统唤醒，
+# 重新启用时无需重新插拔USB。磁吸键盘跨两个USB接口注册共6个input设备（编号随插拔顺序变化），
+# 因此按设备名前缀"HID 12d1:10b8"匹配，并同步禁用触控板以保持行为一致。
 
 WANT="$1"
 case "$WANT" in

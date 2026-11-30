@@ -1,3 +1,3 @@
 #!/system/bin/sh
-# turnip 调试旗标加载（gaokun 快速迭代机制）
+# 加载Turnip调试标志（用于本地快速调试）
 setprop debug.tu.debug "$(cat /data/local/tmp/tu_debug 2>/dev/null)"
