@@ -1,15 +1,8 @@
 /*
- * v4l2-probe -- 列出 /dev/videoN 两个方向上支持的像素格式。
+ * v4l2-probe：探测/dev/videoN输入与输出方向支持的像素格式及分辨率上限。
  *
- * 为什么需要它：Venus 的编解码能力是固件在 HFI sys_init 时报上来的，
- * 内核既不打日志也不放进 sysfs（/sys/kernel/debug/venus 里只有 fw_level）。
- * 而 v4l2_codec2 的每个组件都由一条 ro.vendor.v4l2_codec2.*.supported.*
- * 属性把守，设错了要么少了硬解、要么声明出根本不存在的编解码器。
- * 所以先实测再设属性。
- *
- * ⚠️ 源码里刻意不写任何反斜杠转义（本仓多次被中间层折叠坑过），
- *    换行一律用 puts。
- *
+ * Venus固件在HFI sys_init阶段上报的编解码能力未导出至sysfs，本工具用于实测驱动能力，
+ * 以准确配置ro.vendor.v4l2_codec2.*.supported.*与media_codecs_c2.xml。
  * 交叉编译：aarch64-linux-gnu-gcc -static -O2 -o v4l2-probe v4l2-probe.c
  */
 #include <stdio.h>
@@ -42,7 +35,7 @@ static void dump(int fd, unsigned type, const char *label)
                f.description);
         if (f.flags & V4L2_FMT_FLAG_COMPRESSED)
             printf("   [compressed]");
-        /* 分辨率范围也要实测：xml 里写大了，应用会把硬件啃不动的流交给它 */
+        /* 同步探测分辨率范围，避免media_codecs配置超出硬件实际能力。 */
         {
             struct v4l2_frmsizeenum fs;
             memset(&fs, 0, sizeof(fs));
@@ -68,9 +61,8 @@ static void dump(int fd, unsigned type, const char *label)
 }
 
 /*
- * ENUM_FRAMESIZES 报的是驱动的【总包络】（本机 128x128..8192x8192），
- * 不是每个编解码的真实上限。让驱动自己钳位才是实测：TRY_FMT 一个大尺寸，
- * 看它改回什么。
+ * ENUM_FRAMESIZES仅返回驱动总包络（本机为128x128..8192x8192），
+ * 通过VIDIOC_TRY_FMT传入大分辨率并观察驱动钳位结果以确认各格式真实上限。
  */
 static void try_sizes(int fd, unsigned type, unsigned pixfmt)
 {
@@ -115,7 +107,7 @@ int main(int argc, char **argv)
             printf("  driver=%s card=%s bus=%s", cap.driver, cap.card, cap.bus_info);
             puts("");
         }
-        /* 解码器：OUTPUT 是压缩流进、CAPTURE 是裸帧出；编码器相反 */
+        /* 解码器：OUTPUT为压缩流输入、CAPTURE为原始帧输出；编码器相反。 */
         dump(fd, V4L2_BUF_TYPE_VIDEO_OUTPUT_MPLANE, "OUTPUT (送进去的格式)");
         dump(fd, V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE, "CAPTURE (取出来的格式)");
         close(fd);

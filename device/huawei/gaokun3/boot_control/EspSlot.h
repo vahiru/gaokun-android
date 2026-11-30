@@ -17,17 +17,12 @@ namespace gaokun3 {
 // so update_engine does not believe the switch happened.
 bool SetEspDefaultSlot(int slot);
 
-// ESP 挂在这里（MountedEsp 存活期间）。
+// ESP挂载路径（MountedEsp存活期间有效）。
 inline constexpr char kEspRoot[] = "/mnt/gaokun3_esp";
 
-// 挂上 ESP，析构时 sync + umount。
-//
-// ★ 2026-10-05（统一启动入口 S9）：带一把进程内的锁。原来只有 binder 线程（setActiveBootSlot /
-//   markBootSuccessful）用它；现在开机完成线程（Gk3Boot.cpp：bless、部署入口）也要挂 ESP，两边用的是
-//   同一个挂载点 —— 没有锁，一个线程的析构会把另一个线程正在写的 ESP 卸掉。锁在挂载之前拿、卸载之后放。
-//
-// read_only：只读挂（MS_RDONLY）。开机完成线程先只读挂上把要做的事算一遍，确实要改才读写挂 ——
-//   vfat 读写挂载本身就会在盘上置 / 清"脏"位，正常开机要做到对 ESP 零写入（设计稿 §4.12）。
+// RAII挂载ESP，析构时执行sync与umount。
+// 内部使用进程级互斥锁序列化binder线程与开机完成线程对同一挂载点的访问；
+// read_only=true用于只读探测，避免vfat读写挂载置脏位。
 class MountedEsp {
   public:
     explicit MountedEsp(bool read_only = false);

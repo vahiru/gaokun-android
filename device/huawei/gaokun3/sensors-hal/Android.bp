@@ -1,15 +1,11 @@
-// gaokun3 的 sensors HAL —— 把 SLPI 上的传感器喂给 SensorService。
+// gaokun3 sensors HAL：将SLPI传感器数据提供给SensorService。
 //
-// ★ 这是 hardware/interfaces/sensors/aidl/default 的【改造副本】（Apache-2.0，
-//   版权头原样保留），不是从零写的。为什么必须复制而不能继承：
-//     * 那个 Sensors 类的传感器列表在【构造函数体里】硬加，而 mSensors 是 private；
-//     * libsensorsexampleimpl 的 visibility 只放行 hardware/interfaces 的
-//       子包，设备树链不了它。
-//   改了四处：传感器列表收敛为 accel+gyro、两个 readEventPayload 换成真数据、
-//   SensorInfo 写上真名字、activate 通知 SscHub 按订阅启停。其余原样。详见 README.md。
-//
-// 数据来自 SscHub（GPL-3.0）→ libgaokun3ssc → QMI/QRTR → SLPI。
-// 因此本模块整体按 GPL-3.0-or-later 发布，NOTICE 里有记录。
+// 基于hardware/interfaces/sensors/aidl/default（Apache-2.0）修改：
+// 因Sensors构造函数直接硬编码添加传感器且mSensors为private，同时libsensorsexampleimpl
+// 的visibility仅限hardware/interfaces子包，故采用独立副本。
+// 改动包括：收敛传感器列表为本设备真实硬件、接入SscHub真实样本与元信息、
+// 在activate中按订阅启停SSC流。因静态链接GPL-3.0的SscHub/libgaokun3ssc，
+// 本模块整体按GPL-3.0-or-later发布。
 
 cc_binary {
     name: "android.hardware.sensors-service.gaokun3",
@@ -43,7 +39,7 @@ cc_binary {
     ],
     cflags: [
         "-Wall",
-        // 上游那份副本自带一些告警，不为它开 -Werror
+        // 上游默认实现存在未使用参数，暂不启用-Werror。
         "-Wno-unused-parameter",
     ],
 }

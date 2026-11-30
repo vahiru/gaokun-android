@@ -1,44 +1,28 @@
 /*
- * gaokun3-ssc-test —— 从 Android 侧直接读 SLPI 传感器
+ * gaokun3-ssc-test：从Android用户态直接读取SLPI传感器数据。
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * 对标 Linux 上的 ssccli。存在的意义：它验证的正是将来 sensors HAL 逻辑的
- * 90%（SUID 查找 → 使能 → 解读数），但不牵扯 AIDL、不牵扯 SensorService，
- * 失败时容易定位。
- *
- * 前提：hexagonrpcd 在跑（否则 QRTR 上没有服务 400）。
+ * 用于独立验证SUID查找、使能与测量解码，不依赖AIDL与SensorService。
+ * 前提：hexagonrpcd正在运行（提供QRTR服务400）：
  *   /vendor/bin/hexagonrpcd -f /dev/fastrpc-sdsp -d sdsp -s -R /vendor/etc/hexagonrpcd-root
  *
  * 用法：
- *   gaokun3-ssc-test                     读加速度计 10 Hz 10 秒
- *   gaokun3-ssc-test accel 20 5          指定 data_type / 采样率 / 秒数
+ *   gaokun3-ssc-test                     读取加速度计10Hz、10秒
+ *   gaokun3-ssc-test accel 20 5          指定data_type、采样率与秒数
  *   gaokun3-ssc-test gyro
- *   gaokun3-ssc-test ambient_light 5 10            the streaming light provider
- *   gaokun3-ssc-test accel 50 20 toggle  同会话循环开关：50 Hz、循环 20 轮
- *                                        ★ toggle 模式下第 3 个参数是【轮数】，不是秒数
- * 非 toggle 模式每次都会列出该 data_type 的【全部】UID 并打印其属性（名字、厂商等
- * 字符串/数值），用来分清提供者是物理芯片还是虚拟传感器。
+ *   gaokun3-ssc-test ambient_light 5 10  使用连续上报的环境光提供者
+ *   gaokun3-ssc-test accel 50 20 toggle  同会话循环开关：50Hz、20轮（第3参数为轮数）
  *
- * toggle 模式（v1.0 计划 HW-3 / LIVE-2 复核意见，上新 sensors HAL 之前的前置实验）：
- *   在【同一个 SscClient】、同一个 UID 上每轮做
- *     EnableContinuous → 收 2 秒（数测量条数、打印首条 X/Y/Z）
- *     → Disable → 静默 2 秒（照样收，停用后仍到达的测量单独计数）
- *   任一轮测量为 0 立刻停止、退出码 3；全部轮次结束后再在同一会话上查一次
- *   FindSensor，枚举坏了退出码 4。调用序列与 sensors-hal/SscHub.cpp 的
- *   PWR-3 启停路径一致（逐条出处见 RunToggle 上方的注释）。
- *   只接受 accel / gyro（HAL 只开这两路）；不与 onchange 组合。
- *   退出码：0 全过；1 打开 / 就绪 / 找传感器 / 使能失败或参数错；2 非 toggle 模式
- *   一条读数都没有；3 toggle 某一轮没读数；4 toggle 结束后 SSC 枚举坏了。
- * data_type 可用值见 docs/dev/sensors-ssc-protocol.md（accel / gyro / mag /
- * ambient_light / proximity / rotv）。
+ * 非toggle模式会列出该data_type的全部UID及其属性以区分物理芯片与虚拟传感器。
+ * toggle模式仅接受accel/gyro（不与onchange组合），在同一SscClient上循环执行
+ * EnableContinuous/Disable并核验结束后SSC枚举状态。
+ * 退出码：0通过；1初始化/参数/使能失败；2非toggle模式无读数；
+ *        3 toggle某轮无读数；4 toggle结束后SSC枚举异常。
+ * 可用data_type参见docs/dev/sensors-ssc-protocol.md。
  *
- * ambient_light: tcs3701 registers two providers. The default one is
- *    on-change and is the driver's internal sensor: enabling it makes the SLPI's
- *    sensor_process assert (sns_stream_service.c:436) and the SLPI restarts.
- *    The streaming one works:
- *      gaokun3-ssc-test ambient_light 5 10      (513, picks the streaming provider)
- *    The tool picks the provider whose stream type fits the request and refuses
- *    ambient_light with onchange; toggle mode takes accel / gyro only.
+ * ambient_light说明：tcs3701注册了两个提供者，默认的on-change实例为驱动内部传感器，
+ * 使能会触发SLPI sensor_process在sns_stream_service.c中断言并导致SLPI重启。
+ * 本工具按请求匹配流类型并拒绝ambient_light使用onchange。
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -55,7 +39,7 @@
 using gaokun3::SscClient;
 using gaokun3::SscReport;
 
-// 收属性应答（msg_id=128）并把每个属性的字符串/数值打出来。最多等 3 秒。
+// 接收属性应答（msg_id=128）并打印各属性的字符串与数值，最多等待3秒。
 static void PrintAttributes(SscClient* client, const SscUid& uid) {
     for (int t = 0; t < 3; t++) {
         std::vector<SscReport> reports;
@@ -95,45 +79,25 @@ static int64_t NowMs() {
     return static_cast<int64_t>(ts.tv_sec) * 1000 + ts.tv_nsec / 1000000;
 }
 
-// ---------------------------------------------------------------------------
-// toggle 模式：同一会话上反复 EnableContinuous / Disable
-//
-// 为什么要它：sensors-hal/SscHub.cpp 的 PWR-3 启停路径假设"在同一个 client 上
-// 反复开关是无害的"。已有的实测只说明"反复【重建会话】有害"（SscHub.cpp:83-88，
-// 2026-08-20），复核者指出那推不出"同会话开关无害"——后者从没实测过。
-//
-// 调用序列照 HAL 来（行号指 sensors-hal/SscHub.cpp，写本文件时的版本）：
-//   * 会话建立：Open → WaitForService(:70-79) → FindSensor 带重试，同一 client 上
-//     每 2 秒一次、最多 30 次（:94-99；物理传感器比 registry 晚注册）。
-//     HAL 不发属性请求，所以 toggle 模式也不发。
-//   * 使能：EnableContinuous(uid, 速率)（:144-145，HAL 固定 kRateHz=50，:16）。
-//     ★ 重新使能前【不】重新 FindSensor，沿用会话开始时查到的 UID（:92-105 只在
-//     会话建立时查一次），也没有任何额外请求。
-//   * 停用：Disable(uid)，即 msg_id=10（:146；ssc_client.cpp 的 Disable）。
-//     失败只打日志、照样当作已停用（:147-149），这里同样只警告不退出。
-//   * 停用后：HAL 读掉 kDrainMs=500 ms 的在途上报（:21、:114-122、:166），然后
-//     睡在条件变量上【不再读 socket】，直到下次 activate。这里静默窗口照样收
-//     2 秒，把 500 ms 之后才到的测量另记一笔：那些在 HAL 里会留在 socket 里，
-//     下次使能后被当成新样本写进缓存（:206-210 只核对 uid，不看时间戳）。
-//   * HAL 的看门狗（15 秒无读数在同一会话重新使能、60 秒重建，:180-187）在
-//     2 秒窗口里不会触发，这里不模拟 —— 判据就是"每轮 2 秒内必须有读数"。
-// ---------------------------------------------------------------------------
+// toggle模式：在同一SscClient上反复执行EnableContinuous/Disable，
+// 模拟sensors-hal/SscHub.cpp的按订阅启停路径（单次FindSensor复用UID，
+// Disable失败仅警告，停用后统计超过HAL drain窗口kHalDrainMs的迟到上报）。
 namespace {
-constexpr int kToggleOnMs = 2000;    // 每轮使能后收数的窗口
-constexpr int kToggleOffMs = 2000;   // 每轮停用后的静默窗口
-constexpr int kHalDrainMs = 500;     // = SscHub.cpp 的 kDrainMs（:21）
+constexpr int kToggleOnMs = 2000;    // 每轮使能后采集窗口
+constexpr int kToggleOffMs = 2000;   // 每轮停用后静默窗口
+constexpr int kHalDrainMs = 500;     // 对应SscHub.cpp的kDrainMs
 
 struct WindowStats {
-    int meas = 0;          // 本 UID 的测量（1025）条数
-    int meas_late = 0;     // 其中窗口开始 kHalDrainMs 之后才到的
-    int other = 0;         // 其它消息（非 1025，或别的 UID 的）
+    int meas = 0;          // 本UID测量（1025）条数
+    int meas_late = 0;     // 窗口开始kHalDrainMs之后到达的测量条数
+    int other = 0;         // 其它msg_id或其它UID消息数
     bool have_first = false;
     float first[3] = {0.f, 0.f, 0.f};
     int first_accuracy = 0;
 };
 
-// 在 window_ms 内反复 ReadReports，按 uid 统计测量条数。
-// 每次 ReadReports 的超时不超过窗口剩余时间，免得窗口被拉长到 3 秒。
+// 在window_ms内循环调用ReadReports，按UID统计测量条数。
+// 单次ReadReports超时不超过窗口剩余时间，避免窗口超时拉长。
 void CollectWindow(SscClient* client, const SscUid& uid, int window_ms,
                    WindowStats* st) {
     const int64_t start = NowMs();
@@ -183,7 +147,7 @@ int RunToggle(const std::string& data_type, float rate_hz, int rounds) {
         return 1;
     }
 
-    // 同 SscHub.cpp:94-99：在同一个 client 上每 2 秒查一次，最多 30 次
+    // 与SscHub一致：在同一client上每2秒查询一次，最多30次。
     SscUid uid;
     bool found = false;
     for (int t = 0; t < 30 && !found; t++) {
@@ -249,8 +213,7 @@ int RunToggle(const std::string& data_type, float rate_hz, int rounds) {
         total_resid_late += off.meas_late;
     }
 
-    // 判据之一"SSC 枚举不坏"：全部轮次结束后在同一会话上再查一次。
-    // ⚠️ 这一步不是 HAL 的序列（HAL 只在会话建立时查），只是事后体检。
+    // 全部轮次结束后在同一会话上重新查询以验证SSC枚举未损坏（仅用于测试核验，HAL本身不执行此步）。
     SscUid again;
     const bool enum_ok = client.FindSensor(data_type, &again, &err);
 
@@ -272,7 +235,7 @@ int RunToggle(const std::string& data_type, float rate_hz, int rounds) {
         printf("注意：有 %d 条测量在停用 %d ms 后才到 —— HAL 停用后只读 %d ms，"
                "这些会在下次使能时被当成新样本（见 RunToggle 上方注释）\n",
                total_resid_late, kHalDrainMs, kHalDrainMs);
-    // 静止平放时 accel 的 Z 应 ≈ 9.8 m/s²，gyro 各轴 ≈ 0 —— 看上面每轮的首条
+    // 静止平放时accel的Z轴约为9.8m/s²，gyro各轴接近0。
     return 0;
 }
 }  // namespace
@@ -280,7 +243,7 @@ int RunToggle(const std::string& data_type, float rate_hz, int rounds) {
 int main(int argc, char** argv) {
     const std::string data_type = (argc > 1) ? argv[1] : "accel";
     const float rate_hz = (argc > 2) ? strtof(argv[2], nullptr) : 10.0f;
-    const int seconds = (argc > 3) ? atoi(argv[3]) : 10;   // toggle 模式下是轮数
+    const int seconds = (argc > 3) ? atoi(argv[3]) : 10;   // toggle模式下表示轮数
     const std::string mode = (argc > 4) ? argv[4] : "";
 
     if (!mode.empty() && mode != "onchange" && mode != "toggle") {
@@ -318,7 +281,7 @@ int main(int argc, char** argv) {
     printf("SSC 服务 400 在 node %u port %u\n", client.service_node(),
            client.service_port());
 
-    // hexagonrpcd 刚起来时 SSC 要沉降约 20 秒，给足 40 秒
+    // hexagonrpcd启动后SSC约需20秒就绪，此处预留40秒超时。
     printf("等 SSC 就绪（最多 40 秒，刚重启过 hexagonrpcd 时确实要等）…\n");
     if (!client.WaitForService(40000, &err)) {
         fprintf(stderr, "SSC 没就绪: %s\n", err.c_str());
@@ -380,7 +343,7 @@ int main(int argc, char** argv) {
                 n_other++;
                 printf("  [其它消息] msg_id=%u  %zu 字节:", r.msg_id,
                        r.payload.size());
-                // 载荷原样十六进制打出来（前 32 字节），不猜它是什么结构
+                // 以十六进制输出前32字节原始载荷。
                 for (size_t j = 0; j < r.payload.size() && j < 32; j++)
                     printf(" %02x", static_cast<unsigned char>(r.payload[j]));
                 printf("\n");
@@ -389,7 +352,7 @@ int main(int argc, char** argv) {
             n_meas++;
             if (data_type == "accel" || data_type == "gyro" ||
                 data_type == "mag") {
-                // 这三个的载荷布局相同：repeated float + accuracy
+                // 三类运动传感器载荷布局相同：repeated float与accuracy。
                 SscAccelerometerResponse m;
                 if (!m.ParseFromString(r.payload)) {
                     printf("  [解析失败，%zu 字节]\n", r.payload.size());
@@ -403,8 +366,7 @@ int main(int argc, char** argv) {
                     printf("  [只有 %d 个分量]\n", m.acceleration_size());
                 }
             } else {
-                // 其它传感器的事件也是 repeated float（字段 1）+ accuracy，
-                // 环境光的第 0 个就是 lux —— 全部打出来，不猜含义。
+                // 其它传感器事件同样采用repeated float（字段1）+accuracy（环境光第0项为lux），原样打印。
                 SscAccelerometerResponse m;
                 if (!m.ParseFromString(r.payload)) {
                     printf("  msg_id=%u  %zu 字节（解析失败）\n", r.msg_id,
@@ -430,6 +392,6 @@ int main(int argc, char** argv) {
                 "重启 hexagonrpcd 再等 20 秒\n");
         return 2;
     }
-    // 静止平放时加速度计 Z 应该 ≈ 9.8 m/s²，这是整条通路的硬判据
+    // 静止平放时加速度计Z轴应接近9.8m/s²。
     return 0;
 }

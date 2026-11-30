@@ -1,7 +1,7 @@
 # Copyright 2026 The Magma GPU Project
 # SPDX-License-Identifier: MIT
-# gaokun：取自 mesa main 的 src/gfxstream/hermetic/android/dependencies.toml
-#（含 MR !44278 的 ui → libui 映射）；唯一改动是去掉 libzstd，见下。
+# gaokun：源自Mesa上游src/gfxstream/hermetic/android/dependencies.toml（含ui->libui映射），
+# 仅移除libzstd映射（见下文）。
 
 [shared_libraries]
 android-base = [
@@ -10,11 +10,9 @@ android-base = [
 libdrm = [
     { target_name = "libdrm" }
 ]
-# gaokun：故意不映射 libzstd。meson2hermetic 的 func_dependency() 只要依赖名在本表里
-# 就判"找到"，不看 required: get_option('zstd') = disabled（生成器 1217e61、
-# mesonbuild/hermetic/hermetic_interpreter.py func_dependency）。留着它，turnip 就会链上
-# libzstd，而 vendor 的 libzstd.so 不是 same_process_hal_file，enforcing 下 app 进程
-# 加载 vulkan.freedreno.so 会被拒（libz / libui 已标，见 sepolicy/file_contexts）。
+# gaokun：刻意省略libzstd。meson2hermetic的func_dependency()只要在本表中查到名称即视为可用，
+# 忽略zstd=disabled选项；若链接vendor libzstd.so（未标记same_process_hal_file），
+# enforcing模式下应用进程加载vulkan.freedreno.so会被SELinux拒绝。
 zlib = [
     { target_name = "libz" }
 ]

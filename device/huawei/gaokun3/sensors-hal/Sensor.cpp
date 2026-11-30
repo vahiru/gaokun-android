@@ -27,7 +27,7 @@
 using ::ndk::ScopedAStatus;
 
 namespace {
-// SSC 的 accuracy 是 0..3（0 = 不可信），映射到 AIDL 的 SensorStatus。
+// 将SSC精度（0..3，0=不可信）映射至AIDL SensorStatus。
 ::aidl::android::hardware::sensors::SensorStatus SscAccuracyToStatus(int a) {
     using ::aidl::android::hardware::sensors::SensorStatus;
     switch (a) {
@@ -86,10 +86,8 @@ void Sensor::activate(bool enable) {
     if (mIsEnabled != enable) {
         std::unique_lock<std::mutex> lock(mRunMutex);
         mIsEnabled = enable;
-        // gaokun3：让 SscHub 知道这一路在 SSC 上该不该开着 —— 没有订阅者时
-        // 停用，SLPI 才能睡（v1.0 计划 PWR-3）。放在锁里，保证 SscHub 最后
-        // 看到的与 mIsEnabled 的最终值一致；锁序 mRunMutex → SscHub::m_ 与
-        // run() 里读样本时相同，SscHub 自己从不碰 mRunMutex。
+        // 通知SscHub按订阅启停对应传感器流以允许SLPI休眠。
+        // 在持有mRunMutex期间调用以保证状态与mIsEnabled一致（锁序mRunMutex->SscHub::m_，与run()一致）。
         if (mSensorInfo.type == SensorType::ACCELEROMETER) {
             gaokun3::SscHub::Get().SetAccelWanted(enable);
         } else if (mSensorInfo.type == SensorType::GYROSCOPE) {
@@ -245,10 +243,7 @@ AccelSensor::AccelSensor(int32_t sensorHandle, ISensorsEventCallback* callback) 
     mSensorInfo.maxRange = 78.4f;  // +/- 8g
     mSensorInfo.resolution = 1.52e-5;
     mSensorInfo.power = 0.001f;          // mA
-    // ★ v1.0 HW-12（2026-10-05）：10 ms → 20 ms，与 SSC 实际的 50 Hz 一致（SscHub.cpp 的 kRateHz）。
-    //   原来宣称 100 Hz，订阅方按 100 Hz 拿到的是同一个 SSC 样本复读两次（实机 dumpsys sensorservice：
-    //   陀螺仪相邻两条数值成对相同、间隔 10 ms）。CDD 对加速度计 / 陀螺仪的下限是 50 Hz，20 ms 正好满足。
-    //   长期做法（透传 SSC 速率与报告时间戳）见 v1.0-plan HW-12，未做。
+    // 20ms与SSC实际50Hz采样率一致（SscHub.cpp的kRateHz），避免重复上报同一样本并满足CDD下限。
     mSensorInfo.minDelayUs = 20 * 1000;  // microseconds
     mSensorInfo.maxDelayUs = kDefaultMaxDelayUs;
     mSensorInfo.fifoReservedEventCount = 0;
@@ -258,13 +253,9 @@ AccelSensor::AccelSensor(int32_t sensorHandle, ISensorsEventCallback* callback) 
 };
 
 void AccelSensor::readEventPayload(EventPayload& payload) {
-    // 真数据来自 SLPI 上的 sh3001，经 SscHub 缓存（见 SscHub.h 的线程模型）。
-    // 数据还没到时报 UNRELIABLE 而不是编一个 9.8 出来 —— 那会让上层以为
-    // 机器平放着。
-    //
-    // 坐标轴：SSC上报芯片自身的坐标轴（安装矩阵全为0，见README.md），即面板竖屏的坐标轴。
-    // Android要求按屏幕自然方向的坐标轴上报，而自然方向是横屏，即面板旋转90°（设备树中面板的
-    // rotation，见device.mk）。接键盘横放时芯片的+x朝上、+y朝左，所以x = -y、y = x。
+    // 数据来自SLPI上的sh3001并经SscHub缓存；无有效样本时上报UNRELIABLE。
+    // SSC上报芯片原生坐标系（面板竖屏，安装矩阵为0），Android自然方向为横屏（旋转90°）：
+    // 横放时芯片+x朝上、+y朝左，故映射为x=-y、y=x。
     const gaokun3::Sample s = gaokun3::SscHub::Get().Accel();
     EventPayload::Vec3 vec3 = {
             .x = -s.v[1],
@@ -393,7 +384,7 @@ GyroSensor::GyroSensor(int32_t sensorHandle, ISensorsEventCallback* callback) : 
     mSensorInfo.maxRange = 1000.0f * M_PI / 180.0f;
     mSensorInfo.resolution = 1000.0f * M_PI / (180.0f * 32768.0f);
     mSensorInfo.power = 0.001f;
-    // ★ v1.0 HW-12：同加速度计，20 ms = SSC 实际的 50 Hz（见 AccelSensor 那段）。
+    // 同加速度计，20ms对应SSC实际50Hz采样率。
     mSensorInfo.minDelayUs = 20 * 1000;  // microseconds
     mSensorInfo.maxDelayUs = kDefaultMaxDelayUs;
     mSensorInfo.fifoReservedEventCount = 0;
@@ -403,8 +394,7 @@ GyroSensor::GyroSensor(int32_t sensorHandle, ISensorsEventCallback* callback) : 
 };
 
 void GyroSensor::readEventPayload(EventPayload& payload) {
-    // 与加速度计同一颗 sh3001（6 轴），单位 rad/s。
-    // 同一颗芯片，坐标轴的换算与AccelSensor::readEventPayload()相同。
+    // 与加速度计共用sh3001六轴芯片（单位rad/s），坐标轴换算与AccelSensor一致。
     const gaokun3::Sample s = gaokun3::SscHub::Get().Gyro();
     EventPayload::Vec3 vec3 = {
             .x = -s.v[1],

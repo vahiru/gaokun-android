@@ -1,16 +1,9 @@
 /*
  * lights HAL for the Huawei MateBook E Go (gaokun3).
  *
- * 为什么要自己写：出厂装的是 AOSP 的示例实现
- * （android.hardware.lights-service.example，跑在 nobody 下），它只把请求
- * 打进日志、从不碰硬件。实测后果是【亮度滑条完全无效】：框架从 1 调到 255，
- * /sys/class/backlight/ae96000.dsi.0/brightness 始终停在 512/4095（12.5%），
- * 机器永远是暗的。以 root 直接写那个节点则立刻生效（写 3800/100/2048 都对），
- * 所以内核这条路是好的，缺的只是一个真的 HAL。
- *
- * 只实现背光一种。这台机器没有通知灯、没有按键背光、没有电池指示灯 ——
- * 与其返回一堆假的灯让框架以为有，不如只报真实存在的那一个
- * （M12 在 sensors HAL 上学过同一课：假传感器会让框架做出错误判断）。
+ * 替代AOSP示例实现（android.hardware.lights-service.example仅记录日志不写入硬件），
+ * 直接驱动/sys/class/backlight下的面板背光节点（如ae96000.dsi.0，刻度0..4095）。
+ * 本设备无通知灯、按键灯或电池指示灯，仅声明BACKLIGHT。
  */
 #define LOG_TAG "gaokun3-lights"
 
@@ -35,8 +28,7 @@ namespace {
 
 constexpr char kBacklightDir[] = "/sys/class/backlight";
 
-// 背光节点的名字来自设备树（本机是 ae96000.dsi.0）。不写死 —— 换 DTB 或换面板
-// 就会变，而一个静默失效的 HAL 比编译失败难查得多。
+// 动态探测/sys/class/backlight下的设备名（避免硬编码设备树节点名如ae96000.dsi.0）。
 std::string FindBacklight() {
     std::unique_ptr<DIR, decltype(&closedir)> dir(opendir(kBacklightDir), closedir);
     if (!dir) return "";
@@ -62,8 +54,7 @@ int ReadInt(const std::string& path, int fallback) {
     return v;
 }
 
-// AOSP 一贯的算法：把 ARGB 折成单个亮度（Rec.601 权重）。框架传下来的其实是
-// 0xFFvvvvvv 这种灰阶，但照着标准做法算，别自作聪明只取一个通道。
+// 沿用AOSP标准Rec.601权重将ARGB转换为0..255单通道亮度值。
 uint32_t RgbToBrightness(int32_t color) {
     uint32_t c = static_cast<uint32_t>(color);
     return ((77 * ((c >> 16) & 0xff)) + (150 * ((c >> 8) & 0xff)) + (29 * (c & 0xff))) >> 8;
@@ -85,30 +76,24 @@ class Lights : public BnLights {
 
     ::ndk::ScopedAStatus setLightState(int32_t id, const HwLightState& state) override {
         if (id != kBacklightId) {
-            // 其余类型本机没有硬件。返回成功而不是报错：框架对失败会重试并刷日志。
+            // 其余类型无对应硬件，返回成功以避免框架反复重试并刷日志。
             return ::ndk::ScopedAStatus::ok();
         }
-        // ★ 这个 HAL 对背光【永远】返回 ok()，失败只记日志（LIVE-1 / PERF-1 / APP-7）。
-        //   框架不接错误：LightsService.setLightUnchecked 不捕获 ServiceSpecificException，
-        //   它在 DisplayPowerState$PhotonicModulator 线程里抛出 ⇒ system_server 被杀、整机
-        //   软重启。2026-10-02 dropbox 里实有一条（code -5 = 下面原来返回的 -EIO，亮灭屏过渡中）。
-        //   丢一次写入的代价远小于软重启：熄屏过渡中丢的那次本来就看不见；亮屏那次若丢了，
-        //   面板停在旧亮度，直到下一次调亮度（自动亮度 / 滑条）覆盖。
+        // 背光写入失败时仅记日志并始终返回ok()：LightsService.setLightUnchecked未捕获
+        // ServiceSpecificException，在DisplayPowerState$PhotonicModulator线程抛出异常会
+        // 导致system_server崩溃并触发软重启（亮灭屏过渡期可能出现瞬时-EIO）。
         if (mPath.empty()) {
-            return ::ndk::ScopedAStatus::ok();  // 构造时已经报过 ERROR，这里不再刷屏
+            return ::ndk::ScopedAStatus::ok();  // 构造时已记录ERROR，此处不重复输出
         }
 
         uint32_t v = RgbToBrightness(state.color);          // 0..255
-        // 线性映射到面板刻度。曲线（感知亮度）是框架的活，它有自己的
-        // brightness→nits 映射；HAL 再叠一层曲线只会两边打架。
+        // 线性映射到面板硬件刻度；感知亮度曲线由框架的brightness->nits映射负责。
         int out = static_cast<int>((static_cast<int64_t>(v) * mMax + 127) / 255);
         out = std::max(0, std::min(mMax, out));
 
         if (!::android::base::WriteStringToFile(std::to_string(out), mPath + "/brightness")) {
-            const int err = errno;  // 先存下来，后面的日志调用会改 errno
-            // 限流：一串连续失败只记第一条和之后每第 kLogEvery 条，恢复时补一条总数。
-            // 根因未实测（怀疑面板 / DSI 下电时 himax_bl_update_status 仍发 DCS），
-            // 所以第一条一定要带 errno 与要写的值 —— 下次复现靠它查。
+            const int err = errno;  // 提前保存errno，避免后续日志调用覆盖
+            // 对连续失败做日志限流，保留首次失败的errno与目标亮度值（常见于面板/DSI下电期）。
             ++mFailStreak;
             if (mFailStreak == 1 || mFailStreak % kLogEvery == 0) {
                 LOG(ERROR) << "写 " << mPath << "/brightness=" << out << " 失败: "
@@ -143,10 +128,9 @@ class Lights : public BnLights {
     static constexpr int kLogEvery = 100;
     const std::string mPath;
     int mMax = 255;
-    // 只在 binder 线程里改。线程池上限是 0（main 里），只有 main 线程自己
-    // joinThreadPool 处理调用 ⇒ 单线程，不用加锁。
+    // main()中线程池上限为0，仅由主线程单线程处理binder调用，无需加锁。
     int mFailStreak = 0;
-    int mLastOk = -1;  // -1 = 本次开机还没写成功过
+    int mLastOk = -1;  // -1表示本次开机尚未写入成功
 };
 
 }  // namespace aidl::android::hardware::light
@@ -162,5 +146,5 @@ int main() {
         LOG(FATAL) << "注册 " << name << " 失败: " << st;
     }
     ABinderProcess_joinThreadPool();
-    return EXIT_FAILURE;  // 不该走到这里
+    return EXIT_FAILURE;  // should not reach
 }

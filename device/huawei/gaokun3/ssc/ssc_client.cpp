@@ -1,6 +1,6 @@
 /*
  * SPDX-License-Identifier: GPL-3.0-or-later
- * 见 ssc_client.h 的说明与 docs/dev/sensors-ssc-protocol.md 的协议规格。
+ * 实现细节参见ssc_client.h及docs/dev/sensors-ssc-protocol.md。
  */
 #include "ssc_client.h"
 
@@ -19,26 +19,24 @@
 namespace gaokun3 {
 namespace {
 
-// QRTR 上的 QMI 没有 QMUX 头，也没有 libqmi 内部那个 marker 字节。
-// 上线字节 = 7 字节 service_header + TLV
+// QRTR承载的QMI报文不含QMUX头与libqmi内部marker字节。
+// 线缆格式=7字节service_header+TLV（参见libqmi qmi-endpoint-qrtr.c与qmi-message.c）：
 //   service_header: flags(u8) transaction(u16) message(u16) tlv_length(u16)
 //   tlv           : type(u8) length(u16) value[]
-// 出处：qmi-endpoint-qrtr.c:547 的注释与 qmi_message_get_data()，
-//       qmi-message.c:98-108 的两个结构体。
 constexpr size_t kQmiHeaderLen = 7;
 
-constexpr uint8_t kFlagRequest = 0x00;      // qmi-enums-private.h:79-84
+constexpr uint8_t kFlagRequest = 0x00;      // 参见libqmi qmi-enums-private.h
 constexpr uint8_t kFlagResponse = 0x02;
 constexpr uint8_t kFlagIndication = 0x04;
 
-// SSC 服务的三条消息（libqmi/data/qmi-service-ssc.json）
+// SSC服务消息ID（libqmi/data/qmi-service-ssc.json）
 constexpr uint16_t kMsgControl = 0x0020;
 constexpr uint16_t kMsgReportSmall = 0x0021;
 constexpr uint16_t kMsgReportLarge = 0x0022;
 
-constexpr uint8_t kTlvControlData = 0x01;        // u16 长度前缀 + 字节流
+constexpr uint8_t kTlvControlData = 0x01;        // u16长度前缀+字节流
 constexpr uint8_t kTlvControlReportType = 0x10;  // u8
-constexpr uint8_t kTlvReportData = 0x02;         // u16 长度前缀 + 字节流
+constexpr uint8_t kTlvReportData = 0x02;         // u16长度前缀+字节流
 
 constexpr uint8_t kReportTypeSmall = 0x00;       // qmi-enums-ssc.h
 constexpr uint32_t kQmiServiceSsc = 400;
@@ -122,13 +120,13 @@ bool SscClient::SendRequest(uint64_t uid_low, uint64_t uid_high, uint32_t msg_id
     req.mutable_uid()->set_low(uid_low);
     req.mutable_uid()->set_high(uid_high);
     req.set_msg_id(msg_id);
-    // proto2 的 required 字段即使带 default 也必须显式设置，否则序列化失败
+    // proto2的required字段即使有默认值也须显式设置，否则序列化失败。
     req.mutable_config()->set_processor(1);     // APPS
     req.mutable_config()->set_suspend_mode(0);  // WAKEUP
     if (!sub_msg.empty())
         req.mutable_request()->set_msg(sub_msg);
     else
-        req.mutable_request();  // request 也是 required，必须存在
+        req.mutable_request();  // request同为required字段，必须存在
 
     std::string pb;
     if (!req.SerializeToString(&pb)) {
@@ -206,7 +204,7 @@ bool SscClient::ReadReports(std::vector<SscReport>* out, int timeout_ms,
     const uint8_t flags = sdu[0];
     const uint16_t msg = Read16(&sdu[3]);
 
-    // Control 的响应里是 Operation Result / Client ID / Response，对读数没用
+    // Control响应仅含Operation Result/Client ID/Response，非测量指示，跳过。
     if (flags & kFlagResponse) return false;
     if (!(flags & kFlagIndication)) return false;
     if (msg != kMsgReportSmall && msg != kMsgReportLarge) return false;
@@ -236,8 +234,7 @@ bool SscClient::ReadReports(std::vector<SscReport>* out, int timeout_ms,
 }
 
 bool SscClient::WaitForService(int timeout_ms, std::string* err) {
-    // libssc 的判据：向哨兵查 data_type 为 registry，能应答就说明 SSC 活了
-    // (libssc-sensor.c:297,318,627-631)
+    // 沿用libssc（libssc-sensor.c）的就绪判据：向哨兵查询data_type="registry"直至收到SUID应答。
     SscSuidRequest suid;
     suid.set_data_type("registry");
     std::string sub;
@@ -291,7 +288,7 @@ bool SscClient::Lookup(const std::string& data_type, bool default_only,
             if (reports[k].msg_id != kMsgResponseSuid) continue;
             SscSuidResponse sr;
             if (!sr.ParseFromString(reports[k].payload)) continue;
-            // 可能收到的是别的 data_type 查询的应答，要核对
+            // 核对data_type，忽略其它查询的应答。
             if (sr.data_type() != data_type) continue;
             if (sr.uid_size() == 0) {
                 *err = "SSC 说没有传感器提供 data_type=" + data_type;
@@ -317,9 +314,8 @@ bool SscClient::EnableContinuous(const SscUid& uid, float rate_hz,
 
 bool SscClient::EnableOnChange(const SscUid& uid, float rate_hz,
                                std::string* err) {
-    // libssc 的 on-change 使能【不带载荷】（libssc-sensor.c:231-235，
-    // "on-change do not need any configuration"）。rate<=0 时照它发空载荷；
-    // rate>0 时仍带 SscEnableConfigRequest，留作对照。
+    // 按libssc（libssc-sensor.c）约定，on-change使能无需配置载荷：
+    // rate_hz<=0时发送空载荷，rate_hz>0时附带SscEnableConfigRequest供调试对照。
     std::string sub;
     if (rate_hz > 0) {
         SscEnableConfigRequest cfg;

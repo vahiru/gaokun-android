@@ -1,38 +1,38 @@
 /*
  * gaokun3的温控HAL：读取/sys/class/thermal，替代AOSP的mock。
  *
- * ⚠️ 阈值必须按本机重新定：AOSP的mock（android.hardware.thermal-service.example）报的
- *   skin/battery SHUTDOWN阈值只有36.0 °C，而ThermalManagerService一到SHUTDOWN就直接关机；
- *   本机温区空载就有36–37 °C。CPU/GPU等温区按裸片温度分级（kHot），SKIN的阈值见下。
+ * 阈值配置：AOSP示例实现（android.hardware.thermal-service.example）的skin/battery SHUTDOWN
+ * 阈值仅36.0°C，而本机空载温度即达36–37°C，达到SHUTDOWN会由ThermalManagerService直接关机。
+ * CPU/GPU等温区按裸片温度分级（kHot），SKIN阈值见下。
  *
- * ★ SKIN：内核带有板载热敏电阻温区sys-therm1–4（patches/kernel/dts/0031）时，四路各作为一个
- *   SKIN温度上报，阈值以各自当前最低的被动降频点t为准：LIGHT=t-2、MODERATE=t（内核从这里开始
- *   降频）、SEVERE=t+4（降频已到最低保留性能附近）、CRITICAL=t+8、EMERGENCY=t+14、
- *   SHUTDOWN=95 °C（低于内核在这几路上的100 °C紧急关机点）。sys-therm3最低的降频点只限制GPU，
- *   它的等级因此跟随GPU降频点，CPU要到CRITICAL附近才开始受它限制。框架取所有SKIN中最高的等级
- *   作为整机状态，并逐路按各自的SEVERE计算温度余量。这几路都不是直接测得的外壳温度。
- *   等级升高立即生效，降低要等温度比当前等级的阈值低2 °C（与设备树里降频点的回差相同），
- *   否则在内核降频的平衡点附近会反复跳变。
- *   内核没有这些温区时，SKIN取所有CPU/GPU温区的最大值，按裸片温度分级。
+ * SKIN：内核带有板载热敏电阻温区sys-therm1–4（patches/kernel/dts/0031）时，四路各作为一个
+ * SKIN温度上报，阈值以各自当前最低的被动降频点t为准：LIGHT=t-2、MODERATE=t（内核从这里开始
+ * 降频）、SEVERE=t+4（降频已到最低保留性能附近）、CRITICAL=t+8、EMERGENCY=t+14、
+ * SHUTDOWN=95°C（低于内核在这几路上的100°C紧急关机点）。sys-therm3最低的降频点只限制GPU，
+ * 它的等级因此跟随GPU降频点，CPU要到CRITICAL附近才开始受它限制。框架取所有SKIN中最高的等级
+ * 作为整机状态，并逐路按各自的SEVERE计算温度余量。这几路都不是直接测得的外壳温度。
+ * 等级升高立即生效，降低要等温度比当前等级的阈值低2°C（与设备树里降频点的回差相同），
+ * 否则在内核降频的平衡点附近会反复跳变。
+ * 内核没有这些温区时，SKIN取所有CPU/GPU温区的最大值，按裸片温度分级。
  *
- * ★ 面板：本机Windows的ACPI表把面板与CPU、GPU一起列在sys_therm2–sys_therm4的温控区里（包括
- *   sys_therm3上只限制GPU的那一个），其中任何一个降温时都会降低背光。显示服务的亮度上限只能跟随
- *   一路传感器，所以有板载温区时另报一路DISPLAY类型的panel：等级取sys-therm2–4中最高的等级
- *   （各路按自己的阈值与回差分级），温度取决定这一等级的那一路，同级时取温度最高的一路；
- *   某一路本轮无法读取时按它上次的读数与等级计入。panel没有自己的阈值，不出现在
- *   getTemperatureThresholds中。框架的整机状态只取SKIN，过热关机也不看DISPLAY类型，所以它只
- *   影响亮度上限，不改变CPU与GPU的降频。
+ * 面板：本机Windows的ACPI表把面板与CPU、GPU一起列在sys_therm2–sys_therm4的温控区里（包括
+ * sys_therm3上只限制GPU的那一个），其中任何一个降温时都会降低背光。显示服务的亮度上限只能跟随
+ * 一路传感器，所以有板载温区时另报一路DISPLAY类型的panel：等级取sys-therm2–4中最高的等级
+ * （各路按自己的阈值与回差分级），温度取决定这一等级的那一路，同级时取温度最高的一路；
+ * 某一路本轮无法读取时按它上次的读数与等级计入。panel没有自己的阈值，不出现在
+ * getTemperatureThresholds中。框架的整机状态只取SKIN，过热关机也不看DISPLAY类型，所以它只
+ * 影响亮度上限，不改变CPU与GPU的降频。
  *
- * ★ 降频点档位：内核按本机Windows ACPI表的开机默认值设好sys-therm1–4的降频点。这里按性能模式
- *   与电源状态改写它们（数值见kSetA、kSetB与kPerf*）。降频本身仍由内核thermal core完成，
- *   这里只改降频点，并在改写后从内核读回实际值来计算SKIN阈值。
+ * 降频点档位：内核按本机Windows ACPI表的开机默认值设好sys-therm1–4的降频点。这里按性能模式
+ * 与电源状态改写它们（数值见kSetA、kSetB与kPerf*）。降频本身仍由内核thermal core完成，
+ * 这里只改降频点，并在改写后从内核读回实际值来计算SKIN阈值。
  *
- * ★ 接电源与用电池的CPU设置：Windows的处理器电源管理在接电源时给两类核心设较高的性能下限，用电池时
- *   降低下限，并限制后台线程与部分非焦点窗口的频率。本机由Power HAL（lineage-libperfmgr）按power/powerhint.json的AC_POWER模式调整，
- *   这里只按gaokun-ec-adapter的online通过Power HAL的扩展接口开关这个模式（见AcPowerHint）。
+ * 接电源与用电池的CPU设置：Windows的处理器电源管理在接电源时给两类核心设较高的性能下限，用电池时
+ * 降低下限，并限制后台线程与部分非焦点窗口的频率。本机由Power HAL（lineage-libperfmgr）按power/powerhint.json的AC_POWER模式调整，
+ * 这里只按gaokun-ec-adapter的online通过Power HAL的扩展接口开关这个模式（见AcPowerHint）。
  *
- * ★ 内核的最后一道闸：8个cpu温区各有85 °C passive（patches/kernel/dts/0002）和110 °C critical。
- *   CPU/GPU的SHUTDOWN定在105，比内核critical低：先由Android有序关机，再轮到内核紧急断电。
+ * 内核安全兜底：8个cpu温区各有85°C passive（patches/kernel/dts/0002）和110°C critical。
+ * CPU/GPU的SHUTDOWN定在105°C，低于内核critical，保证优先由Android有序关机。
  */
 #include <aidl/android/hardware/thermal/BnThermal.h>
 #include <aidl/google/hardware/power/extension/pixel/IPowerExt.h>
@@ -74,12 +74,11 @@ using Levels = std::array<float, 7>;
 static constexpr Levels kHot = {NAN, 60.0f, 70.0f, 80.0f, 90.0f, 100.0f, 105.0f};
 static constexpr Levels kNone = {NAN, NAN, NAN, NAN, NAN, NAN, NAN};
 
-// 读数合理性钳位：传感器读数异常时不能让它把机器关掉。
+// 读数合理性钳位，避免传感器异常读数误触发过热关机。
 static constexpr float kSaneMin = -40.0f;
 static constexpr float kSaneMax = 150.0f;
 
-// ── 板载热敏电阻的降频点档位 ──────────────────────────────────────────────
-// 数值来自本机Windows的ACPI表（°C，已取整）：
+// 板载热敏电阻的降频点档位（°C，已取整），数值来自本机Windows ACPI表：
 //   A = DSDT开机默认值（TZ31–34、TZ70），也是内核设备树里的值。未接电源时使用；Windows用电池时
 //       的数值更保守（SSDT里EC事件0xC0的D9T8=0分支，如sys-therm2为44），这里没有采用。
 //   B = SSDT里EC事件0xC0的D9T8=1、D9TD=0分支，按推测对应接电源。
@@ -95,7 +94,7 @@ static constexpr TripSet kSetA = {54.0f, 58.0f, 58.0f, 65.0f, 64.0f};
 static constexpr TripSet kSetB = {54.0f, 58.0f, 57.0f, 70.0f, 63.0f};
 static constexpr float kPerfTh1 = 60.0f, kPerfTh2 = 64.0f, kPerfTh3 = 68.0f;
 
-// 「设置 → 电池」里的性能模式开关写persist.sys.gaokun3.perf_mode，init（本目录的.rc）把它转成
+// “设置 -> 电池”里的性能模式开关写persist.sys.gaokun3.perf_mode，init（本目录的.rc）把它转成
 // 这个vendor属性，因为vendor进程无法读取system_prop。
 static constexpr char kPerfModeProp[] = "vendor.gaokun3.perf_mode";
 // EC的电源适配器节点。无法读取时按未接电源处理（使用开机默认值A）。
@@ -749,7 +748,7 @@ class Thermal : public BnThermal {
         return ndk::ScopedAStatus::ok();
     }
 
-    // 只在等级变化时回调，不是每次采样都通知，否则system_server会被刷爆。
+    // 仅在等级变化时回调，避免每次轮询向system_server发送大量无效通知。
     void PollLoop() {
         // 每个温区一位，其后依次为回退模式的合成SKIN与panel。
         std::vector<ThrottlingSeverity> last(zones_.size() + 2, ThrottlingSeverity::NONE);

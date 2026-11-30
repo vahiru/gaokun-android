@@ -544,7 +544,7 @@ static int open_pressure_hidraw(void)
 
 /* ---- pen MCU event channel (interface 1) over usbfs ---- */
 
-/* BTMCU_PROTOCOL.md "ACK 对照表", Confirmed rows only; -1: no ACK */
+/* BTMCU_PROTOCOL.md ACK table, Confirmed rows only; -1: no ACK */
 static int ack_code(unsigned char evt)
 {
 	switch (evt) {

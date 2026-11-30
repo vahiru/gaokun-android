@@ -1,17 +1,9 @@
 /*
- * gaokun3-decode-test -- 用 NDK MediaCodec 真解一段视频，证明硬解在干活。
+ * gaokun3-decode-test：使用NDK MediaCodec实测视频硬件解码通路。
  *
- * 为什么需要它：本机【没有任何能放视频的应用】（gallery3d 是精简版，连
- * MovieActivity 都没有），而 "c2.v4l2.* 出现在 MediaCodecList" 只证明组件
- * 能被实例化，不证明它能解码。这个工具补上那一步。
- *
- * 输出走 AImageReader 提供的 ANativeWindow —— 那才是应用实际用的 surface
- * 路径；用 null surface 的字节缓冲模式测出来的结论不能代表真实场景。
- *
- * ⚠️ 源码里刻意不写反斜杠转义（本仓多次被中间层折叠坑过），换行一律 puts。
- *
- * 用法: gaokun3-decode-test <file.mp4> [期望的组件名]
- *   返回 0 = 解出至少 1 帧；非 0 = 失败（并打印卡在哪一步）
+ * 输出至AImageReader提供的ANativeWindow，验证应用实际使用的surface路径（而非字节缓冲模式）。
+ * 用法：gaokun3-decode-test <file.mp4> [期望的组件名]
+ * 返回值：0表示成功解出至少1帧，非0表示失败。
  */
 #include <android/binder_process.h>
 #include <media/NdkMediaExtractor.h>
@@ -36,12 +28,8 @@ int main(int argc, char **argv)
         return 2;
     }
 
-    // ★ 必须先起 binder 线程池。Codec2 服务会【回调】本进程里的
-    //   图形缓冲分配器（IGBA）去申请输出块；没有线程接收入站事务，
-    //   分配就报 igba::allocate transaction failed: -129
-    //   （EX_TRANSACTION_FAILED），然后 VideoFramePool 拿不到块、整个解码挂住。
-    //   征兆很早就打在 logcat 里了："Thread Pool max thread count is 0"、
-    //   "there are no threads (yet?) listening to incoming transactions"。
+    // 须先启动binder线程池：Codec2服务会回调本进程的图形缓冲分配器（IGBA）分配输出块，
+    // 缺少入站线程会导致igba::allocate失败（EX_TRANSACTION_FAILED/-129）并阻塞解码。
     ABinderProcess_setThreadPoolMaxThreadCount(2);
     ABinderProcess_startThreadPool();
     const char *path = argv[1];
@@ -80,7 +68,7 @@ int main(int argc, char **argv)
 
     AMediaExtractor_selectTrack(ex, vt);
 
-    /* 真实路径：输出到一个 surface（ImageReader 提供），不是字节缓冲 */
+    /* 输出至AImageReader提供的surface，覆盖实际播放路径。 */
     AImageReader *reader = NULL;
     if (AImageReader_new(w, h, AIMAGE_FORMAT_YUV_420_888, 8, &reader) != AMEDIA_OK) {
         puts("AImageReader_new 失败"); return 1;
