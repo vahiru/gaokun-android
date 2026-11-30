@@ -28,3 +28,4 @@ dts/arm64-dts-qcom-sc8280xp-keep-iris-IOVAs-out-of-the-content-protection-range	
 drm/drm-msm-fix-sched_prio-inversion-within-a-ring	v7.4-rc5已包含（上游3c3050df314a，与dev的backport逐行一致）
 drm/drm-msm-a6xx-reset-preemption-records-across-suspend	v7.4-rc5已包含（上游034b2e10481f，与dev的backport逐行一致）
 iris/media-iris-reference-count-video-instances	v7.4-rc3起已包含（上游af5f7df6c8b3，dev的补丁即其backport）
+base/drm-panel-himax-hx83121a-add-backlight-regulator	上游98b46e693b91（v7.3）以bl_supply单独管理背光供电，在update_status中随亮度开关；再列入bulk供电后同一供电有两个使用者，面板开启时亮度设为0不再关闭背光

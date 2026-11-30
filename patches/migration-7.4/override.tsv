@@ -17,6 +17,7 @@ core/efi-pstore-register-backend-when-efivars-ops-arrive-	e297606cd760f9e793fad8
 core/misc-fastrpc-fix-context-leak-and-hang-on-signal-interrupted-invoke	c9a40789a560c76f488dc94835f5d1ca3fc8a06c3a95a53ba7834a8df74e0d02	改用上游v4系列3/3，本地修正见add/core/0005
 core/staging-android-port-ashmem-from-ack	725f4eb09d6e6629810a516dacb7cf2f255700292c87845c1392a46525d96245	v7.4-rc5删除了vme_user，只刷新Kconfig上下文
 drm/drm-msm-a6xx-enable-preemption-on-a690	045cf083b6c0c15ceb131ca11781a6127d42649f21804985440ce8df09964b39	
+drm/drm-panel-himax-hx83121a-let-userspace-choose-the-CABC-mode	93cc8cdb2465655095f67fa8f56b55ea1cb7779d054cea3dcf8a599bd2761d41	v7.4上游（ae8dbbe8955d）注册背光时以struct himax为私有数据，sysfs辅助函数直接取bl_get_data()，不再经由DSI设备
 drm/drm-panel-himax-hx83121a-report-the-panel-orientation	45d6b238b47ddb6f90b1dd6058912f8d47cc09289c955114972750f947bb911a	
 dts/arm64-dts-qcom-sc8280xp-huawei-gaokun3-move-wake-gpios-to-the-Wi-Fi-node	bc938784186fc4489995a91b0a82bb783ae8dfd9c796ad87f23c882531dfafe8	
 dts/arm64-dts-sc8280xp-add-cpu-cooling-maps	3094dec2ee292c5297ccc4187a1d03f0b2043c886f610e2eca28b0e8a4c8e026	
