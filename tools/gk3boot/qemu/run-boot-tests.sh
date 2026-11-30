@@ -37,6 +37,13 @@
 #   migrate          gk3.dispatch=1、没有迁移标记、存量 wipe BCB → 首跑迁移：只清不执行、置标记（§4.10）
 #   exec-missing     同 bcb-dispatch，BCB 换成 bootonce-bootloader
 #
+# recovery放在boot里（BOARD_USES_RECOVERY_AS_BOOT）：boot_a的ramdisk多出first_stage_ramdisk/与system/bin/recovery：
+#   rab-normal       动作模式、BCB空 → 正常启动，cmdline最后多一项androidboot.force_normal_boot=1；ESP零写入
+#   rab-recovery     gk3.dispatch=1、已迁移记录、wipe BCB：#1–#3不加force_normal_boot启动boot_a（= recovery），BCB原样、
+#                    不扣tries、不计boot_streak、分派计数1→3；#4同一份BCB第4次 → why=recovery_loop，ESP上没有执行端 →
+#                    入口自己清BCB、记recovery_loop事件、计数清零，照常启动Android（带force_normal_boot）；
+#                    #5再写同一份BCB ⇒ 从1数起，又交给recovery；#6冒充recovery做完清掉BCB → 正常启动
+#
 # S7c 执行端端到端（要 FBI_IMG / FBI_MODULES，见下面 need_exec；scripts/gk3boot/test-executor.sh 一键）：
 #   exec-bootloader  BCB=bootonce-bootloader → 入口清 BCB、用 boot_a 的内核 + ESP 上的 fastboot.img 起执行端 → /init 起 gadget
 #                    （dummy_udc）+ 真 gk3-fastbootd（TCP）→ 宿主 fastboot getvar all、reboot bootloader（守护进程写 BCB、
@@ -71,6 +78,7 @@ SCEN=("$@")
 if [ ${#SCEN[@]} -eq 0 ]; then
     SCEN=(linux-a linux-b force-a strictnx espfull badsha miscerr
           action-normal action-tries failopen-oneshot bcb-present vab-merging bcb-dispatch migrate exec-missing
+          rab-normal rab-recovery
           dual-preset dual-next dual-pending dual-setdef dual-sdmenu)
     [ -n "${FBI_IMG:-}" ] && [ -s "${FBI_IMG:-}" ] && [ -s "${FBI_MODULES:-/nonexistent}/order" ] && \
         SCEN+=(exec-bootloader exec-wipe exec-bootloop exec-tools)
@@ -96,6 +104,8 @@ gcc -static -nostdlib -ffreestanding -fno-stack-protector -fno-pie -no-pie -O2 -
 RUN=$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')
 IMARK=gk3-initrd-$RUN
 $FX initramfs --init "$P/init" --marker "$IMARK" --out "$P/initramfs.cpio.gz" || exit 1
+IMARK_RAB=gk3-initrd-rab-$RUN
+$FX initramfs --init "$P/init" --marker "$IMARK_RAB" --out "$P/initramfs-rab.cpio.gz" --rab || exit 1
 python3 qemu/qemu_run.py --dumpdtb "$P/virt.dtb" --machine-opts acpi=off || exit 1
 for s in a b; do
     $FX fdt-mark "$P/virt.dtb" "$P/dtb-$s.dtb" gk3,fixture-marker "gk3boot-dtb-$s-$RUN" || exit 1
@@ -108,6 +118,9 @@ $FX mkbootimg --kernel "$C/vmlinuz" --ramdisk "$P/initramfs.cpio.gz" --dtb "$P/d
     --name linux-a --out "$P/linux-a.img" || exit 1
 $FX mkbootimg --kernel "$C/vmlinuz" --ramdisk "$P/initramfs.cpio.gz" --dtb "$P/dtb-b.dtb" --cmdline "$CL_B" \
     --name linux-b --out "$P/linux-b.img" || exit 1
+# boot_a的recovery-as-boot版：base cmdline里故意带一个force_normal_boot（gk3_cmdline_android总是去掉它，要时再加）
+$FX mkbootimg --kernel "$C/vmlinuz" --ramdisk "$P/initramfs-rab.cpio.gz" --dtb "$P/dtb-a.dtb" \
+    --cmdline "$CL_A androidboot.force_normal_boot=1" --name linux-a-rab --out "$P/linux-a-rab.img" || exit 1
 for v in b-active b-try3 b-ok bcb-wipe bcb-wipe-migrated merging bcb-bootloader-migrated bootloop; do
     $FX misc --variant $v --out "$P/misc-$v.bin" || exit 1
 done
@@ -570,6 +583,54 @@ EOF
                --dt-marker "gk3boot-dtb-a-$RUN" --initrd-marker "$IMARK")
             M=(--rec-streak 1 --rec-flags 1 --rec-events 1 --rec-event bcb_ignored:-:1 --rec-bcb-seen --rec-dispatch 0:0)
             act_run "$s" "$d" 1; } ;;
+    rab-normal)
+        say "rab-normal：boot_a是recovery-as-boot结构、BCB空 → 正常启动，cmdline带androidboot.force_normal_boot=1，ESP零写入"
+        fresh "$d" --boot-a "$P/linux-a-rab.img" --boot-b "$P/linux-b.img" --gk3boot-options "gk3.hold=1" \
+            --gk3boot-entry gk3boot-android-a.conf && {
+            Q=(--machine-opts acpi=off)
+            C=(--kind linux --bootimg "$P/linux-a-rab.img" --slot a --event none --entry gk3boot-android-a.conf --streak 1
+               --force-normal-boot --no-log --dt-marker "gk3boot-dtb-a-$RUN" --initrd-marker "$IMARK_RAB")
+            M=(--rec-streak 1 --rec-flags 0 --rec-events 0)
+            act_run "$s" "$d" 1; } ;;
+    rab-recovery)
+        say "rab-recovery：wipe BCB + boot_a带recovery → 3次交给recovery（BCB留着）→ 第4次recovery_loop → 清掉之后正常启动"
+        fresh "$d" --boot-a "$P/linux-a-rab.img" --boot-b "$P/linux-b.img" --misc "$P/misc-bcb-wipe-migrated.bin" \
+            --gk3boot-options "gk3.dispatch=1 gk3.hold=1" --gk3boot-entry gk3boot-android-a.conf && {
+            r=0
+            Q=(--machine-opts acpi=off)
+            for k in 1 2 3; do
+                C=(--kind linux --bootimg "$P/linux-a-rab.img" --slot a --event recovery --entry gk3boot-android-a.conf
+                   --log-has "^dispatch: action=recovery why=wipe count=$k\$"
+                   --log-has '^ramdisk: boot_a gzip: first_stage_ramdisk/ yes, system/bin/recovery yes \[[0-9.]+ ms\]$'
+                   --log-has "^note: recovery: BCB \"boot-recovery\" \(wipe\) -> boot_a's recovery, entry $k of 3; BCB left for the recovery; "
+                   --log-has '^gk3boot: booting boot_a \(recovery\) via H2 '
+                   --dt-marker "gk3boot-dtb-a-$RUN" --initrd-marker "$IMARK_RAB")
+                # BCB、BCAB原样（check_misc的缺省），boot_streak不加，只有分派计数（why 3 = wipe）
+                M=(--rec-streak 0 --rec-flags 1 --rec-events 0 --rec-dispatch 3:$k)
+                act_run "$s" "$d" $k || r=1
+            done
+            C=(--kind linux --bootimg "$P/linux-a-rab.img" --slot a --event recovery_loop --entry gk3boot-android-a.conf
+               --streak 1 --force-normal-boot
+               --log-has '^dispatch: action=recovery_loop why=wipe count=4 clear_bcb_first$'
+               --log-has '^note: recovery_loop: the same BCB "boot-recovery" \(wipe\) went to the recovery 3 times without being cleared and the executor is unavailable \(.*not on the ESP .*\): cleared it, event recovery_loop, booting Android$'
+               --dt-marker "gk3boot-dtb-a-$RUN" --initrd-marker "$IMARK_RAB")
+            # 执行端不可用：入口自己清BCB、记recovery_loop（slot a、aux 3 = wipe）、计数清零
+            M=(--bcb-cleared --rec-streak 1 --rec-flags 1 --rec-events 1 --rec-event recovery_loop:a:3 --rec-dispatch 0:0)
+            act_run "$s" "$d" 4 || r=1
+            # 再写同一份BCB（同一个摘要）：计数已清零 ⇒ 从1数起，又交给recovery（HAL开机完成会清boot_streak）
+            $FX misc-set "$d/disk.img" "$d/manifest.json" --streak 0 --bcb-wipe >/dev/null || r=1
+            C=(--kind linux --bootimg "$P/linux-a-rab.img" --slot a --event recovery --entry gk3boot-android-a.conf
+               --log-has '^dispatch: action=recovery why=wipe count=1$'
+               --dt-marker "gk3boot-dtb-a-$RUN" --initrd-marker "$IMARK_RAB")
+            M=(--rec-streak 0 --rec-flags 1 --rec-dispatch 3:1)
+            act_run "$s" "$d" 5 || r=1
+            # 冒充recovery做完：清BCB
+            $FX misc-set "$d/disk.img" "$d/manifest.json" --clear-bcb >/dev/null || r=1
+            C=(--kind linux --bootimg "$P/linux-a-rab.img" --slot a --event none --entry gk3boot-android-a.conf --streak 1
+               --force-normal-boot --no-log --dt-marker "gk3boot-dtb-a-$RUN" --initrd-marker "$IMARK_RAB")
+            M=(--rec-streak 1 --rec-flags 1 --rec-dispatch 0:0)
+            act_run "$s" "$d" 6 || r=1
+            [ $r = 0 ]; } ;;
     migrate)
         say "migrate（S7c，§4.10）：分派开、记录没有迁移标记、BCB 里有一份存量 wipe → 只清不执行、置标记、照常启动"
         fresh "$d" --boot-a "$P/linux-a.img" --boot-b "$P/linux-b.img" --misc "$P/misc-bcb-wipe.bin" \

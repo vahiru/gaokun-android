@@ -146,7 +146,7 @@ void test_smbios(void)
     /* 交给cmdline：Android与执行端 */
     {
         char o[512];
-        gk3_android_args a = {0, NULL, NULL, NULL, NULL, NULL, NULL, "GK3TESTSN0000001"};
+        gk3_android_args a = {0, NULL, NULL, NULL, NULL, NULL, NULL, "GK3TESTSN0000001", false};
         gk3_fastboot_args f = {"recovery", 1, "1.0.0", "uuid", NULL, true, false, "GK3TESTSN0000001"};
         CHECK_EQ(gk3_cmdline_android("console=tty0 androidboot.serialno=OLD", &a, o, sizeof(o)), GK3_OK);
         CHECK_STR(o, "console=tty0 androidboot.slot_suffix=_a androidboot.serialno=GK3TESTSN0000001");

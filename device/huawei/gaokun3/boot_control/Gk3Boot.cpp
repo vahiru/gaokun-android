@@ -134,6 +134,7 @@ bool Interesting(uint16_t code) {
         case GK3_EV_INTENT_DROPPED:   // 双系统跳转或默认系统请求未被执行
             return true;
         // wipe_failed/refused_merging/bootloop/noslot已在执行端屏幕展示，无需重复通知；
+        // recovery_loop在有执行端时同样展示；执行端不可用时入口直接清掉请求，目前只记入logcat；
         // bcb_dropped为迁移丢弃的无效旧请求或未识别命令；
         // migrated/bcb_ignored/to_windows/default_set仅记入logcat。
         default:

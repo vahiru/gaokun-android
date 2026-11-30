@@ -77,7 +77,15 @@ void test_fuzz(void)
         (void)gk3_rec_next(buf + 8192, NULL);
         (void)gk3_smbios_serial(buf + 16384, n, out, 65, NULL);
         {
-            gk3_android_args a = {(unsigned)(r & 1), NULL, NULL, NULL, NULL, NULL, NULL, NULL};
+            static unsigned char rdwork[GK3_RD_WORK_SIZE];
+            static const unsigned char magic[3][6] = {
+                {0x1f, 0x8b, 8, 0}, {0x02, 0x21, 0x4c, 0x18}, {0x30, 0x37, 0x30, 0x37, 0x30, 0x31}};
+            memcpy(buf + 32768, magic[r % 3], r % 3 == 2 ? 6 : 4);
+            unsigned found;
+            (void)gk3_ramdisk_scan(buf + 32768, n, rdwork, (unsigned)r & 3u, &found, NULL);
+        }
+        {
+            gk3_android_args a = {(unsigned)(r & 1), NULL, NULL, NULL, NULL, NULL, NULL, NULL, false};
             buf[600] = 0;
             (void)gk3_cmdline_android((const char *)buf + 1, &a, out, sizeof(out));
         }

@@ -1,11 +1,97 @@
 /* BCB 分派的决定（§4.3.4、§4.10）+ GK3 记录里 S5 动作模式新用的字段。 */
 #include "t.h"
 
-static void plan_for(uint8_t *rec, const uint8_t *bcb, gk3_disp_plan *p)
+static void plan_rec(uint8_t *rec, const uint8_t *bcb, bool recovery, gk3_disp_plan *p)
 {
     gk3_bcb_info bi;
     gk3_bcb_classify(bcb, &bi);
-    gk3_dispatch_plan(&bi, rec, 1, p);
+    gk3_dispatch_plan(&bi, rec, 1, recovery, p);
+}
+
+static void plan_for(uint8_t *rec, const uint8_t *bcb, gk3_disp_plan *p) { plan_rec(rec, bcb, false, p); }
+
+/* boot镜像带recovery（RAB）时：recovery类交给recovery，3次上限；bootloader / fastboot照旧进执行端 */
+static void test_dispatch_recovery(void)
+{
+    uint8_t rec[GK3_REC_SIZE], bcb[2048];
+    gk3_disp_plan p;
+    static const struct {
+        const char *arg;
+        gk3_bcb_kind kind;
+    } cases[] = {
+        {"--wipe_data", GK3_BCB_WIPE},
+        {"--prompt_and_wipe_data", GK3_BCB_PROMPT_WIPE},
+        {"--update_package=/data/ota/x.zip", GK3_BCB_RECOVERY},
+        {NULL, GK3_BCB_RECOVERY},             /* 只有"recovery\n"（adb reboot recovery） */
+    };
+    for (size_t c = 0; c < sizeof(cases) / sizeof(cases[0]); c++) {
+        const char *a[] = {cases[c].arg, "--reason=test"};
+        gk3_rec_init(rec);
+        memset(bcb, 0, sizeof(bcb));
+        gk3_rec_migrate(rec, bcb, GK3_DISPATCH_VER);
+        gk3_bcb_write_recovery(bcb, cases[c].arg ? a : NULL, cases[c].arg ? 2 : 0);
+        CHECK(gk3_bcb_for_recovery(cases[c].kind), "%s属于recovery类", gk3_bcb_kind_name(cases[c].kind));
+        for (unsigned i = 1; i <= GK3_RECOVERY_MAX_ENTRIES; i++) {
+            plan_rec(rec, bcb, true, &p);
+            CHECK(p.action == GK3_DISP_RECOVERY && p.why == cases[c].kind && p.count == i && !p.clear_bcb_first,
+                  "%s第%u次 → recovery，BCB不动（action=%s count=%u）", gk3_bcb_kind_name(cases[c].kind), i,
+                  gk3_disp_name(p.action), p.count);
+        }
+        CHECK(gk3_rec_dispatch_why(rec) == cases[c].kind && gk3_rec_dispatch_count(rec) == GK3_RECOVERY_MAX_ENTRIES,
+              "分派记录：why与计数");
+        plan_rec(rec, bcb, true, &p);
+        CHECK(p.action == GK3_DISP_RECOVERY_LOOP && p.clear_bcb_first && p.count == GK3_RECOVERY_MAX_ENTRIES + 1,
+              "%s第4次 → 先清BCB、进执行端菜单（action=%s）", gk3_bcb_kind_name(cases[c].kind), gk3_disp_name(p.action));
+        /* recovery清掉BCB之后：计数作废，下一份从1数起 */
+        memset(bcb, 0, sizeof(bcb));
+        plan_rec(rec, bcb, true, &p);
+        CHECK(p.action == GK3_DISP_NONE && gk3_rec_dispatch_count(rec) == 0, "BCB空 → none，计数清零");
+    }
+    /* 换了一份BCB（参数变了）：从1数起 */
+    {
+        const char *a1[] = {"--wipe_data", "--reason=a"}, *a2[] = {"--wipe_data", "--reason=b"};
+        gk3_rec_init(rec);
+        memset(bcb, 0, sizeof(bcb));
+        gk3_rec_migrate(rec, bcb, GK3_DISPATCH_VER);
+        gk3_bcb_write_recovery(bcb, a1, 2);
+        plan_rec(rec, bcb, true, &p);
+        plan_rec(rec, bcb, true, &p);
+        gk3_bcb_write_recovery(bcb, a2, 2);
+        plan_rec(rec, bcb, true, &p);
+        CHECK(p.action == GK3_DISP_RECOVERY && p.count == 1, "不同的BCB从1数起（count=%u）", p.count);
+    }
+    /* bootloader / fastboot：带recovery也进执行端；未知命令照旧清掉 */
+    {
+        const char *a[] = {"--fastboot"};
+        gk3_rec_init(rec);
+        memset(bcb, 0, sizeof(bcb));
+        gk3_rec_migrate(rec, bcb, GK3_DISPATCH_VER);
+        memcpy(bcb, "bootonce-bootloader", 19);
+        plan_rec(rec, bcb, true, &p);
+        CHECK(p.action == GK3_DISP_EXECUTOR && p.why == GK3_BCB_BOOTLOADER && p.clear_bcb_first, "bootloader → 执行端");
+        gk3_bcb_write_recovery(bcb, a, 1);
+        plan_rec(rec, bcb, true, &p);
+        CHECK(p.action == GK3_DISP_EXECUTOR && p.why == GK3_BCB_FASTBOOT && p.clear_bcb_first, "--fastboot → 执行端");
+        CHECK(!gk3_bcb_for_recovery(GK3_BCB_FASTBOOT) && !gk3_bcb_for_recovery(GK3_BCB_BOOTLOADER) &&
+                  !gk3_bcb_for_recovery(GK3_BCB_NONE) && !gk3_bcb_for_recovery(GK3_BCB_UNKNOWN),
+              "其他类不交给recovery");
+        memset(bcb, 0, sizeof(bcb));
+        memcpy(bcb, "boot-quiescent", 14);
+        plan_rec(rec, bcb, true, &p);
+        CHECK_EQ(p.action, GK3_DISP_CLEAR);
+    }
+    /* 没迁移：带recovery也只清不执行 */
+    {
+        const char *a[] = {"--wipe_data"};
+        gk3_rec_init(rec);
+        gk3_bcb_write_recovery(bcb, a, 1);
+        plan_rec(rec, bcb, true, &p);
+        CHECK(p.action == GK3_DISP_MIGRATE && p.count == 0, "未迁移、wipe、带recovery → migrate");
+    }
+    CHECK_STR(gk3_disp_name(GK3_DISP_RECOVERY), "recovery");
+    CHECK_STR(gk3_disp_name(GK3_DISP_RECOVERY_LOOP), "recovery_loop");
+    CHECK_STR(gk3_ev_name(GK3_EV_RECOVERY_LOOP), "recovery_loop");
+    CHECK(GK3_EV_RECOVERY_LOOP == 14, "事件码是盘上格式，不许重排");
 }
 
 void test_dispatch(void)
@@ -109,4 +195,5 @@ void test_dispatch(void)
           "BCB_IGNORED 事件");
     CHECK_STR(gk3_ev_name(GK3_EV_BCB_IGNORED), "bcb_ignored");
     CHECK_STR(gk3_disp_name(GK3_DISP_WIPE_CAP), "wipe_cap");
+    test_dispatch_recovery();
 }

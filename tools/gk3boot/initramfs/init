@@ -366,14 +366,15 @@ do_poweroff() {
     early_fail "poweroff -f returned"
 }
 
-# 离开菜单回 Android 之前：why=recovery / prompt_wipe 的 BCB 由执行端清，
+# 离开菜单回Android之前：why=recovery / prompt_wipe / recovery_loop的BCB由执行端清（recovery_loop
+# gk3boot进来之前已经清过，这里补一次是为了它没清成的情况），
 # 不清的话 gk3boot 下次还会把机器送回这里。why=wipe 只在用户【明确拒绝】擦除时清（$1 = declined）；
 # 擦除失败后从菜单重启则不清 —— 让 gk3boot 的 3 次上限去记 wipe_failed、通知 Android。
 reboot_to_android() {
     local w=$WHY
     [ "$w" = wipe ] && [ "$1" != declined ] && w=
     case "$w" in
-        recovery|prompt_wipe|wipe)
+        recovery|prompt_wipe|wipe|recovery_loop)
             if fbd_sub --clear-bcb; then
                 log "bcb: cleared"
             else
@@ -392,7 +393,8 @@ why_text() {
         fastboot)    echo "fastboot requested (adb reboot fastboot, or the boot menu entry)" ;;
         wipe)        echo "factory reset requested by Android" ;;
         prompt_wipe) echo "Android failed to start repeatedly (RescueParty)" ;;
-        recovery)    echo "recovery requested - this device has no Android recovery, use this menu" ;;
+        recovery)    echo "recovery requested - the boot image has no Android recovery, use this menu" ;;
+        recovery_loop) echo "Android recovery started 3 times without finishing the request" ;;
         bootloop)    echo "Android did not finish booting several times in a row" ;;
         noslot)      echo "no bootable slot" ;;
         merging)     echo "an update is merging and the active slot cannot boot" ;;

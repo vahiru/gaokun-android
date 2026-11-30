@@ -349,6 +349,7 @@ typedef enum {
     GK3_EV_INTENT_DROPPED,  /* 11 双系统意图作废：aux = gk3_intent（哪一个），slot = gk3_drop_why（为什么） */
     GK3_EV_TO_WINDOWS,      /* 12 入口转去了 Windows：aux = gk3_intent（next=windows 还是 clean_poweroff） */
     GK3_EV_DEFAULT_SET,     /* 13 应 set_default 请求改了默认系统：aux = gk3_os（改成了什么），slot = 0 成功 / 1 写变量失败 */
+    GK3_EV_RECOVERY_LOOP,   /* 14 同一份BCB交给boot镜像里的recovery 3次仍未清除，第4次改进执行端菜单：aux = gk3_bcb_kind */
 } gk3_ev_code;
 
 typedef enum {
@@ -446,6 +447,7 @@ void gk3_rec_dispatch_reset(uint8_t *rec);
 #define GK3_DISPATCH_VER     1u     /* 迁移标记里记的"分派版本"（§4.10）；打开分派的那一版入口用它 */
 #define GK3_WIPE_MAX_ENTRIES 3u     /* 同一份 wipe BCB 进执行端的上限，超过 → 入口自己清、event=wipe_failed */
 #define GK3_BOOTLOOP_THRESHOLD 5u   /* 已确认的槽连续这么多次没走到开机完成 → 下一次进执行端菜单 why=bootloop（§4.3.3） */
+#define GK3_RECOVERY_MAX_ENTRIES 3u /* 同一份BCB交给recovery的上限，超过 → 先清BCB、进执行端菜单why=recovery_loop */
 
 typedef enum {
     GK3_DISP_NONE = 0,      /* BCB 空：正常启动（若有旧的分派计数就清掉） */
@@ -453,6 +455,9 @@ typedef enum {
     GK3_DISP_CLEAR,         /* boot-quiescent / boot-rescue / 乱码：原文记进 GK3、清掉、正常启动 */
     GK3_DISP_EXECUTOR,      /* 进执行端，why = kind */
     GK3_DISP_WIPE_CAP,      /* 同一份 wipe BCB 已进入 3 次仍没被清：入口自己清、event=wipe_failed、正常启动 */
+    GK3_DISP_RECOVERY,      /* boot镜像带recovery（BOARD_USES_RECOVERY_AS_BOOT）：不加force_normal_boot启动它，
+                             * BCB留给recovery处理、清除（AOSP的语义）；不扣tries、不计boot_streak */
+    GK3_DISP_RECOVERY_LOOP, /* 同一份BCB已交给recovery 3次仍没被清：先清BCB、进执行端菜单（why=recovery_loop） */
 } gk3_disp_action;
 
 typedef struct {
@@ -465,9 +470,15 @@ typedef struct {
 } gk3_disp_plan;
 
 /* 按 §4.3.4 的表决定这份 BCB 怎么处理。rec 必须是有效记录（无效时调用方先 gk3_rec_init）；
- * EXECUTOR / WIPE_CAP 分支会调 gk3_rec_dispatch_enter 改 rec 里的分派计数，NONE 分支会清掉旧计数 ——
- * 改的都只是调用方的缓冲区，写不写回由调用方定。不碰 BCB 本身。 */
-void gk3_dispatch_plan(const gk3_bcb_info *bi, uint8_t *rec, uint8_t slot, gk3_disp_plan *out);
+ * EXECUTOR / WIPE_CAP / RECOVERY / RECOVERY_LOOP分支会调gk3_rec_dispatch_enter改rec里的分派计数，NONE分支会清掉旧计数 ——
+ * 改的都只是调用方的缓冲区，写不写回由调用方定。不碰BCB本身。
+ * recovery：boot_<slot>的ramdisk带recovery（gk3_ramdisk_scan见到GK3_RD_FIRST_STAGE与GK3_RD_RECOVERY）。
+ * 为true时boot-recovery、--wipe_data、--prompt_and_wipe_data交给recovery（最多GK3_RECOVERY_MAX_ENTRIES次）；
+ * 为false时照旧进执行端。
+ * bootonce-bootloader与--fastboot不论哪种都进执行端。 */
+void gk3_dispatch_plan(const gk3_bcb_info *bi, uint8_t *rec, uint8_t slot, bool recovery, gk3_disp_plan *out);
+/* 这类BCB在recovery为true时会交给recovery（调用方据此决定要不要先看boot镜像的ramdisk）。 */
+bool gk3_bcb_for_recovery(gk3_bcb_kind k);
 const char *gk3_disp_name(gk3_disp_action a);
 
 /* 事件环：追加（覆盖最旧的），返回分到的 seq。 */
@@ -568,6 +579,8 @@ typedef struct {
                                  * "重启到引导菜单"有没有用 —— 分派关时 reboot,bootloader 写的 BCB 只记录不执行）；NULL 不加 */
     const char *serialno;       /* androidboot.serialno（gk3_smbios_serial取到的整机序列号；init据此设ro.boot.serialno
                                  * 与ro.serialno，recovery里也一样）；NULL不加，由Android侧的serialno.rc决定 */
+    bool force_normal_boot;     /* androidboot.force_normal_boot=1：boot镜像带recovery时的正常启动（first stage init
+                                 * 见到它才切进first_stage_ramdisk/，否则进recovery）。base里的同名键总是去掉 */
 } gk3_android_args;
 
 /* Android 交接用：base 里已有的同名键先删掉（避免重复），再按顺序追加。值里只允许
@@ -601,6 +614,34 @@ gk3_err gk3_cmdline_fastboot(const char *base, const gk3_fastboot_args *a, char 
  * 先取到的那一项可用但比out长时返回GK3_ENOSPC，不退到下一项。这两种情况调用者都不传序列号，
  * 由脚本决定（脚本的第三个来源SoC序列号在UEFI里没有）。 */
 gk3_err gk3_smbios_serial(const uint8_t *table, size_t len, char *out, size_t out_len, unsigned *type);
+
+/* ------------------------------------------------------------------ boot镜像的ramdisk */
+
+/* 解压ramdisk用的工作区（64 KiB回溯窗口加Huffman表），由调用者提供，不需要整份解压的内存。 */
+#define GK3_RD_WORK_SIZE (80u * 1024u)
+
+typedef enum { GK3_RD_RAW = 0, GK3_RD_GZIP, GK3_RD_LZ4 } gk3_rd_comp;
+
+/* 依次收到解压后的数据；返回false就停下（gk3_ramdisk_unpack照常返回GK3_OK）。 */
+typedef bool (*gk3_rd_sink)(void *ctx, const uint8_t *p, size_t n);
+
+/* 解压boot镜像的ramdisk段：gzip（可多个成员，校验每个成员的CRC32，不符返回GK3_EVERIFY）、lz4 legacy
+ * （BOARD_RAMDISK_USE_LZ4，lz4 -l）、不压缩的newc cpio。其他格式返回GK3_EMAGIC，数据损坏返回GK3_EINVAL；
+ * 出错之前已经交给sink的数据不收回。work至少GK3_RD_WORK_SIZE字节；comp可为NULL。 */
+gk3_err gk3_ramdisk_unpack(const uint8_t *in, size_t len, void *work, gk3_rd_sink sink, void *ctx, gk3_rd_comp *comp);
+
+/* gk3_ramdisk_scan找的两样（BOARD_USES_RECOVERY_AS_BOOT时boot镜像的ramdisk就是recovery的ramdisk）： */
+#define GK3_RD_FIRST_STAGE 0x1u  /* first_stage_ramdisk/：正常启动要加androidboot.force_normal_boot=1，first stage init
+                                  * 见到它才切进这个目录（system/core/init/first_stage_init.cpp），不加就按根目录启动 */
+#define GK3_RD_RECOVERY    0x2u  /* system/bin/recovery：不加这个参数启动的就是recovery */
+
+/* 看ramdisk里的文件名。want里的项都见到就停止解压（mkbootfs按名字排序，first_stage_ramdisk/在system/之前，
+ * 只找它时解压几KB就够）；没有全见到就解到底，*found给出见到的项。不核对gzip的CRC32（调用者应已核对
+ * 整份boot镜像，入口核对的是头里的SHA-1(id)）。want里的项都见到时返回GK3_OK，即使后面的数据有错；
+ * 否则格式认不出返回GK3_EMAGIC，解压出错、不是newc cpio或条目不完整返回GK3_EINVAL —— 这时说明不了
+ * "没有"，*found只是出错之前见到的。comp可为NULL（GK3_EMAGIC时不写）。 */
+gk3_err gk3_ramdisk_scan(const uint8_t *in, size_t len, void *work, unsigned want, unsigned *found,
+                         gk3_rd_comp *comp);
 
 /* EFI LoadOptions：ASCII → UCS-2（含结尾 NUL）。非 ASCII 返回 GK3_EINVAL。out_chars 含 NUL。 */
 gk3_err gk3_ascii_to_ucs2(const char *s, uint16_t *out, size_t out_chars);

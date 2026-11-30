@@ -17,8 +17,14 @@
  *       gk3.dispatch=1 打开后（S7c，README §15）：首跑迁移（没有迁移标记 ⇒ 清存量 BCB、只记录不执行）、
  *       按 gk3_dispatch_plan 去执行端 / 清掉 / 3 次上限；两槽都不可启动、合并中不许换槽、已确认的槽连续
  *       GK3_BOOTLOOP_THRESHOLD 次没开机完成 ⇒ 也去执行端（why=noslot / merging / bootloop）；
+ *     - recovery放在boot里（BOARD_USES_RECOVERY_AS_BOOT，ramdisk里有first_stage_ramdisk/与system/bin/recovery，
+ *       gk3_ramdisk_scan）：正常启动加androidboot.force_normal_boot=1；boot-recovery、--wipe_data、
+ *       --prompt_and_wipe_data不加它启动同一份boot_x（= recovery），BCB留给recovery处理、清除，不扣tries、不加boot_streak；
+ *       同一份BCB交给recovery GK3_RECOVERY_MAX_ENTRIES次仍未清除，下一次先清BCB、进执行端菜单（why=recovery_loop）。
+ *       ramdisk是旧结构或认不出来时照旧：不加这个参数，recovery类请求进执行端；
  *     - 执行端（S7c）：同一个 boot_x 里的 zboot 内核 + 本目录的 fastboot.img 作 initrd（同一套 H2 交接），
- *       cmdline 由 gk3_cmdline_fastboot 拼。执行端缺失 / 读不出 / 内核读不出 ⇒ 记日志、照常启动 Android（不消费 BCB）；
+ *       cmdline 由 gk3_cmdline_fastboot 拼。执行端缺失 / 读不出 / 内核读不出 ⇒ 记日志、照常启动 Android（不消费 BCB；
+ *       recovery_loop例外：入口清掉BCB、记事件，免得每次开机都走到这里）；
  *       进执行端那一次不扣 tries、不加 boot_streak；bootloader / fastboot / recovery 类 BCB 进之前清掉，wipe 类留给执行端；
  *     - ESP 日志只在异常时写（正常路径对 ESP 零写入，§4.12），屏幕上也不打字（§4.3.1）。
  *     - 双系统（S15，README §16，⬜ 未上机）：读 LoaderEntryDefault（不合法就删）、应用 GK3 的 set_default 请求、
@@ -563,9 +569,15 @@ static const char *bcb_would(gk3_bcb_kind k)
     case GK3_BCB_NONE: return "normal boot";
     case GK3_BCB_BOOTLOADER: return "clear BCB, then executor why=bootloader";
     case GK3_BCB_FASTBOOT: return "clear BCB, then executor why=fastboot";
-    case GK3_BCB_WIPE: return "executor why=wipe (BCB cleared by executor after wiping; 3-entry cap)";
-    case GK3_BCB_PROMPT_WIPE: return "executor why=prompt_wipe (never auto-cleared)";
-    case GK3_BCB_RECOVERY: return "clear BCB, then executor recovery menu why=recovery";
+    case GK3_BCB_WIPE:
+        return "boot_x's recovery if it has one (BCB left for it; 3-entry cap), else executor why=wipe (BCB cleared "
+               "by executor after wiping; 3-entry cap)";
+    case GK3_BCB_PROMPT_WIPE:
+        return "boot_x's recovery if it has one (BCB left for it; 3-entry cap), else executor why=prompt_wipe "
+               "(never auto-cleared)";
+    case GK3_BCB_RECOVERY:
+        return "boot_x's recovery if it has one (BCB left for it; 3-entry cap), else clear BCB, then executor "
+               "recovery menu why=recovery";
     case GK3_BCB_UNKNOWN: return "record in GK3, clear, boot normally";
     }
     return "?";
@@ -611,6 +623,7 @@ static struct {
     gk3_bootimg b;
     uint8_t hdr[4096];
     unsigned slot;
+    unsigned rd_known, rd_found; /* ramdisk里的GK3_RD_*：已知有没有的项 / 见到的项（boot_has） */
 } boot;
 
 /* 读 boot_<slot> 整份、校验 SHA1(id)、内核是 PE、有 ramdisk、dtb 是 FDT。成功返回 NULL；失败返回原因（静态缓冲），
@@ -621,6 +634,7 @@ static const char *load_boot(unsigned slot)
     gk3_gpt_part p;
     char name[8] = "boot_a", hx[48], want[48];
     name[5] = (char)('a' + slot);
+    boot.rd_known = boot.rd_found = 0;
     if (boot.img) {
         gk3_free_pages(boot.img, boot.img_len);
         boot.img = NULL;
@@ -713,6 +727,54 @@ bad:
     return why;
 }
 
+/* 这一槽已经读进来就直接用（分派时为看ramdisk读过），否则load_boot */
+static const char *have_boot(unsigned slot)
+{
+    return boot.img && boot.slot == slot ? NULL : load_boot(slot);
+}
+
+/* load_boot读进来的那份boot_x的ramdisk里有没有want里的项（GK3_RD_*），同一份不重复解。
+ * 正常启动只问first_stage_ramdisk/：新结构里它排在system/之前，解几KB就停；旧结构要解到底才知道没有
+ * （实机上约0.2秒），只在回落到旧槽、刷了旧镜像这类情况下出现。recovery类请求还要找system/bin/recovery，
+ * 排在它前面的/lib/firmware等都要解。认不出、解不开时没见到的项按"没有"处理：不加force_normal_boot，
+ * recovery类请求进执行端；如果它其实是新结构，开出来的会是recovery而不是Android，所以记一条note。 */
+static unsigned boot_has(unsigned want)
+{
+    static void *work;
+    static const char *const comp_name[] = {"cpio", "gzip", "lz4"};
+    gk3_rd_comp comp = (gk3_rd_comp)3;          /* GK3_EMAGIC时gk3_ramdisk_scan不写它 */
+    unsigned found = 0;
+    if ((boot.rd_known & want) == want)
+        return boot.rd_found & want;
+    if (!work && !(work = gk3_alloc_pages(GK3_RD_WORK_SIZE))) {
+        anomaly("ramdisk: alloc %u bytes failed; boot_%c treated as the legacy layout", GK3_RD_WORK_SIZE,
+                'a' + boot.slot);
+        boot.rd_known |= want;
+        return boot.rd_found & want;
+    }
+    uint64_t t = gk3_ticks();
+    gk3_err e = gk3_ramdisk_scan(boot.img + boot.b.ramdisk_off, boot.b.ramdisk_size, work, want, &found, &comp);
+    uint64_t us = gk3_us_since(t);
+    const char *cn = (unsigned)comp < 3 ? comp_name[comp] : "unrecognised format";
+    boot.rd_found |= found;
+    if (e || (found & want) == want)
+        boot.rd_known |= want;
+    else
+        boot.rd_known = GK3_RD_FIRST_STAGE | GK3_RD_RECOVERY;      /* 解到了底：没见到的就是没有 */
+#define RD_STATE(bit) (boot.rd_found & (bit) ? "yes" : boot.rd_known & (bit) ? "no" : "not checked")
+    if (e)
+        notable("ramdisk: boot_%c ramdisk (%s, %u bytes): %s after %llu.%llu ms; first_stage_ramdisk/ %s, "
+                "system/bin/recovery %s (what was not seen is treated as absent)", 'a' + boot.slot, cn,
+                boot.b.ramdisk_size, gk3_strerror(e), MSF(us),
+                RD_STATE(GK3_RD_FIRST_STAGE), RD_STATE(GK3_RD_RECOVERY));
+    else
+        gk3_logf("ramdisk: boot_%c %s: first_stage_ramdisk/ %s, system/bin/recovery %s [%llu.%llu ms]\n",
+                 'a' + boot.slot, cn, RD_STATE(GK3_RD_FIRST_STAGE),
+                 RD_STATE(GK3_RD_RECOVERY), MSF(us));
+#undef RD_STATE
+    return boot.rd_found & want;
+}
+
 /* ------------------------------------------------------------------ 执行端（S7c，§4.4.1） */
 
 #define FASTBOOT_IMG_MAX (16u * 1024 * 1024)   /* 预算 4 MiB（build.sh 断言）；读到离谱的大小就不用 */
@@ -758,7 +820,7 @@ static const char *prepare_executor(const char *why, unsigned slot)
     }
     gk3_logf("executor: %s %llu bytes [%llu.%llu ms]\n", pa, (unsigned long long)ex.len, MSF(gk3_us_since(t)));
     /* 内核：先 slot（Android 这次本来要启动的 / active 槽），不行就另一槽（§4.4.1 的三级回落，ESP 副本那一级没做） */
-    if ((e1 = load_boot(slot)) != NULL) {
+    if ((e1 = have_boot(slot)) != NULL) {
         const char *e2;
         gk3_logf("executor: kernel from boot_%c failed (%s); trying boot_%c\n", 'a' + slot, e1, 'a' + (slot ^ 1));
         if ((e2 = load_boot(slot ^ 1)) != NULL) {
@@ -1123,15 +1185,42 @@ static void commit_executor(const gk3_bcb_info *bi, const gk3_disp_plan *dp, boo
 {
     if (from_bcb && dp->clear_bcb_first) {
         gk3_err e = bcb_clear_write();
-        if (e)
+        if (e) {
             anomaly("executor: clearing BCB \"%s\" before entering failed: %s (efi %s); the executor clears it too",
                     bi->command, gk3_strerror(e), gk3_efi_strerror(disk.ctx.last_err));
-        else
+        } else {
             gk3_logf("executor: BCB \"%s\" (%s) cleared before entering (read back OK)\n", bi->command,
                      gk3_bcb_kind_name(bi->kind));
+            /* recovery_loop：计数作废。不然在执行端里刷好boot_x、fastboot reboot recovery写出的同一份BCB
+             * （摘要相同）会接着从4数起，又被送回执行端 */
+            if (dp->action == GK3_DISP_RECOVERY_LOOP)
+                gk3_rec_dispatch_reset(g_rec);
+        }
     }
     gk3_rec_set_bcb_seen(g_rec, 0);
     rec_write("executor");
+}
+
+static bool g_recovery;                /* 这一次启动boot_x里的recovery（不加force_normal_boot） */
+
+/* 交给recovery之前的写：只有GK3记录（分派计数）。BCB不动，由recovery读、做完再清 */
+static void commit_recovery(const gk3_bcb_info *bi, const gk3_disp_plan *dp)
+{
+    gk3_dual_boot db;
+    /* 与进执行端相同：Android有待办 ⇒ next=windows / clean_poweroff作废；默认Windows时预置OneShot，
+     * recovery重启之后回Android */
+    gk3_dual_plan_boot(g_rec, dual.default_windows, true, true, &db);
+    dual.preset = db.preset_oneshot;
+    if (db.dropped)
+        gk3_logf("dual: entering recovery: intents dropped (mask %u)\n", db.dropped);
+    notable("recovery: BCB \"%s\" (%s) -> boot_%c's recovery, entry %u of %u; BCB left for the recovery; tries NOT "
+            "decremented, boot_streak NOT counted", bi->command, gk3_bcb_kind_name(bi->kind), 'a' + g_slot, dp->count,
+            GK3_RECOVERY_MAX_ENTRIES);
+    gk3_rec_set_bcb_seen(g_rec, 0);
+    rec_write("recovery");
+    g_recovery = true;
+    g_event = "recovery";
+    gk3_logf("slot: _%c (event=%s)\n", 'a' + g_slot, g_event);
 }
 
 /* ------------------------------------------------------------------ 2'. step_misc */
@@ -1258,7 +1347,17 @@ static void step_misc(void)
         if (opt.action[0]) {
             why = opt.action;               /* gk3boot-tools.conf：用户在 systemd-boot 菜单里选的，不看分派开关、不碰 BCB */
         } else if (opt.dispatch) {
-            gk3_dispatch_plan(&bi, g_rec, (uint8_t)g_slot, &dp);
+            /* recovery类请求：先看这一槽的boot_x带不带recovery（迁移之前的BCB只清不执行，不用看） */
+            bool rab = false;
+            if (gk3_bcb_for_recovery(bi.kind) && gk3_rec_migrated(g_rec)) {
+                const char *le = have_boot(g_slot);
+                if (le)
+                    gk3_logf("dispatch: boot_%c not usable for recovery (%s)\n", 'a' + g_slot, le);
+                else
+                    rab = boot_has(GK3_RD_FIRST_STAGE | GK3_RD_RECOVERY) ==
+                          (GK3_RD_FIRST_STAGE | GK3_RD_RECOVERY);
+            }
+            gk3_dispatch_plan(&bi, g_rec, (uint8_t)g_slot, rab, &dp);
             gk3_logf("dispatch: action=%s why=%s count=%u%s\n", gk3_disp_name(dp.action), gk3_bcb_kind_name(dp.why),
                      dp.count, dp.clear_bcb_first ? " clear_bcb_first" : "");
             switch (dp.action) {
@@ -1274,6 +1373,15 @@ static void step_misc(void)
                 why = gk3_bcb_kind_name(dp.why);
                 from_bcb = true;
                 bcb_pending = true;       /* S15：这份 BCB 这一版会执行 = Android 待办（执行端不可用时也算） */
+                break;
+            case GK3_DISP_RECOVERY:
+                commit_recovery(&bi, &dp);
+                gk3_free_pages(m, GK3_MISC_READ_SIZE);
+                return;
+            case GK3_DISP_RECOVERY_LOOP:
+                why = "recovery_loop";
+                from_bcb = true;
+                bcb_pending = true;
                 break;
             case GK3_DISP_NONE:
                 break;
@@ -1298,6 +1406,8 @@ static void step_misc(void)
                     gk3_rec_event_add(g_rec, GK3_EV_NOSLOT, 0xff, s.active);
                 } else if (!str_cmp(why, "merging")) {
                     gk3_rec_event_add(g_rec, GK3_EV_REFUSED_MERGING, (uint8_t)s.slot, GK3_MERGE_MERGING);
+                } else if (!str_cmp(why, "recovery_loop")) {
+                    gk3_rec_event_add(g_rec, GK3_EV_RECOVERY_LOOP, (uint8_t)g_slot, (uint32_t)dp.why);
                 }
                 /* S15：进执行端 = Android 待办 ⇒ next=windows / clean_poweroff 作废；默认 Windows 时同样预置 OneShot
                  * （执行端里 reboot 之后回 Android，而不是落进默认的 Windows） */
@@ -1319,9 +1429,28 @@ static void step_misc(void)
             gk3_memcpy(g_rec, rec_save, GK3_REC_SIZE);
             if (s.kind == GK3_SEL_NOSLOT || s.kind == GK3_SEL_MERGING)
                 fail_open("decision", "%s: the executor (why=%s) is unavailable: %s", selk[s.kind], why, err);
-            /* 按设计处理掉的情况（部署里没有执行端是合法状态）："note:" 而不是 "!!" */
-            notable("executor (why=%s) unavailable: %s -- booting Android instead%s", why, err,
-                    from_bcb ? " (BCB left as is)" : "");
+            if (dp.action == GK3_DISP_RECOVERY_LOOP) {
+                /* 截止之后不再交给recovery：留着BCB只会每次开机都走到这里，init也不会覆盖已有的命令
+                 * （adb reboot recovery因此失效）。同wipe上限：入口自己清、记事件、计数作废、照常启动 */
+                gk3_err ce = bcb_clear_write();
+                if (ce) {
+                    anomaly("recovery_loop: the executor is unavailable (%s) and clearing BCB \"%s\" failed: %s "
+                            "(efi %s); booting Android", err, bi.command, gk3_strerror(ce),
+                            gk3_efi_strerror(disk.ctx.last_err));
+                } else {
+                    gk3_rec_event_add(g_rec, GK3_EV_RECOVERY_LOOP, (uint8_t)g_slot, (uint32_t)dp.why);
+                    gk3_rec_dispatch_reset(g_rec);
+                    bcb_done = true;
+                    g_event = "recovery_loop";
+                    notable("recovery_loop: the same BCB \"%s\" (%s) went to the recovery %u times without being "
+                            "cleared and the executor is unavailable (%s): cleared it, event recovery_loop, booting "
+                            "Android", bi.command, gk3_bcb_kind_name(bi.kind), dp.count - 1, err);
+                }
+            } else {
+                /* 按设计处理掉的情况（部署里没有执行端是合法状态）："note:" 而不是 "!!" */
+                notable("executor (why=%s) unavailable: %s -- booting Android instead%s", why, err,
+                        from_bcb ? " (BCB left as is)" : "");
+            }
         }
     }
 
@@ -1388,7 +1517,7 @@ static void step_misc(void)
 
 static void step_boot(void)
 {
-    const char *e = load_boot(g_slot);
+    const char *e = have_boot(g_slot);
     if (e)
         fail_open("boot", "%s", e);
 }
@@ -1402,10 +1531,12 @@ static void step_cmdline(void)
     static char base[GK3_BOOT_ARGS_SIZE + GK3_BOOT_EXTRA_ARGS_SIZE + 8], out[4096];
     gk3_android_args a = {g_slot, "gk3boot-" GK3BOOT_VERSION, g_event, g_entry, opt.observe ? "observe" : "action",
                           !opt.observe && g_streak[0] ? g_streak : NULL, !opt.observe && opt.dispatch ? "1" : NULL,
-                          g_serial[0] ? g_serial : NULL};
+                          g_serial[0] ? g_serial : NULL, false};
     long bn = gk3_bootimg_cmdline(&boot.b, base, sizeof(base));
     if (bn < 0)
         fail_open("cmdline", "boot.img cmdline does not fit");
+    /* recovery-as-boot：正常启动要带force_normal_boot，不带就是recovery（AOSP的约定：boot镜像的cmdline里不写它） */
+    a.force_normal_boot = !g_recovery && boot_has(GK3_RD_FIRST_STAGE);
     gk3_err e = gk3_cmdline_android(base, &a, out, sizeof(out));
     if (e)
         fail_open("cmdline", "gk3_cmdline_android: %s", gk3_strerror(e));
@@ -1470,7 +1601,7 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
     L.dtb_len = b->dtb_size;
     L.cmdline = g_cmdline16;
     preset_oneshot();
-    gk3_logf("gk3boot: booting boot_%c via H2 (t=%llu ms)\n", 'a' + g_slot, MS());
+    gk3_logf("gk3boot: booting boot_%c%s via H2 (t=%llu ms)\n", 'a' + g_slot, g_recovery ? " (recovery)" : "", MS());
     EFI_STATUS r = gk3_linux_boot(&L, pre_start, &stage);
     /* 只有失败才回到这里 */
     fail_open("handoff", "%s: %s", stage, gk3_efi_strerror(r));

@@ -108,6 +108,7 @@ gk3_err gk3_cmdline_android(const char *base, const gk3_android_args *a, char *o
         "androidboot.slot_suffix", "androidboot.bootloader",
         "androidboot.gk3boot.event", "androidboot.gk3boot.entry", "androidboot.gk3boot.mode",
         "androidboot.gk3boot.streak", "androidboot.gk3boot.dispatch", "androidboot.serialno",
+        "androidboot.force_normal_boot",
     };
     sbuf b = {out, out_len, 0, false};
     const char *p = base, *t;
@@ -147,6 +148,8 @@ gk3_err gk3_cmdline_android(const char *base, const gk3_android_args *a, char *o
         kv(&b, "androidboot.gk3boot.dispatch", a->dispatch);
     if (a->serialno)
         kv(&b, "androidboot.serialno", a->serialno);
+    if (a->force_normal_boot)
+        kv(&b, "androidboot.force_normal_boot", "1");
     return b.overflow ? GK3_ENOSPC : GK3_OK;
 }
 
