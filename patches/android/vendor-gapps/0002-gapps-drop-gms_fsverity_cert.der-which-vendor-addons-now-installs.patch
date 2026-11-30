@@ -1,0 +1,53 @@
+From: Akisaira <akisaira@outlook.com>
+Subject: [PATCH] gapps: drop gms_fsverity_cert.der, which vendor/addons now
+ installs
+
+crDroid's vendor/addons now installs
+product/etc/security/fsverity/gms_fsverity_cert.der through
+PRODUCT_COPY_FILES and lists it in config_fontManagerServiceCerts
+(android_vendor_addons f81f80de4c, "addons: Trust GMS fs-verity
+certificate for font updates"). MindTheGapps installs the same path
+from its prebuilt_etc module of that name, and Kati stops with
+"overriding commands for target". The two certificates are identical.
+
+Remove the package from PRODUCT_PACKAGES and the module from
+common/Android.bp, as 0001 does for google.xml.
+
+Origin: local
+Upstream-Status: Inappropriate [crDroid-specific]
+---
+ common/Android.bp       | 8 --------
+ common/common-vendor.mk | 1 -
+ 2 files changed, 9 deletions(-)
+
+diff --git a/common/Android.bp b/common/Android.bp
+index a6fca59..a663d1e 100644
+--- a/common/Android.bp
++++ b/common/Android.bp
+@@ -172,14 +172,6 @@ prebuilt_etc {
+     product_specific: true,
+ }
+ 
+-prebuilt_etc {
+-    name: "gms_fsverity_cert.der",
+-    src: "proprietary/product/etc/security/fsverity/gms_fsverity_cert.der",
+-    relative_install_path: "security/fsverity",
+-    filename_from_src: true,
+-    product_specific: true,
+-}
+-
+ prebuilt_etc {
+     name: "google-hiddenapi-package-allowlist.xml",
+     src: "proprietary/product/etc/sysconfig/google-hiddenapi-package-allowlist.xml",
+diff --git a/common/common-vendor.mk b/common/common-vendor.mk
+index 30856b1..75c58fb 100644
+--- a/common/common-vendor.mk
++++ b/common/common-vendor.mk
+@@ -19,7 +19,6 @@ PRODUCT_PACKAGES += \
+     default-permissions-google.xml \
+     default-permissions-mtg.xml \
+     gapps.rc \
+-    gms_fsverity_cert.der \
+     google-hiddenapi-package-allowlist.xml \
+     privapp-permissions-google-product.xml \
+     privapp-permissions-google-system_ext.xml \
