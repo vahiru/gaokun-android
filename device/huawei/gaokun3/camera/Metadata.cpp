@@ -440,7 +440,7 @@ std::vector<uint8_t> buildCharacteristics(const SensorFacts &f)
 	add_camera_metadata_entry(m, ANDROID_TONEMAP_AVAILABLE_TONE_MAP_MODES, tonemapModes, 1);
 	const int32_t maxCurvePoints = 2;
 	add_camera_metadata_entry(m, ANDROID_TONEMAP_MAX_CURVE_POINTS, &maxCurvePoints, 1);
-	const uint8_t testPatternModes[] = { ANDROID_SENSOR_TEST_PATTERN_MODE_OFF };
+	const int32_t testPatternModes[] = { ANDROID_SENSOR_TEST_PATTERN_MODE_OFF };
 	add_camera_metadata_entry(m, ANDROID_SENSOR_AVAILABLE_TEST_PATTERN_MODES,
 				  testPatternModes, 1);
 	const uint8_t shadingModes[] = { ANDROID_SHADING_MODE_OFF };
