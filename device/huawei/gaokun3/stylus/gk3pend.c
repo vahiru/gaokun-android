@@ -55,6 +55,16 @@
  * pen is connected and its generation, and deletes the pairing when the page
  * asks (see q0000 / q1500 and pen_conn_update, unpair_check).
  *
+ * Three more things Windows sends the controller: Huawei's USB driver sends
+ * the time and 0x66 each time the controller starts or resumes (see
+ * mcu_d0_entry), PC Manager answers every pen pair status (0x12) with 0x65
+ * (see q6500), and the THP service passes on TSACore's TP_PEN_MATCH_INFO
+ * (0x7E01, see mps_process).  gk3pend sends them as Windows does.  Without
+ * them a 3rd-generation pen (CD54S) answered what the controller wrote to it
+ * only after about 6 s, or not before the controller dropped and
+ * re-established the link, and gave pressure only some 6 s after it was taken
+ * off the dock; on Windows the same pen answers within half a second.
+ *
  * Side touch: the pen reports a double-tap on its side as event 0x2F = 1
  * (single taps and long presses report nothing).  Windows uses it to switch
  * between pen and eraser; -side eraser does the same, -side button sends a
@@ -707,6 +717,186 @@ static const unsigned char q7d01[40] = {
 static const unsigned char q0000[] = { 0x07, 0x00, 0x02, 0x00, 0x01, 0x00, 0x11, 0x00 };
 static const unsigned char q1500[] = { 0x07, 0x00, 0x02, 0x00, 0x01, 0x15, 0x11, 0x01, 0x00 };
 
+/*
+ * Pair status (0x12) has no entry in the ACK table: after each pen connection
+ * the controller resends it every second for 30 s, then every 5 s up to 90 s
+ * and every 10 s up to 180 s, unless the host answers 0x65, which stops it
+ * (bridge firmware 1.0.0.40, its "sendConnStatus" timer).  PC Manager answers
+ * every pen 0x12 with 0x65 (McuDevCo PenPairStatusProc); so does gk3pend.
+ * (It answers the keyboard service's 0x12 as well, 05 00 02 00 02 65 11 00;
+ * that service is not gk3pend's.)
+ */
+static const unsigned char q6500[] = { 0x07, 0x00, 0x02, 0x00, 0x01, 0x65, 0x11, 0x00 };
+
+/*
+ * Huawei's USB driver for this interface (USBDriver.sys) sends two packets to
+ * the controller itself (target 9) from EvtDeviceD0Entry, that is each time
+ * Windows starts the controller or resumes it: the local time, then 0x66.
+ * The time is RTL_TIME_FIELDS (u16 year, month, day, hour, minute, second,
+ * millisecond, weekday from Sunday = 0) and the offset from UTC in minutes.
+ * The controller sets its clock from it and sends the time to a connected pen
+ * right away and to the pen on every connection after that.  The same packet
+ * also sets the controller's flag that an OS, not firmware setup, is running,
+ * which its keyboard part reads.  On 0x66 the controller reports the keyboard
+ * cover's charging state and battery and the pen's pair status again, but
+ * only when a state it keeps has changed since the last 0x66.  (Bridge
+ * firmware 1.0.0.40.)  gk3pend sends both after each handshake: at start and
+ * on every reopen, which includes each resume.
+ */
+static const unsigned char q6600[] = { 0x09, 0x00, 0x02, 0x00, 0x00, 0x66, 0x11, 0x00 };
+
+/* days since 1970-01-01 to year, month, day (H. Hinnant's civil_from_days) */
+static void civil_date(long long z, int *y, int *m, int *d)
+{
+	long long era, doe, yoe, doy, mp;
+
+	z += 719468;
+	era = (z >= 0 ? z : z - 146096) / 146097;
+	doe = z - era * 146097;
+	yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+	doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+	mp = (5 * doy + 2) / 153;
+	*d = (int)(doy - (153 * mp + 2) / 5 + 1);
+	*m = (int)(mp < 10 ? mp + 3 : mp - 9);
+	*y = (int)(yoe + era * 400 + (*m <= 2));
+}
+
+static void mcu_d0_entry(struct mcu *m, long long t)
+{
+	unsigned char p[28] = { 0x09, 0x00, 0x02, 0x00, 0x00, 0x06, 0x11, 0x14, 0x00, 0x14 };
+	struct timespec ts;
+	long long s, days;
+	long off = 0;		/* seconds east of UTC; nolibc has no time zones */
+	int f[9], r1, r2;
+
+	clock_gettime(CLOCK_REALTIME, &ts);
+#ifndef NOLIBC
+	{
+		time_t now = ts.tv_sec;
+		struct tm tm;
+
+		if (localtime_r(&now, &tm))
+			off = tm.tm_gmtoff;
+	}
+#endif
+	s = (long long)ts.tv_sec + off;
+	days = s / 86400;
+	civil_date(days, &f[0], &f[1], &f[2]);
+	f[3] = (int)(s % 86400 / 3600);
+	f[4] = (int)(s % 3600 / 60);
+	f[5] = (int)(s % 60);
+	f[6] = (int)(ts.tv_nsec / 1000000);
+	f[7] = (int)((days + 4) % 7);	/* 1970-01-01 was a Thursday */
+	f[8] = (int)(off / 60);
+	for (int k = 0; k < 9; k++) {
+		p[10 + 2 * k] = f[k] & 0xff;
+		p[11 + 2 * k] = (f[k] >> 8) & 0xff;
+	}
+	r1 = mcu_out(m, p, sizeof(p));
+	r2 = mcu_out(m, q6600, sizeof(q6600));
+	if (verbose || r1 < 0 || r2 < 0)
+		printf("%lld mcu: time %04d-%02d-%02d %02d:%02d:%02d UTC%+d min (%d), 0x66 (%d)\n",
+		       t, f[0], f[1], f[2], f[3], f[4], f[5], f[8], r1, r2);
+}
+
+/*
+ * TP_PEN_MATCH_INFO (07 01 02 00 01 7E 11 01 <code>), as Windows sends it.
+ * TSACore's Multi Panel Switch turns two flags into a code, the THP service
+ * passes the code to the controller, and the controller writes it on to the
+ * pen ("2d 01 01 01 <code>").
+ *   panel: the pen is connected (the THP daemon tells himax_thp_drv so at
+ *     "hpp3 on") and the current slave frame carries a pen signal: its words
+ *     and its checksum word add up to 0 mod 65536, not all zero, and its TX1
+ *     anchor is not (0xff, 0xff).  That is himax_thp_drv's stylus status bit
+ *     0x10; it has no strength threshold and is decided frame by frame.
+ *   press: the newest slot of a 0x55 report above 500 sets it, below 300
+ *     clears it.
+ *   code = panel << 1 | press
+ * TSACore evaluates it on every slave frame and every 0x55 report, from the
+ * pen's first connection or pressure report on.  After a change of code, code
+ * 2 (the panel sees a pen but gets no pressure from it) is sent once more than
+ * 100 ms have passed, then 9 more times at least 50 ms apart; another 10 follow
+ * (the first again after 100 ms), and 10 more once 60 s have passed since the
+ * change.  Any other code is sent once, 100 ms after the change, unless the
+ * last code sent was the same.  While the screen is on the slave keeps
+ * producing frames with or without a pen, but /dev/gk3_pen passes on only
+ * those that differ from the last one, so gk3pend also evaluates it when a
+ * send falls due (mps_due).  It does not when the panel flag is set and no
+ * frame has come for STALE_MS (screen off, slave being set up again): that
+ * flag is stale, and TSACore would wait for the next frame or report too.
+ * Windows sends the code with the next frame, gk3pend at once.
+ */
+static struct {
+	int active;		/* from the first 0x71 = 1 or 0x55 report on */
+	int panel, press;
+	int code, sent;		/* code now, code last sent (TSACore starts both at 0) */
+	int cnt, rounds;	/* code 2: sends in this round of 10, rounds done */
+	long long change_t, send_t;
+	long long frame_t;	/* last slave frame */
+} mps;
+
+/* the panel flag for one slave frame (pen_rec data) */
+static int mps_panel_flag(const struct mcu *m, const unsigned char *d)
+{
+	unsigned int sum = d[2] | d[3] << 8;
+
+	if (m->conn != 1)
+		return 0;
+	for (int k = 0; k < (FRAME_LEN - 4) / 2; k++)
+		sum += d[4 + 2 * k] | d[5 + 2 * k] << 8;
+	return (sum & 0xffff) == 0 && sum != 0 &&
+	       ((word(d, 0) & 0xffff) != 0xff || (word(d, 1) & 0xffff) != 0xff);
+}
+
+static void mps_process(struct mcu *m, long long t)
+{
+	int code = mps.panel << 1 | mps.press, send;
+
+	if (!mps.active)
+		return;
+	if (code != mps.code) {
+		mps.code = code;
+		mps.cnt = mps.rounds = 0;
+		mps.change_t = mps.send_t = t;
+	}
+	if (code == 2) {
+		if (mps.cnt == 10 && mps.rounds < 2 && t > mps.change_t + mps.rounds * 60000LL) {
+			mps.cnt = 0;
+			mps.rounds++;
+		}
+		send = mps.cnt == 0 ? t > mps.send_t + 100 : mps.cnt < 10 && t > mps.send_t + 50;
+	} else {
+		send = mps.sent != code && mps.cnt == 0 && t > mps.change_t + 100;
+	}
+	if (send) {
+		unsigned char p[9] = { 0x07, 0x01, 0x02, 0x00, 0x01, 0x7E, 0x11, 0x01, (unsigned char)code };
+		int r = m->fd >= 0 ? mcu_out(m, p, sizeof(p)) : -1;
+
+		mps.sent = code;
+		mps.send_t = t;
+		mps.cnt++;
+		if (verbose && mps.cnt == 1)
+			printf("%lld mps: code %d (%d)\n", t, code, r);
+	}
+}
+
+/* when mps_process would send next with the flags as they are; 0: nothing due */
+static long long mps_due(void)
+{
+	long long due;
+
+	if (!mps.active || (mps.panel && now_ms() - mps.frame_t > STALE_MS))
+		return 0;
+	if (mps.code != 2)
+		return mps.sent != mps.code && mps.cnt == 0 ? mps.change_t + 101 : 0;
+	if (mps.cnt < 10)
+		return mps.send_t + (mps.cnt == 0 ? 101 : 51);
+	if (mps.rounds >= 2)
+		return 0;
+	due = mps.change_t + mps.rounds * 60000LL + 1;
+	return due > mps.send_t + 101 ? due : mps.send_t + 101;
+}
+
 static void pen_conn_update(const struct mcu *m);
 
 static void mcu_open(struct mcu *m, long long t)
@@ -734,6 +924,7 @@ static void mcu_open(struct mcu *m, long long t)
 	mcu_out(m, q7101, sizeof(q7101));
 	mcu_out(m, q7701, sizeof(q7701));
 	mcu_out(m, q0000, sizeof(q0000));
+	mcu_d0_entry(m, t);
 	unpaired_pause(t);
 }
 
@@ -995,6 +1186,9 @@ static void nib_frame(int tx1, int tx2)
 /*
  * Walk the events packed in one transfer (02 00 07 00 01 EVT 11 LEN payload),
  * ACK each, and return how many side double-taps (0x2F = 1) there were.
+ * Messages of the controller's other services come through here too, with
+ * the same layout (the keyboard cover's: 02 00 05 00 02 ...): they are
+ * skipped, so pen events packed after one are not lost.
  * eraser_set gets 0/1 from an explicit ERASER_TOGGLE (0x7F), else stays -1;
  * bat[0] and bat[1] get the battery level (BATTERY_STATUS 0x08, percent) and
  * charging state (CHARGING_STATUS 0x09) when reported, else stay.
@@ -1008,8 +1202,14 @@ static int mcu_events(struct mcu *m, const unsigned char *b, int n, long long t,
 		const unsigned char *e = b + off;
 		int len = e[7], code;
 
-		if (e[0] != 0x02 || e[2] != 0x07 || e[4] != 0x01 || off + 8 + len > n)
+		if (e[0] != 0x02 || off + 8 + len > n)
 			break;	/* not an event, or cut off at the end of the packet */
+		if (e[2] != 0x07 || e[4] != 0x01) {
+			if (e[6] != 0x11)
+				break;
+			off += 8 + len;	/* another service's message */
+			continue;
+		}
 		code = ack_code(e[5]);
 		if (code >= 0) {
 			unsigned char ack[9] = { 0x07, 0x01, 0x02, 0x00, 0x01, 0x80, 0x11, 0x20,
@@ -1022,10 +1222,14 @@ static int mcu_events(struct mcu *m, const unsigned char *b, int n, long long t,
 			if (verbose)
 				printf("%lld mcu: second 0x7701\n", t);
 		}
+		if (e[5] == 0x12 && len)	/* PC Manager ignores an empty one */
+			mcu_out(m, q6500, sizeof(q6500));
 		if (e[5] == 0x71 && len) {
 			m->conn = e[8] == 1;
 			pen_conn_update(m);
 		}
+		if (e[5] == 0x71 && len && e[8] == 1)
+			mps.active = 1;
 		if (e[5] == 0x71 && len && e[8] == 0)
 			m->init_sent = -INIT_PARAM_GAP_MS;	/* the next connection gets them */
 		if (((e[5] == 0x71 && len && e[8] == 1) || e[5] == 0x28) &&
@@ -1254,6 +1458,12 @@ int main(int argc, char **argv)
 			if (d < timeout)
 				timeout = d > 0 ? (int)d : 0;
 		}
+		{			/* and for a TP_PEN_MATCH_INFO send */
+			long long due = mps_due(), d = due - now_ms();
+
+			if (due && d < timeout)
+				timeout = d > 0 ? (int)d : 0;
+		}
 		pf[2].fd = mcu.fd;	/* negative fds are ignored by poll() */
 		if (poll(pf, 3, timeout) < 0) {
 			if (errno == EINTR)
@@ -1302,6 +1512,12 @@ int main(int argc, char **argv)
 					for (int k = 0; k < 4; k++)
 						slots[k] = rep[3 + 2 * k] | (rep[4 + 2 * k] << 8);
 					pressure = slots[3];
+					if (pressure > 500)
+						mps.press = 1;
+					else if (pressure < 300)
+						mps.press = 0;
+					mps.active = 1;
+					mps_process(&mcu, t);
 					play = 0;
 					press_t = t;
 					if (unpaired || nopress_ms)
@@ -1400,6 +1616,8 @@ int main(int argc, char **argv)
 		if (mcu.fd < 0 && t >= mcu.retry_at)
 			mcu_open(&mcu, t);
 		unpair_check(&mcu, t);
+		if (mps_due())
+			mps_process(&mcu, t);
 		if (unpaired && t - nopress_last > UNPAIRED_KEEP_MS)
 			unpaired_clear(t, "no such writing for a while");
 		if (mcu.accept_at && t >= mcu.accept_at) {
@@ -1419,6 +1637,9 @@ int main(int argc, char **argv)
 			int peak = word(rec.d, 2 + 40);	/* 9x9 centre cell = the anchor */
 
 			frames++;
+			mps.panel = mps_panel_flag(&mcu, rec.d);
+			mps.frame_t = t;
+			mps_process(&mcu, t);
 			frame_valid = rec.d[0] == 0x5a && rec.d[1] == 0xa5 &&
 				      !(ar == 0xff && ac == 0xff) && peak >= PEAK_MIN;
 			if (frame_valid) {
