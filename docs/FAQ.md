@@ -43,7 +43,7 @@ There are two possible causes:
 
 It depends on whether the new version starts:
 
-- **The new version does not finish starting** (for example it keeps restarting): the machine goes back to the previous version by itself, and you get a notification once Android is up.
+- **The new version does not finish starting** (for example it keeps restarting): the machine goes back to the previous version by itself, and you receive a notification once Android starts.
 - **The new version starts, but something does not work**: you cannot go back. Once the new version has booted successfully, the previous system is merged away, and from then on the old slot's entry in the boot menu no longer starts. Please wait for a fixed version, or reinstall the older version with the Live installer (see the next question).
 
 On a freshly installed machine that has not been updated yet, the other slot holds no system.
@@ -54,7 +54,7 @@ Yes. The Windows installer only downloads the latest release; to install another
 
 ### The machine keeps restarting or hangs. What can I do?
 
-1. If it started after an update, wait for a few restarts first: when a new version repeatedly fails to start, the machine goes back to the previous version by itself, and you get a notification once Android is up. If it is stuck on one screen, hold the power button to turn it off, then start it again.
+1. If it started after an update, wait for a few restarts first: when a new version repeatedly fails to start, the machine goes back to the previous version by itself, and you receive a notification once Android starts. If it is stuck on one screen, hold the power button to turn it off, then start it again.
 2. After going back to the previous version, collect logs as described in [When Android starts](#when-android-starts) and attach them to your report.
 3. If it still does not start, start the Live installer and choose "Reinstall Android". Selecting "Keep user data" keeps your data; reinstalling the same version this way has been verified on a real machine. Do not install a version older than the one on the tablet.
 
@@ -131,7 +131,7 @@ Run the Windows installer in Windows, select "Manage" on the environment check p
 
 ### Installed with "Erase entire disk" and want Windows back
 
-In this case Windows has already been deleted, and the only way back is to reinstall it from Huawei's recovery media or a Windows installation USB stick. This has not been tested on this machine yet. If you want to keep Windows, choose "Keep existing system" (dual boot) when installing.
+In this case Windows has already been deleted, and the only way back is to reinstall it from Huawei's recovery media or a Windows installation USB drive. This has not been tested on this machine yet. If you want to keep Windows, choose "Keep existing system" (dual boot) when installing.
 
 ## App display
 
@@ -151,7 +151,7 @@ Apps that only support landscape, such as most games, are not affected: the scre
 Some apps, such as Zhihu, Taobao and WeChat, include split layouts for tablets. To show their pages side by side in landscape:
 
 1. Open Settings → Apps → Force activity embedding (experimental).
-2. Turn on the switch for the app.
+2. Enable the option for the app.
 
 The app is closed when the switch is changed; the change applies the next time the app opens. Only apps that include split layouts are listed. Known issues are listed in [Known limitations](known-limitations.md#showing-app-pages-side-by-side-is-experimental).
 
@@ -172,7 +172,7 @@ Enable it under Settings → MateBook E Go settings → Display → Desktop mode
 
 ### Bright elements dim on dark backgrounds, or brightness changes slowly
 
-The panel enables content-adaptive backlight control (CABC) by default, matching the factory Windows configuration. When the image is dark, the panel lowers the backlight and boosts pixel values to compensate, which can dim near-white elements on dark backgrounds and partially offset HDR brightness boost. To disable it, turn off "Power saving" under Settings → Display → LiveDisplay.
+The panel enables content-adaptive backlight control (CABC) by default, matching the factory Windows configuration. When the image is dark, the panel lowers the backlight and boosts pixel values to compensate, which can dim near-white elements on dark backgrounds and partially offset HDR brightness boost. You can disable CABC via "Power saving" under Settings → Display → LiveDisplay.
 
 ## Device settings and stylus
 

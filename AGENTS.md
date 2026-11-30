@@ -65,6 +65,25 @@ Modifications to upstream source trees (Linux kernel, AOSP/crDroid repositories,
 - **Developer communication, developer docs (`docs/dev/`, component `README.md`, `docs/TODO.md`), code comments in our own modules, and repository commit messages**: Simplified Chinese.
 - **Patch headers and descriptions (`patches/**/*.patch`) and runtime log messages (`dmesg` / `logcat`)**: English, following upstream commit format (`Subject: [PATCH] <subsystem>: <summary>` with `Origin:` and `Upstream-Status:` trailers).
 - **User-facing documentation (`README*`, `docs/INSTALL*`, `docs/FAQ*`, `docs/known-limitations*`, `docs/relnotes/`)**: Maintained in both English (`.md`) and Simplified Chinese (`.zh-CN.md`).
+- **User-facing UI strings (`installer/*/lib/l10n/*.arb`, `device/huawei/gaokun3/parts/res/values*/strings.xml`)**: Maintained in both English and Simplified Chinese.
+- **End-user CLI / script output**: Formal Simplified Chinese (or bilingual where appropriate).
+
+### User-Facing Copy & Terminology
+
+Applies to user-facing documentation, UI strings (`.arb`, Android `strings.xml`), and end-user script/CLI output:
+
+- **Register**: Target tech-literate enthusiasts at the register of Windows / Android system settings. Use standard written prose in both Chinese and English — never chatty spoken vernacular, oversimplified phrasing, awkward literal translations, or unidiomatic Englishisms (e.g., write `C盘`, not `C:盘`; `中取消勾选`, not `里取消`).
+- **Plain-text terminal output**: Keep CLI and script messages formal and concise. Never emit raw Markdown syntax (such as `**bold**`) in terminal output, and avoid Unicode symbols or emoji that break on default GBK/CP936 Windows consoles (prefer plain text prefixes such as `错误：` / `注意：` over `✗` / `⚠️`).
+- **Preferred wording (Chinese)**:
+  - Unverified behavior: `……尚未实测` / `……还未上机测试` / `……还没有实测过` (not `……还没测过` / `……还没上机`)
+  - Unavailable features: `因……，○○无法使用` / `暂时不可用` / `尚不能正常工作` (not `○○用不了` / `不能用` / `没有○○` / `坏了` / `不行`)
+  - Built-in root: `内核内置ReSukiSU，检测root的应用可能拒绝运行` (not `系统自带KernelSU，装上管理器后由你决定给哪些应用……`)
+  - States & paths: `……已开启` / `未关闭` / `已关闭`、`安装文件所在目录` (not `……开着` / `关着`、`放着安装文件的文件夹`)
+  - Errors: `无法连接……` / `无法读取……` / `无法打开……` / `未找到……` / `无法获取……` (not `连不上……` / `读不到……` / `打不开……` / `找不到……` / `没有拿到……`)
+  - Disk & install actions: `写入磁盘` / `修改磁盘` / `安装至` / `安装完成后` / `选择安装位置` / `校验` / `空间不足` (not `写盘` / `动磁盘` / `装进` / `装好后` / `装在哪里` / `核对` / `太小`)
+  - Technical precision: `导致磁盘分区处于不完整状态`、`卸载流程仅完成一部分`、`默认引导文件（BOOTAA64.EFI）`、`安装启动管理器（systemd-boot）` (not `留下装了一半的磁盘`、`卸载做了一部分`、`回落引导文件`、`放入启动菜单`)
+- **Preferred wording (English)**:
+  - Use `is enabled / is disabled`, `Installation target`, `Android will be installed into…`, `Directory containing installation files`, `leave disk partitions in an incomplete state` (not `is on / is off`, `Where Android goes`, `Android goes into…`, `Folder with the installation files`, `leave a half-installed disk`).
 
 ### Documentation Structure & Style
 

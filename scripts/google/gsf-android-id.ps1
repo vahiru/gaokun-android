@@ -1,34 +1,41 @@
 ﻿#Requires -Version 5.1
 <#
-取出本机的 Google Services Framework Android ID —— 注册"未认证设备"要用它。
-注意：这个 ID 是设备标识，与账号绑定，不要写进公开仓库。本脚本只打印，不落盘。
+读取本机的Google Services Framework Android ID，用于登记“未认证设备”。
+注意：该ID是与账号绑定的设备标识，请勿写入公开仓库。本脚本仅打印至终端，不写入磁盘。
 
 用法：
-  .\gsf-android-id.ps1 [adb-serial]
-  powershell -ExecutionPolicy Bypass -File .\gsf-android-id.ps1 [adb-serial]
+  powershell -ExecutionPolicy Bypass -File .\scripts\google\gsf-android-id.ps1 [adb-serial]
+  .\scripts\google\gsf-android-id.ps1 [adb-serial]
 #>
 
 param(
     [Parameter(Position = 0)]
-    [string]$Ser = $(if ($env:SER) { $env:SER } else { "gaokun3" })
+    [string]$Ser = $(if ($env:SER) { $env:SER } else { "" })
 )
 
 $ErrorActionPreference = "Continue"
 
+function Die {
+    param([string]$Message)
+    [Console]::Error.WriteLine("错误：$Message")
+    exit 1
+}
+
+if (-not (Get-Command adb -ErrorAction SilentlyContinue)) {
+    Die "未找到adb，请先安装Android SDK Platform Tools并将其加入PATH"
+}
+
+$AdbPrefix = if ([string]::IsNullOrEmpty($Ser)) { @() } else { @("-s", $Ser) }
+$AdbCmdText = if ([string]::IsNullOrEmpty($Ser)) { "adb" } else { "adb -s $Ser" }
+
 function Invoke-Adb {
     param([string[]]$Arguments)
-    & adb -s $Ser @Arguments
+    & adb @AdbPrefix @Arguments
 }
 
 function Invoke-AdbShell {
     param([string[]]$Arguments)
-    & adb -s $Ser shell @Arguments
-}
-
-function Die {
-    param([string]$Message)
-    [Console]::Error.WriteLine("✗ $Message")
-    exit 1
+    & adb @AdbPrefix shell @Arguments
 }
 
 function Get-Uid {
@@ -36,13 +43,24 @@ function Get-Uid {
     return $out.Trim()
 }
 
-# 1. 检查 adb 连接
-$null = Invoke-AdbShell @("true") 2>$null
+# 1. 检查adb连接
+$ConnOut = Invoke-AdbShell @("true") 2>&1
 if ($LASTEXITCODE -ne 0) {
-    Die "adb 连不上 $Ser"
+    if ([string]::IsNullOrEmpty($Ser)) {
+        [Console]::Error.WriteLine("错误：无法通过adb连接设备")
+    } else {
+        [Console]::Error.WriteLine("错误：无法通过adb连接设备（序列号：$Ser）")
+    }
+    foreach ($item in $ConnOut) {
+        $line = $item.ToString().Replace("`r", "").Trim()
+        if (-not [string]::IsNullOrEmpty($line)) {
+            [Console]::Error.WriteLine("  $line")
+        }
+    }
+    exit 1
 }
 
-# 2. 尝试 adb root
+# 2. 尝试adb root
 $null = Invoke-Adb @("root") 2>$null
 if ((Get-Uid) -ne "0") {
     $null = Invoke-AdbShell @("setprop", "service.adb.root", "1") 2>$null
@@ -51,26 +69,26 @@ if ((Get-Uid) -ne "0") {
 
 $Checkin = "/data/data/com.google.android.gms/shared_prefs/Checkin.xml"
 
-# 3. 确定以 root 执行命令的方式
+# 3. 确定以root权限执行命令的方式
 $UseSu = $false
 if ((Get-Uid) -eq "0") {
     $UseSu = $false
 } elseif ((((Invoke-AdbShell @("su -c 'id -u'") 2>$null) -join "").Trim()) -eq "0") {
     $UseSu = $true
 } else {
-    Die "需要 root。开发构建：adb root（本机要先 adb shell setprop service.adb.root 1 && adb root）；发布构建（ro.debuggable=0，B1）：装 ReSukiSU 管理器，给 Shell（com.android.shell）授 root 后重跑"
+    Die "需要root权限。发布构建（ro.debuggable=0）：请先安装ReSukiSU管理器，为Shell（com.android.shell）授予root权限后重试；开发构建：请先执行adb root（或adb shell setprop service.adb.root 1 && adb root）"
 }
 
 function Invoke-RootCmd {
     param([string]$Cmd)
     if ($UseSu) {
-        & adb -s $Ser exec-out "su -c '$Cmd'"
+        & adb @AdbPrefix exec-out "su -c '$Cmd'"
     } else {
-        & adb -s $Ser exec-out $Cmd
+        & adb @AdbPrefix exec-out $Cmd
     }
 }
 
-# 4. 整份 XML 拿回本机、本机解析。只留在变量里，不落盘。
+# 4. 整份XML读取至内存后在本机解析，不写入磁盘。
 $XmlLines = Invoke-RootCmd "cat $Checkin 2>/dev/null"
 $Xml = ($XmlLines -join "`n").Replace("`r", "")
 
@@ -80,12 +98,12 @@ if ($Xml -match 'name="android_id"\s*>([0-9]+)<') {
 }
 
 if ([string]::IsNullOrEmpty($Id)) {
-    Write-Host "✗ 没读到 android_id。可能的原因："
-    Write-Host "   * 还没登录 Google 账号，或 GMS 还没完成一次 checkin（联网后等几分钟）"
-    Write-Host "   * 刚恢复出厂设置 —— checkin 之后 ID 会变，要重新登记"
+    [Console]::Error.WriteLine("错误：无法读取android_id。可能的原因：")
+    [Console]::Error.WriteLine("  - 尚未登录Google账号，或Google Play服务尚未完成首次checkin（联网后请等待数分钟）")
+    [Console]::Error.WriteLine("  - 刚执行过恢复出厂设置，checkin完成后Android ID会变更，需重新登记")
     $LsOut = Invoke-RootCmd "ls $Checkin 2>&1"
     foreach ($line in $LsOut) {
-        Write-Host ("   " + $line.Replace("`r", ""))
+        [Console]::Error.WriteLine("  " + $line.Replace("`r", ""))
     }
     exit 1
 }
@@ -95,25 +113,25 @@ if ($Xml -match 'CheckinService_lastCheckinSuccessTime"\s+value="([0-9]+)"') {
     $Last = $Matches[1]
 }
 
-Write-Host "Android ID : $Id"
+Write-Host "Android ID：$Id"
 if (-not [string]::IsNullOrEmpty($Last)) {
     try {
         $dt = [DateTimeOffset]::FromUnixTimeMilliseconds([int64]$Last).ToLocalTime()
-        Write-Host ("上次 checkin : " + $dt.ToString("yyyy-MM-dd HH:mm:ss zzz"))
+        Write-Host ("上次checkin：" + $dt.ToString("yyyy-MM-dd HH:mm:ss zzz"))
     } catch {
-        Write-Host "上次 checkin : $Last ms"
+        Write-Host "上次checkin：$Last ms"
     }
 }
 
 Write-Host @"
 
-去这里登记（用这台机器上登录的那个 Google 账号）：
+请使用该设备上登录的同一Google账号访问以下页面进行登记：
     https://www.google.com/android/uncertified/
 
-登记后一般几分钟到几小时生效；之后清一次 Play 商店数据再开：
-    adb -s $Ser shell pm clear com.android.vending
+登记后通常需数分钟至数小时生效；随后请清除Google Play商店的存储数据并重新打开：
+    $AdbCmdText shell pm clear com.android.vending
 
-⚠️ 恢复出厂设置 / 清 GMS 数据之后 ID 会变，要重新登记。
-⚠️ 这只解决"设备未经 Play 保护机制认证"。**Play Integrity（银行类应用的强校验）
-   仍然过不了** —— 那要求 bootloader 上锁 + Google 签名的系统，本机做不到。
+注意：
+  - 恢复出厂设置或清除Google Play服务数据后，Android ID会变更，需重新登记。
+  - 该登记仅解决“此设备未经Play保护机制认证”提示；Play Integrity（部分银行和支付应用使用的强校验）要求锁定的bootloader与Google签名的系统，本设备无法满足。
 "@

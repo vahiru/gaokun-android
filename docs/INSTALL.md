@@ -40,7 +40,7 @@ Both installers install only to the machine's internal disk.
 
 You do not need a second computer, adb or a copy of this repository. The firmware the system needs is already included in the released images.
 
-Note also that the user data partition of this system is not encrypted: anyone who gets hold of the machine can read all of it. See [Known limitations](known-limitations.md).
+Note also that the user data partition of this system is not encrypted: anyone with physical access to the machine can read all of it. See [Known limitations](known-limitations.md).
 
 ### If you want to keep Windows
 
@@ -63,11 +63,11 @@ The installers and the system installation files are on the [Releases page](http
 | `gaokun3-live-<version>-for-<system version>.iso` | Live installer without system installation files (about 180 MB); used by the Windows installer to create installation media, and usually not needed otherwise | Same as above |
 | `boot.img`, `super.img.zst`, `install-artifacts.sha256` | System installation files | The release of each system version |
 
-Each time a system version is released, a Live installer carrying that version's system installation files is released along with it; download the latest one. The Windows installer downloads the system installation files and the Live installer itself, so you do not need to download them by hand when you use it. Checksums are in the `.sha256` file, `SHA256SUMS` and `install-artifacts.sha256` of the same release.
+Each time a system version is released, a Live installer carrying that version's system installation files is released along with it; download the latest one. The Windows installer downloads the system installation files and the Live installer itself, so you do not need to download them manually when you use it. Checksums are in the `.sha256` file, `SHA256SUMS` and `install-artifacts.sha256` of the same release.
 
 ### Downloading the system installation files from the mirror
 
-If GitHub is slow or unreachable (for example in mainland China), the system installation files can be downloaded from a mirror. The mirror currently provides only the system installation files, not the installers. In the Windows installer, switch the download source to "R2 mirror". To download by hand, use:
+If GitHub is slow or unreachable (for example in mainland China), the system installation files can be downloaded from a mirror. The mirror currently provides only the system installation files, not the installers. In the Windows installer, switch the download source to "R2 mirror". To download manually, use:
 
 ```
 https://ota.072172.xyz/install/<build>/<file name>
@@ -136,7 +136,7 @@ The Live installer normally reads all of its files into memory when it starts, s
 | Delete partitions | Deletes partitions on the disk; each deletion is confirmed separately and takes effect immediately |
 | Delete installer partition | Available when started from the installer partition on the internal disk (not yet verified on real hardware). Deletes that partition; if Android is not installed yet, the EFI system partition is also restored to its state before the installer partition was written |
 
-Before anything is written to the disk, the installer shows a risk page that you have to scroll to the end of, wait on for a while, and tick to confirm. Erasing the entire disk, or deleting partitions on a disk that has Windows, also requires typing `ERASE`. If the Windows partition uses BitLocker and this installation replaces the default boot file on the EFI partition, you also have to confirm that you have the recovery key.
+Before anything is written to the disk, the installer shows a risk page that you must scroll to the bottom of, wait briefly on, and tick to confirm. Erasing the entire disk, or deleting partitions on a disk that has Windows, also requires typing `ERASE`. If the Windows partition uses BitLocker and this installation replaces the default boot file on the EFI partition, you also have to confirm that you have the recovery key.
 
 When started from the installer partition on the internal disk, the options page has "Keep installer partition", which is disabled by default: the partition is deleted after the installation, and if it lies next to Android's data partition, its space is added to the data partition.
 
@@ -170,13 +170,19 @@ The first boot takes about two to three minutes. Then follow the setup wizard; n
 This system is not on Google's list of certified devices, so the Play Store shows "This device isn't Play Protect certified", and some apps refuse to install until the device is registered. Registering is free and only needs to be done once per device:
 
 1. Sign in to your Google account on the tablet.
-2. Read the device's Android ID. First run `adb devices` on your computer to find the device serial number, then run the script from this repository:
+2. Read the device's Android ID. After connecting the tablet over USB or wireless debugging, run the script from this repository on your computer (either in Windows PowerShell or a Linux/macOS shell):
 
    ```sh
-   bash scripts/google/gsf-android-id.sh <adb-serial>
+   # Linux / macOS / Git Bash
+   bash scripts/google/gsf-android-id.sh
    ```
 
-   (Be sure to pass the serial number shown by `adb devices`; without arguments, the script defaults to `gaokun3`.) The ID is stored in Google Play services' private directory, so reading it needs root. Install the ReSukiSU manager first and grant root to Shell; the script uses it automatically. For setting up adb, see the [FAQ](FAQ.md).
+   ```powershell
+   # Windows PowerShell
+   powershell -ExecutionPolicy Bypass -File .\scripts\google\gsf-android-id.ps1
+   ```
+
+   If multiple adb devices are connected, run `adb devices` first and pass the tablet's serial number as an argument to the script. The ID is stored in Google Play services' private directory, so reading it needs root. Install the ReSukiSU manager first and grant root to Shell; the script uses it automatically. For setting up adb, see the [FAQ](FAQ.md).
 3. With the same Google account, open <https://www.google.com/android/uncertified/>, enter the ID and register it.
 4. Wait a few minutes, then clear the Google Play Store's storage (or run `adb shell pm clear com.android.vending`).
 
@@ -198,7 +204,7 @@ Check for and install updates in Settings → System → System update; the kern
 
 If an updated system repeatedly fails to finish booting, the machine automatically goes back to the previous version and tells you once Android is up. If the system hangs without restarting by itself, hold the power button to turn it off, then start it again.
 
-> **You cannot go back to the previous version after an update.** Once the new version has booted successfully, the previous system is merged away. The boot menu still lists the other slot, but choosing it only wastes a boot. A major update (for example Android 16 to 17) also upgrades your user data on its first boot, so even if an older version starts, it may not be able to use that data. To go back, the only way is to reinstall the older version with the Live installer, most likely wiping data. Please back up important data before updating.
+> **You cannot go back to the previous version after an update.** Once the new version has booted successfully, the previous system is merged away. The boot menu still lists the other slot, but choosing it will simply fail to boot. A major update (for example Android 16 to 17) also upgrades your user data on its first boot, so even if an older version starts, it may not be able to use that data. To go back, the only way is to reinstall the older version with the Live installer, most likely wiping data. Please back up important data before updating.
 
 ## The boot menu
 
