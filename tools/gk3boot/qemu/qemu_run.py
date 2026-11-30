@@ -76,6 +76,8 @@ def main():
         # 本机是 NVMe（docs/dev/hardware.md）：设备路径的形状 …/NVMe(…)/HD(…) 与实机一致
         "-drive", drive,
         "-device", "nvme,serial=gk3fixture,drive=nvm",
+        # SMBIOS Type 1的序列号：gk3boot取它传androidboot.serialno / gk3.serialno（check_boot.py的FIXTURE_SERIAL）
+        "-smbios", "type=1,serial=GK3FIXTURE01",
         # 给 GOP（virtio-gpu）和一个 USB 键盘（ConIn 多一个物理源），探针的显示 / 按键两节才有东西可看
         "-device", "virtio-gpu-pci", "-device", "qemu-xhci", "-device", "usb-kbd",
         "-serial", "stdio", "-monitor", "none",

@@ -79,6 +79,7 @@ static struct {
 
 static unsigned g_hint;                /* 生效的 hint */
 static unsigned g_target;              /* fail-open 写 OneShot 用的目标槽：先是 hint，选完槽后是要启动的槽 */
+static char g_serial[64];              /* SMBIOS的整机序列号（step_serial），最长63个字符，与gk3-fastbootd的G.serial相同；空 = 不传 */
 
 #define MS() ((unsigned long long)(gk3_us_since(T0) / 1000u))
 #define MSF(us) (unsigned long long)((us) / 1000u), (unsigned long long)((us) / 100u % 10u)
@@ -424,6 +425,30 @@ static void step_header(void)
     }
 }
 
+/* ------------------------------------------------------------------ 0'. 整机序列号
+ *
+ * 从SMBIOS取整机序列号，交接时传给Android与recovery（androidboot.serialno）和执行端（gk3.serialno），
+ * 三处的adb/fastboot序列号因此相同。recovery不挂载vendor，读不到Android侧serialno.rc的结果，只能靠这里。
+ * 取不到时不传：Android照旧由serialno.rc决定。 */
+static void step_serial(void)
+{
+    const uint8_t *tbl;
+    size_t len;
+    unsigned type = 0;
+    gk3_err e;
+    if (!gk3_efi_smbios_table(&tbl, &len)) {
+        gk3_logf("serialno: no SMBIOS table\n");
+        return;
+    }
+    e = gk3_smbios_serial(tbl, len, g_serial, sizeof(g_serial), &type);
+    if (e == GK3_ENOSPC)
+        gk3_logf("serialno: SMBIOS serial longer than %u chars, not passed\n", (unsigned)sizeof(g_serial) - 1);
+    else if (e)
+        gk3_logf("serialno: none usable in SMBIOS (%s)\n", gk3_strerror(e));
+    else
+        gk3_logf("serialno: from SMBIOS type %u, %u chars\n", type, (unsigned)gk3_strlen(g_serial));
+}
+
 /* ------------------------------------------------------------------ 1. 本盘 + GPT（同探针 step_disk，设计稿 §4.2 第 1 步） */
 
 static struct {
@@ -749,7 +774,7 @@ static const char *prepare_executor(const char *why, unsigned slot)
     }
     gk3_guid_str(misc.p.part_guid, mid);
     gk3_fastboot_args fa = {why, slot, GK3BOOT_VERSION, mid, disk.esp_uuid[0] ? disk.esp_uuid : NULL, opt.dispatch,
-                            opt.fbtcp};
+                            opt.fbtcp, g_serial[0] ? g_serial : NULL};
     gk3_err ge = gk3_cmdline_fastboot(base, &fa, out, sizeof(out));
     if (ge) {
         gk3_snprintf(err, sizeof(err), "gk3_cmdline_fastboot: %s", gk3_strerror(ge));
@@ -1376,7 +1401,8 @@ static void step_cmdline(void)
 {
     static char base[GK3_BOOT_ARGS_SIZE + GK3_BOOT_EXTRA_ARGS_SIZE + 8], out[4096];
     gk3_android_args a = {g_slot, "gk3boot-" GK3BOOT_VERSION, g_event, g_entry, opt.observe ? "observe" : "action",
-                          !opt.observe && g_streak[0] ? g_streak : NULL, !opt.observe && opt.dispatch ? "1" : NULL};
+                          !opt.observe && g_streak[0] ? g_streak : NULL, !opt.observe && opt.dispatch ? "1" : NULL,
+                          g_serial[0] ? g_serial : NULL};
     long bn = gk3_bootimg_cmdline(&boot.b, base, sizeof(base));
     if (bn < 0)
         fail_open("cmdline", "boot.img cmdline does not fit");
@@ -1402,6 +1428,7 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
     gk3_log_init(LOG_CAP);
     gk3_lg.screen = false;      /* 模式定下来之前先不上屏幕（动作模式整个正常路径都不上） */
     step_header();
+    step_serial();
     step_disk();
     step_misc();
     if (dual.menu) {

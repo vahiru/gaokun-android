@@ -545,8 +545,8 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/bin/gaokun3-rproc-kick.sh:$(TARGET_COPY_OUT_VENDOR)/bin/gaokun3-rproc-kick.sh \
     $(LOCAL_PATH)/etc/hangdump.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hangdump.rc
 
-# 整机序列号：etc/serialno.rc在init阶段运行bin/gaokun3-serialno.sh读SMBIOS的序列号，
-# 再由vendor_init写入ro.boot.serialno与ro.serialno。
+# 整机序列号：gk3boot从SMBIOS取序列号并传androidboot.serialno；没有传时，etc/serialno.rc在init阶段运行
+# bin/gaokun3-serialno.sh读SMBIOS的序列号，再由vendor_init写入ro.boot.serialno与ro.serialno。
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/bin/gaokun3-serialno.sh:$(TARGET_COPY_OUT_VENDOR)/bin/gaokun3-serialno.sh \
     $(LOCAL_PATH)/etc/serialno.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/serialno.rc

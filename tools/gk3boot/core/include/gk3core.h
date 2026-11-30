@@ -566,6 +566,8 @@ typedef struct {
     const char *streak;         /* androidboot.gk3boot.streak=<GK3 连续未完成启动计数>（动作模式），NULL 不加 */
     const char *dispatch;       /* androidboot.gk3boot.dispatch=1：动作模式且 BCB 分派开着（S15：HAL 据此决定 Parts 的
                                  * "重启到引导菜单"有没有用 —— 分派关时 reboot,bootloader 写的 BCB 只记录不执行）；NULL 不加 */
+    const char *serialno;       /* androidboot.serialno（gk3_smbios_serial取到的整机序列号；init据此设ro.boot.serialno
+                                 * 与ro.serialno，recovery里也一样）；NULL不加，由Android侧的serialno.rc决定 */
 } gk3_android_args;
 
 /* Android 交接用：base 里已有的同名键先删掉（避免重复），再按顺序追加。值里只允许
@@ -580,12 +582,25 @@ typedef struct {
     const char *esp;            /* gk3.esp = 入口自己所在 ESP 的 PARTUUID（S7c），NULL 不加 */
     bool dispatch;              /* gk3.dispatch=1：入口开着 BCB 分派（执行端据此决定重启类命令写不写 BCB） */
     bool fbtcp;                 /* gk3.fbtcp=1：执行端打开 TCP 5554（只来自条目 options，开发用；不认证） */
+    const char *serialno;       /* gk3.serialno：执行端的USB序列号与getvar serialno（与Android的adb序列号相同）；
+                                 * NULL不加，执行端用缺省值gaokun3 */
 } gk3_fastboot_args;
 
 /* 执行端用（§4.4.1）：去掉 androidboot.*、init=、firmware_class.path=（同 LiveCD 启动项
  * 的过滤，installer/tools/build/build-iso.sh 的 live_cmdline）、deferred_probe_timeout=、panic=、gk3.*，再追加
- * panic=10 gk3.mode=fastboot gk3.why= gk3.slot= gk3.bootver= gk3.disk= [gk3.esp=] [gk3.dispatch=1] [gk3.fbtcp=1]。 */
+ * panic=10 gk3.mode=fastboot gk3.why= gk3.slot= gk3.bootver= gk3.disk= [gk3.esp=] [gk3.dispatch=1] [gk3.fbtcp=1]
+ * [gk3.serialno=]。 */
 gk3_err gk3_cmdline_fastboot(const char *base, const gk3_fastboot_args *a, char *out, size_t out_len);
+
+/* ------------------------------------------------------------------ 整机序列号 */
+
+/* 从SMBIOS结构表（入口点指向的那张表，不含入口点本身）取整机序列号，规则与
+ * device/huawei/gaokun3/bin/gaokun3-serialno.sh相同：先Type 1（product_serial），再Type 3（chassis_serial）；
+ * 截到第一个换行、去掉首尾空白后，空、None、Default…、To be filled…、含[A-Za-z0-9._-]以外字符的跳过。
+ * 取到时写入out（NUL结尾），*type（可为NULL）给出来源的结构类型；都不可用返回GK3_ENOENT；
+ * 先取到的那一项可用但比out长时返回GK3_ENOSPC，不退到下一项。这两种情况调用者都不传序列号，
+ * 由脚本决定（脚本的第三个来源SoC序列号在UEFI里没有）。 */
+gk3_err gk3_smbios_serial(const uint8_t *table, size_t len, char *out, size_t out_len, unsigned *type);
 
 /* EFI LoadOptions：ASCII → UCS-2（含结尾 NUL）。非 ASCII 返回 GK3_EINVAL。out_chars 含 NUL。 */
 gk3_err gk3_ascii_to_ucs2(const char *s, uint16_t *out, size_t out_chars);

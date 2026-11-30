@@ -143,8 +143,9 @@ tools/gk3boot/
    - 将dtb拷贝至`EfiACPIReclaimMemory`并通过`InstallConfigurationTable(&EfiDtbTableGuid, ...)`注册。
    - 在新句柄上安装`EFI_DEVICE_PATH_PROTOCOL`（`LINUX_EFI_INITRD_MEDIA_GUID`）与`EFI_LOAD_FILE2_PROTOCOL`，由内核EFI Stub回调拉取ramdisk（Android启动时为`boot_x`的ramdisk；进入执行端时为`\EFI\gk3boot\<ver>\fastboot.img`）。
 3. **拼接cmdline**：
-   - Android路径：以`boot_x`内置cmdline为底，剔除冲突键后追加`androidboot.slot_suffix=_<a|b> androidboot.bootloader=gk3boot-<ver> androidboot.gk3boot.mode=<observe|action> androidboot.gk3boot.event=<...> androidboot.gk3boot.entry=<...> androidboot.gk3boot.streak=<N> [androidboot.gk3boot.dispatch=1]`。
-   - 执行端路径：剔除`androidboot.*`与`init=`，追加`panic=10 gk3.mode=fastboot gk3.why=<...> gk3.slot=<a|b> gk3.bootver=<ver> gk3.disk=<misc PARTUUID> gk3.esp=<ESP PARTUUID> [gk3.dispatch=1] [gk3.fbtcp=1]`。
+   - Android路径：以`boot_x`内置cmdline为底，剔除冲突键后追加`androidboot.slot_suffix=_<a|b> androidboot.bootloader=gk3boot-<ver> androidboot.gk3boot.mode=<observe|action> androidboot.gk3boot.event=<...> androidboot.gk3boot.entry=<...> androidboot.gk3boot.streak=<N> [androidboot.gk3boot.dispatch=1] [androidboot.serialno=<整机序列号>]`。
+   - 执行端路径：剔除`androidboot.*`与`init=`，追加`panic=10 gk3.mode=fastboot gk3.why=<...> gk3.slot=<a|b> gk3.bootver=<ver> gk3.disk=<misc PARTUUID> gk3.esp=<ESP PARTUUID> [gk3.dispatch=1] [gk3.fbtcp=1] [gk3.serialno=<整机序列号>]`。
+   - 整机序列号：启动时从固件的SMBIOS表取（`core/src/smbios.c`），先Type 1再Type 3，取舍规则与`device/huawei/gaokun3/bin/gaokun3-serialno.sh`相同。init把`androidboot.serialno`转成`ro.boot.serialno`与`ro.serialno`，recovery不挂载vendor，也靠它得到序列号；执行端用`gk3.serialno`作USB序列号与`getvar serialno`。取不到可用的值时（两项都不可用，或先取到的那一项超过63个字符）不传，Android由上面那个脚本决定，执行端用缺省值`gaokun3`。
 4. **启动内核**：对kernel切片调用`LoadImage(FALSE, ImageHandle, (EFI_DEVICE_PATH *)&kernel_dp, kernel_buf, kernel_sz, &kimg)`（`kernel_dp`为含`GK3_PAYLOAD_GUID`的Vendor Media Device Path），设置`LoadedImage->LoadOptions`为UTF-16LE cmdline，然后调用`StartImage(kimg, ...)`（UEFI看门狗随内核EFI Stub调用`ExitBootServices`自动关闭）。
 
 ### 3.3 Fail-Open故障退回机制
@@ -236,7 +237,7 @@ HAL在正常开机时先以**只读**方式挂载ESP比对文件状态；若条�
 ### 7.1 宿主单元测试与脚本测试（无需Docker）
 
 ```bash
-# 编译libgk3core、gk3-misc与fastbootd并运行全部宿主测试（test_core在Linux下430条断言，macOS含实机向量466条）
+# 编译libgk3core、gk3-misc与fastbootd并运行全部宿主测试（test_core在Linux下479条断言，macOS含实机向量515条）
 make -C tools/gk3boot check
 
 # 运行gk3-misc init与子命令独立校验测试
