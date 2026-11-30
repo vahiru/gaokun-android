@@ -1,0 +1,69 @@
+From: Akisaira <akisaira@outlook.com>
+Subject: [PATCH] LMOFreeform: let resizing keep a landscape window landscape
+
+While a resize handle was dragged, a window wider than tall was made
+square on every move: its width was cut to the height when the drag
+went inwards, and the height raised to the width otherwise. Windows on
+a landscape display start landscape (measureSize() makes them 1.6
+times as wide as a portrait window of the display's height), so the
+first touch of a handle made the window jump to a square, and dragging
+outwards grew it in both directions at once.
+
+Apply the drag to width and height as it comes, between 140 dp and
+maxContentSize(). The old lower limit of 25 px would now let a wide
+window shrink into a strip a few pixels tall.
+
+Assisted-by: Claude:claude-opus-5-5
+Origin: local
+Upstream-Status: Pending
+---
+ .../libremobileos/freeform/server/ui/FreeformWindow.kt   | 5 +++++
+ .../libremobileos/freeform/server/ui/TouchListener.kt    | 9 +++------
+ 2 files changed, 8 insertions(+), 6 deletions(-)
+
+diff --git a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt
+index e2d836f..670b228 100644
+--- a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt
++++ b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt
+@@ -94,6 +94,7 @@ class FreeformWindow(
+         private const val FREEFORM_PACKAGE = "com.libremobileos.freeform"
+         private const val FREEFORM_LAYOUT = "view_freeform"
+         private const val WINDOW_DESTROY_WAIT_MS = 10000L
++        private const val MIN_CONTENT_DP = 140
+     }
+ 
+     init {
+@@ -303,6 +304,10 @@ class FreeformWindow(
+         return max(1, maxWidth) to max(1, maxHeight)
+     }
+ 
++    /** Smallest width and height, in pixels, that resizing leaves the content. */
++    fun minContentSize(): Int =
++        (MIN_CONTENT_DP * context.resources.displayMetrics.density).roundToInt()
++
+     /**
+      * Gives the content the size [newWidth] x [newHeight], limited to [maxContentSize], and
+      * resizes the view, the freeform display and its buffers together, so that they keep one
+diff --git a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/TouchListener.kt b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/TouchListener.kt
+index 318f319..1b88f2d 100644
+--- a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/TouchListener.kt
++++ b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/TouchListener.kt
+@@ -110,15 +110,12 @@ class ScaleTouchListener(private val window: FreeformWindow, private val isRight
+                 veilView.visibility = View.VISIBLE
+             }
+             MotionEvent.ACTION_MOVE -> {
++                val minSize = window.minContentSize()
+                 rootView.layoutParams = rootView.layoutParams.apply {
+                     val xDelta = if (isRight) (event.rawX - startX) else (startX - event.rawX)
+                     val yDelta = event.rawY - startY
+-                    width = max(25, (rootView.width + xDelta).roundToInt())
+-                    height = max(25, (rootView.height + yDelta).roundToInt())
+-                    if (width > height) {
+-                        if (xDelta < 0) width = height
+-                        else height = width
+-                    }
++                    width = max(minSize, (rootView.width + xDelta).roundToInt())
++                    height = max(minSize, (rootView.height + yDelta).roundToInt())
+                     width = min(width, maxWidth)
+                     height = min(height, maxHeight)
+                 }

@@ -38,6 +38,7 @@ PROJECTS = {
     "hardware-interfaces": "hardware/interfaces",
     "hexagonrpc": "external/hexagonrpc",
     "minigbm": "external/minigbm",
+    "packages-apps-lmofreeform": "packages/apps/LMOFreeform",
     "packages-modules-wifi": "packages/modules/Wifi",
     "system-core": "system/core",
     "tinyalsa": "external/tinyalsa_new",
