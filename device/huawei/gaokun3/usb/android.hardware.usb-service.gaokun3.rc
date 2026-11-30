@@ -1,9 +1,8 @@
-# USB 端口 HAL，说明见 Usb.cpp 开头。
-# 跑 system:system。它写三个节点：port0 的 role（切数据角色）、UDC 的 soft_connect
-# （对端拔掉后让 UDC 断开再接上），以及 android_usb 的 state（给 UsbDeviceManager 的连接状态，patches/kernel/ec-usb/0011）。
-# 三个节点默认 root 独占，由 ueventd.gaokun3.rc 交给 system 组。
-# 主机枚举了平板时还持有 wakelock gaokun3_usbhost：/sys/power/wake_lock 与 wake_unlock 是 radio:wakelock 0660
-# （system/core 的 init.rc），写入还要 CAP_BLOCK_SUSPEND。
+# USB端口HAL（详见Usb.cpp），以system:system运行。
+# 写入三个由ueventd.gaokun3.rc授权给system组的节点：port0的role（切换数据角色）、
+# UDC的soft_connect（对端断开后重置UDC），以及android_usb的state（供UsbDeviceManager感知连接状态）。
+# 主机枚举本机期间持有wakelock gaokun3_usbhost（/sys/power/wake_lock与wake_unlock权限为
+# radio:wakelock 0660，并需CAP_BLOCK_SUSPEND）。
 service vendor.usb-gaokun3 /vendor/bin/hw/android.hardware.usb-service.gaokun3
     class hal
     user system

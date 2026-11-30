@@ -1,10 +1,8 @@
 /*
- * 用错误色（红色）绘制的 SettingsLib 按钮，用于无法在本页撤销的操作（手写笔设置页的“断开连接”）。
+ * 使用错误色（红色）渲染的SettingsLib按钮，用于不可在本页撤销的操作（如手写笔设置页“断开连接”）。
  *
- * SettingsLib 的 ButtonPreference 只有填充、色调、描边三种样式，没有危险操作的样式，所以沿用填充样式，
- * 绑定后把底色换成主题的 colorError、文字和图标换成 colorOnError。按钮布局的主题是
- * Theme.Material3.DynamicColors.DayNight（SettingsLibButtonStyle.Expressive.Filled），这两个颜色随系统
- * 动态取色与深浅色模式变化。
+ * SettingsLib的ButtonPreference仅提供填充、色调与描边三种样式，因此沿用填充样式并在绑定后将
+ * 背景色替换为colorError、文字与图标色替换为colorOnError（随系统动态取色与深浅色模式变化）。
  */
 package com.huawei.gaokun3.parts;
 
@@ -32,7 +30,7 @@ public class DangerButtonPreference extends ButtonPreference {
         if (button == null) {
             return;
         }
-        // 用本应用合并后的 R：colorError 由 AppCompat 声明，colorOnError 由 Material 声明，各库自己的 R 里只有其一
+        // 使用本应用合并后的R：colorError由AppCompat声明，colorOnError由Material声明，单个库的R仅含其一。
         int error = MaterialColors.getColor(button, R.attr.colorError, Color.RED);
         int onError = MaterialColors.getColor(button, R.attr.colorOnError, Color.WHITE);
         button.setBackgroundTintList(ColorStateList.valueOf(error));

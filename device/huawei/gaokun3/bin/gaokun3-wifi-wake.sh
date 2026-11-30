@@ -1,29 +1,24 @@
 #!/vendor/bin/sh
-# 待机时让推送消息叫醒系统：给 Wi-Fi 固件设收包唤醒规则，只匹配推送连接（Google Play 服务的 FCM 长连接）的服务器发来的 TCP 包。
+# 为Wi-Fi固件配置WoWLAN收包唤醒规则，使待机状态下Google Play服务FCM长连接（端口5228–5230）
+# 的推送TCP包可唤醒系统（原理与排查见docs/dev/deep-sleep.md的Wi-Fi一节）。
 #
-# 做法照 ChromeOS：Chrome 的 GCM 客户端报告自己那条长连接的服务器地址，shill 让 Wi-Fi 收到从这个地址来的包时
-# 叫醒系统（Chrome 的 GCMConnectionObserver，shill 的 wake_on_wifi.cc）。这里的推送客户端是 Google Play 服务，
-# 改不了它，所以从 /proc/net/tcp、/proc/net/tcp6 里找远端端口是 5228–5230 的已建立连接
-# （mtalk.google.com，FCM 的长连接）。每个服务器地址一条规则，最多 MAXPAT 条（固件最多收 22 条）。
-# 这里分不出连接属于哪个 App（vendor 域读不了 packages.list，拿不到 Play 服务的 uid），
-# 别的 App 连到这几个端口也会被当成推送服务器，还可能先占满 MAXPAT 条名额；下面的限流兜底。
-# 另外两个条件是 wifi/wpa_supplicant.conf 本来就要的断线和 GTK 更新失败（wowlan_triggers）。
-# Play 服务没连着，或者改走了 443 端口，就找不到地址，只设这两个条件，和没有这个服务时一样。
-# 走 VPN，或者 IPv4 连接经 464XLAT 转成 IPv6 时，/proc 里的地址和 Wi-Fi 上实际的包对不上，规则不会匹配。
+# 实现参考ChromeOS（GCMConnectionObserver与shill/wake_on_wifi.cc）：由于无法修改Google Play服务，
+# 本脚本轮询/proc/net/tcp与/proc/net/tcp6中处于ESTABLISHED且远端端口为5228–5230的连接，
+# 为每个服务器地址生成一条匹配规则，上限MAXPAT条（固件上限22条），并叠加wifi/wpa_supplicant.conf
+# 所需的断线与GTK重协商失败触发条件（BASE）。
+# 局限性：vendor域无法读取packages.list获取UID，使用相同端口的其他应用也会被纳入规则；
+# 若Play服务未连接、回落至443端口，或流量经过VPN/464XLAT转换，则对应规则不匹配。
 #
-# 规则跟着连接走：醒着时每 POLL 秒看一次（挂起时 sleep 不走，所以它自己不会叫醒系统），
-# 地址变了就重设；wpa_supplicant 重设触发条件、把规则冲掉时，也再设一次。
-# 所以 Play 服务换了服务器后，要等系统醒着满 POLL 秒，新服务器的包才能叫醒系统。
-#
-# 和 shill 一样防唤醒风暴：一分钟内固件叫醒系统超过 3 次，或十分钟内超过 10 次，就撤掉规则 BACKOFF 秒。
-# 次数取自内核 ath11k_wow 唤醒源的 event_count（patches/kernel/wifi/0027），这个唤醒源还让系统每次被叫醒后醒 1 秒。
-# 内核里没有这个唤醒源，就说明 WAKE# 那几个补丁（patches/kernel/pcie-pm/0011–0012、patches/kernel/dts/0021、patches/kernel/wifi/0027）也不在，什么也不做。
-# 原理和排查见 docs/dev/deep-sleep.md 的 Wi-Fi 一节。
-#
-# 只用 mksh 和 toybox 的命令，不依赖 awk。
+# 动态维护与限流：
+# - 仅在系统活跃期间每POLL秒轮询一次（挂起时sleep不计时，不主动唤醒系统），地址变更或
+#   wpa_supplicant覆盖触发条件时重新下发。
+# - 防唤醒风暴：1分钟内唤醒超过3次或10分钟内超过10次时，撤除收包规则BACKOFF秒。
+#   计数取自内核ath11k_wow唤醒源的event_count（patches/kernel/wifi/0027）；若该唤醒源不存在
+#   （内核缺少patches/kernel/pcie-pm/0011–0012、patches/kernel/dts/0021、patches/kernel/wifi/0027），
+#   脚本直接退出。仅依赖mksh与toybox内置工具，不依赖awk。
 
-POLL=10             # 秒，只算醒着的时间
-BACKOFF=600         # 秒
+POLL=10             # 轮询间隔（秒，仅计活跃时间）
+BACKOFF=600         # 唤醒风暴退避时长（秒）
 MAXPAT=8
 BASE="disconnect gtk-rekey-failure"
 IW=/vendor/bin/iw
@@ -32,8 +27,8 @@ say() {
     log -t gaokun3-wifiwake "$*"
 }
 
-# ath11k 在 probe 时把 ath11k_wow 注册在 Wi-Fi 的 PCI 设备下面（patches/kernel/wifi/0027），比 wlan0 出现得早。
-# 只在 ath11k_pci 绑定的设备目录里找：/sys/class/wakeup 下的别的唤醒源，有的在本域读不了的目录里（比如 EC 的 power_supply）。
+# ath11k在probe时将ath11k_wow注册于PCI设备下（patches/kernel/wifi/0027），早于wlan0创建。
+# 仅遍历ath11k_pci绑定目录，避免访问/sys/class/wakeup中本域无权读取的其他唤醒源（如EC power_supply）。
 wakeup_source() {
     for _d in /sys/bus/pci/drivers/ath11k_pci/*/wakeup/wakeup*; do
         if [ "$(cat "$_d/name" 2>/dev/null)" = ath11k_wow ]; then
@@ -43,7 +38,7 @@ wakeup_source() {
     done
 }
 
-# iw wowlan show 的输出里有几条规则。不用 here-document：mksh 要为它在临时目录建文件，本服务写不了。
+# 统计iw wowlan show输出中的规则数；不使用here-document（mksh会在临时目录建文件，本服务无写权限）。
 npatterns() {
     _k=0
     _s=$1
@@ -61,14 +56,14 @@ npatterns() {
     echo $_k
 }
 
-# /proc/net/tcp* 里地址的一个 32 位字是主机序（小端）的 8 个十六进制数字，转成网络序的 4 个字节 "AA:BB:CC:DD"。
+# 将/proc/net/tcp*中主机序（小端）8位十六进制32位字转为网络序"AA:BB:CC:DD"。
 word() {
     echo "${1:6:2}:${1:4:2}:${1:2:2}:${1:0:2}"
 }
 
-# 每个推送服务器一行，"v4 AA:BB:CC:DD" 或 "v6 <16 个字节>"，不重复，最多 MAXPAT 行。
-# /proc/net/tcp* 的列：sl local_address rem_address st …；端口是大端十六进制，5228–5230 = 146C–146E；
-# st 01 = ESTABLISHED。双栈套接字连 IPv4 地址时出现在 tcp6 里，写成 ::ffff:a.b.c.d，包还是 IPv4 的。
+# 输出去重后的推送服务器列表（"v4 AA:BB:CC:DD"或"v6 <16字节>"），最多MAXPAT行。
+# /proc/net/tcp*字段：sl local_address rem_address st ...；端口为大端十六进制（5228–5230对应146C–146E），
+# st=01表示ESTABLISHED；双栈套接字的IPv4映射地址（::ffff:a.b.c.d）归入v4。
 servers() {
     cat /proc/net/tcp /proc/net/tcp6 2>/dev/null | {
         _seen="|"
@@ -106,8 +101,8 @@ servers() {
     }
 }
 
-# 帧里的偏移按以太网算：EtherType 在 12。IPv4：协议在 23，源地址在 26。
-# IPv6：下一个头在 20，源地址在 22；带扩展头的包匹配不上，这些服务器发来的 TCP 包没有扩展头。
+# 按以太网帧偏移生成匹配规则：EtherType在偏移12；IPv4协议在23、源地址在26；
+# IPv6 Next Header在20、源地址在22（带扩展头的报文不匹配，推送服务器TCP报文无扩展头）。
 pattern() {
     case $1 in
     v4) echo "12+08:00:-:-:-:-:-:-:-:-:-:06:-:-:$2" ;;
@@ -115,8 +110,7 @@ pattern() {
     esac
 }
 
-# 最近 $1 秒（boottime）里固件叫醒系统的次数。样本只在醒着时取，窗口开始之前的那个样本可能隔着一次长睡眠；
-# 它和窗口里第一个样本之间的唤醒，按时间平均摊开来算。
+# 估算最近$1秒（boottime）内固件唤醒次数；跨越长睡眠窗口边界的增量按时间线性分摊。
 wakeups() {
     _start=$((now - $1))
     _ot=
@@ -142,7 +136,7 @@ wakeups() {
     echo $_d
 }
 
-# 留下十分钟以前最新的那个样本，和它之后的全部。
+# 仅保留10分钟前最新一个边界样本及其后的所有样本。
 prune() {
     _keep=
     for _x in $samples; do
@@ -155,7 +149,7 @@ prune() {
     samples=$_keep
 }
 
-# ath11k 在 post-fs-data 就绑定了（init.gaokun3.rc），开机完成时唤醒源一般早就在了；给它 60 秒。
+# ath11k于post-fs-data阶段绑定（init.gaokun3.rc），此处最多等待60秒直至唤醒源就绪。
 i=0
 until WS=$(wakeup_source); [ -n "$WS" ] || [ $i -ge 12 ]; do
     i=$((i + 1))
@@ -174,7 +168,7 @@ backoff=0
 while :; do
     read -r now _rest < /proc/uptime
     now=${now%.*}
-    # 驱动重新绑定后唤醒源换了编号、计数从 0 开始，旧样本就作废了。
+    # 驱动重新绑定后唤醒源编号变更且计数归零，清空历史样本。
     if [ "$(cat "$WS/name" 2>/dev/null)" != ath11k_wow ]; then
         WS=$(wakeup_source)
         samples=
@@ -208,8 +202,7 @@ while :; do
             set -- $(echo "$list" | while read -r _v _a; do pattern "$_v" "$_a"; done)
         fi
         want="$BASE${1:+ patterns $*}"
-        # 不拿设置之后读回来的结果作比较：wpa_supplicant 恰好在那一刻改了触发条件的话，就再也发现不了。
-        # 比规则条数；wpa_supplicant 设的是 BASE，没有规则。
+        # 通过比对规则条数检测wpa_supplicant覆盖（其仅下发BASE，不含收包规则）。
         have=$("$IW" phy "$phy" wowlan show 2>/dev/null)
         if [ "$want" != "$applied" ] || [ "$(npatterns "$have")" != $# ]; then
             [ "$want" = "$applied" ] && [ -z "$lasterr" ] && say "触发条件被别人改过，重新设置"

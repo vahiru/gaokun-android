@@ -1,22 +1,21 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * gaokun3-play-probe —— 从【应用视角】量播放通路的时间戳准不准（AAudio，不出声：播的全是 0）。
+ * gaokun3-play-probe：基于AAudio从应用视角评估播放通路时间戳准确度（播放静音，不发声）。
  *
- * 为什么需要它：音乐游戏按 AudioTrack / AAudio 的时间戳（"第 F 帧在 T 时刻播出"）对拍子。
- * 时间戳比真实播出超前多少，游戏就偏多少；超前量一变，偏移就不稳。这个工具量的正是这个超前量。
+ * 音乐游戏等应用依赖AudioTrack/AAudio时间戳对齐节奏，本工具测量应用时间戳相对ALSA硬件
+ * 实际DMA进度的超前量及其稳定性。
  *
- * 用法（adb root 之后，push 到 /data/local/tmp；先等输出线程 standby，否则应用帧号和硬件帧号对不齐）：
- *   gaokun3-play-probe [-t 秒] [-m none|lowlat] [-u media|game] [-k status 路径] [-v 打印原始样本]
- *     -k 默认 /proc/asound/card0/pcm1p/sub0/status（扬声器 hw:0,1；耳机是 pcm0p）
+ * 用法（adb root后推送至/data/local/tmp；运行前建议待输出线程进入standby以对齐帧号）：
+ *   gaokun3-play-probe [-t <秒>] [-m none|lowlat] [-u media|game] [-k <status路径>] [-v]
+ *     -k：默认为/proc/asound/card0/pcm1p/sub0/status（扬声器hw:0,1；耳机为pcm0p）
  *
- * 做法：播放期间每 1 ms 读一次 ALSA status（要 CONFIG_SND_VERBOSE_PROCFS），记 hw_ptr 何时前进、ALSA 里还压着多少帧；
- *   每 5 ms 调一次 AAudioStream_getTimestamp(CLOCK_MONOTONIC)。播完离线算：
- *   * 超前量 U = 时间戳说已播出的帧号 − 同一时刻硬件真实 DMA 到的帧号（按 hw_ptr 的前进时刻线性插值），换算成 ms。
- *     U > 0 = 应用以为声音早就出去了，其实还在 HAL 的缓冲里 —— 游戏听到的声音就比它以为的晚 U。
- *     帧号对齐假设"应用第 0 帧 = 硬件第 0 帧"（输出线程从 standby 起、只有我们一条流时成立，误差至多 AudioFlinger 一块）；
- *     ⇒ 同一次运行里 U 的【变化】是准的，绝对值带这个误差。DSP / codec 那一段在 DMA 之后，这里测不出，只会让真实值更大。
- *   * ALSA 积压 = appl_ptr − hw_ptr：已经交给 ALSA、还没播的帧 —— 这部分一定没有算进时间戳，是 U 的下限（不依赖对齐）。
- *   * U 按 1 秒切片报中位数；相邻时间戳样本之间 U 跳变超过 5 ms 的次数与最大跳变。
+ * 测量方法：播放期间每1ms轮询ALSA status（需内核启用CONFIG_SND_VERBOSE_PROCFS），
+ * 每5ms调用AAudioStream_getTimestamp(CLOCK_MONOTONIC)。播完离线统计：
+ *   - 超前量U：时间戳报告的已播帧号与同一时刻按hw_ptr插值所得硬件DMA帧号之差（换算为ms）。
+ *     U>0表示应用预期出声早于实际DMA进度。假设从standby起步且仅本流活动时帧号对齐，
+ *     单次运行内U的变化量准确，绝对值含至多一块AudioFlinger缓冲误差，且不含DMA后的DSP/codec延迟。
+ *   - ALSA积压（appl_ptr - hw_ptr）：已写入ALSA但尚未DMA的帧数，构成U的下界（不依赖帧号对齐）。
+ *   - 按1秒切片输出U中位数，并统计相邻样本U跳变超过5ms的次数及最大跳变。
  */
 #include <aaudio/AAudio.h>
 #include <fcntl.h>
@@ -33,8 +32,8 @@ static struct { int64_t t, hw, appl; } g_hw[MAX_HW];
 static int g_nhw;
 static struct { int64_t now, pos, ts, written; } g_ts[MAX_TS];
 static int g_nts;
-static int g_notRunning;  // 流在跑时 status 不是 RUNNING 的次数（XRUN / 重新 prepare）
-static int g_hwBack;      // hw_ptr 往回走的次数
+static int g_notRunning;  // 运行期间status非RUNNING的次数（如XRUN或重新prepare）
+static int g_hwBack;      // hw_ptr回退次数
 
 static int64_t now_ns(void) {
     struct timespec t;
@@ -55,7 +54,7 @@ static int64_t kv_time(const char *buf, const char *key) {
     return sec * 1000000000LL + strtoll(e + 1, NULL, 10);
 }
 
-// 读一次 status；hw_ptr 变了就记一条（时刻优先用 status 的 tstamp = 上次更新 hw_ptr 的时刻）
+// 读取一次ALSA status；hw_ptr变化时记录样本（优先采用status中的tstamp）
 static int poll_status(const char *path, int started) {
     char buf[1024];
     int fd = open(path, O_RDONLY | O_CLOEXEC);
@@ -81,7 +80,7 @@ static int poll_status(const char *path, int started) {
     return 0;
 }
 
-// 时刻 t 的硬件帧号：在前进时刻之间线性插值；超出范围返回 -1
+// 按前进时刻线性插值计算时刻t的硬件帧号，越界返回-1
 static double hw_at(int64_t t, int *hint) {
     int i = *hint;
     while (i + 1 < g_nhw && g_hw[i + 1].t <= t) i++;
@@ -168,10 +167,10 @@ int main(int argc, char **argv) {
         printf("RESULT: FAIL (没有 ALSA status 样本：%s；设备对不对？要 CONFIG_SND_VERBOSE_PROCFS)\n", statusPath);
         return 1;
     }
-    // 第一个 hw_ptr 前进 → 硬件起播的时刻
+    // 首次hw_ptr前进对应硬件起播时刻
     printf("PROBE: start → 第一次见到 hw_ptr 前进 %.1f ms · hw 样本 %d · 时间戳样本 %d\n",
            (g_hw[0].t - t0) / 1e6, g_nhw, g_nts);
-    // 硬件时钟相对 CLOCK_MONOTONIC 的速率（跳过第 1 秒，最小二乘）
+    // 跳过第1秒，以最小二乘法估算硬件时钟相对CLOCK_MONOTONIC的速率
     {
         double sx = 0, sy = 0, sxx = 0, sxy = 0;
         int n = 0;
@@ -193,14 +192,14 @@ int main(int argc, char **argv) {
         if (hw < 0) continue;
         const double uk = (g_ts[k].pos - hw) * 1000.0 / rate;
         if (verbose && k % 40 == 0) {
-            // 同一时刻（样本读取时 now）的 hw_ptr / appl_ptr：取 now 之前最后一条
+            // 查找样本读取时刻now之前最近一条hw_ptr/appl_ptr记录
             int j = hint;
             while (j + 1 < g_nhw && g_hw[j + 1].t <= g_ts[k].now) j++;
             printf("RAW: now %+8.1f ms · ts %+8.1f · pos %7lld · written %7lld · hw(ts) %9.1f · hw(now) %7lld · appl(now) %7lld\n",
                    (g_ts[k].now - t0) / 1e6, (g_ts[k].ts - t0) / 1e6, (long long)g_ts[k].pos,
                    (long long)g_ts[k].written, hw, (long long)g_hw[j].hw, (long long)g_hw[j].appl);
         }
-        // 应用自己算出来的输出延迟 = 已写帧数 − 此刻按时间戳外推的已播帧数
+        // 应用按时间戳估算的输出延迟 = 已写帧数 - 当前外推已播帧数
         lapp[nu] = (g_ts[k].written - (g_ts[k].pos + (g_ts[k].now - g_ts[k].ts) * (double)rate / 1e9)) *
                    1000.0 / rate;
         if (nu > 0) {

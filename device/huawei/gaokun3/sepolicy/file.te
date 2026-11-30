@@ -1,19 +1,13 @@
-# efivarfs 的标签（2026-10-06，D5 enforcing 下装 rc.1 时踩的）。
-#
-# 核心策略里没有 efivarfs 的类型（refs/lineage-sepolicy 里 grep 不到），没有 genfscon 时这个文件系统上的文件
-# 一律是 unlabeled；enforcing 下新建 EFI 变量（例如 scripts/boot-oneshot.sh 写 LoaderEntryOneShot）会被
-# `unlabeled unlabeled:filesystem associate` 拒绝 —— 这条检查的主体是文件的标签而不是进程，所以 ksu 域是
-# permissive 也躲不开（实机：write 报 Permission denied，dmesg 一条 avc associate permissive=0）。
-# 声明成 fs_type 即可：核心策略已有 `allow fs_type self:filesystem associate;`（private/file.te:202）。
-# 谁会写：只有开发脚本（经 KSU 的 adb shell，ksu 域本来就 permissive）。Android 自己不碰 efivarfs ——
-#   统一启动入口在 UEFI 里写变量，fastboot 执行端在 initramfs 里写（那里不加载 SELinux 策略）。
+# efivarfs文件系统类型（对应genfs_contexts）：
+# 核心策略未定义efivarfs，未标注时其上文件默认为unlabeled；强制模式下创建新EFI变量（如LoaderEntryOneShot）
+# 会因客体标签检查unlabeled:filesystem associate而失败（即便调用进程处于permissive域也无法绕过）。
+# 声明为fs_type后可复用核心策略的allow fs_type self:filesystem associate规则。
 type gaokun3_efivarfs, fs_type;
 
-# 手写笔电量：触摸从片驱动注册的 power supply m-pencil（genfs_contexts）。
-# 单独一个类型而不直接标 sysfs_batteryinfo：要让 system_server 读它，而核心策略只让
-# health HAL 读 sysfs_batteryinfo；平台类型之间的规则不该由 vendor 策略来加。
+# 手写笔电量节点：触摸从片驱动注册的power supply m-pencil（对应genfs_contexts）。
+# 单独定义类型而非复用sysfs_batteryinfo，因为需允许system_server读取该节点，而vendor策略不应向平台类型之间添加规则。
 type sysfs_gaokun3_pen_battery, sysfs_type, fs_type;
 
-# GPU devfreq的min_freq（genfs_contexts）：Power HAL在EXPENSIVE_RENDERING、FIXED_PERFORMANCE时写入。
-# 只标这一个文件，同目录的trans_stat等仍是sysfs，开发脚本照常读取。
+# GPU devfreq的min_freq（对应genfs_contexts）：Power HAL在EXPENSIVE_RENDERING与FIXED_PERFORMANCE时写入。
+# 仅标注该单个文件，同目录的trans_stat等保持通用sysfs以便调试脚本照常读取。
 type sysfs_gaokun3_gpu_min_freq, sysfs_type, fs_type;

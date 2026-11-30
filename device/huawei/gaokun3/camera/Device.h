@@ -17,11 +17,11 @@ class Provider;
 
 class Device : public aidl::android::hardware::camera::device::BnCameraDevice {
 public:
-	/* provider 只用来把手电筒状态推给框架；Provider 持有所有 Device，寿命更长。 */
+	/* provider用于向框架上报手电筒状态；Provider持有所有Device，生命周期更长。 */
 	Device(std::shared_ptr<libcamera::Camera> cam, std::string name, Provider *provider);
 	~Device() override;
 
-	/* 从 libcamera 抽出传感器事实并预先构造 characteristics。 */
+	/* 从libcamera提取传感器参数并预构造characteristics。 */
 	bool init();
 
 	::ndk::ScopedAStatus getCameraCharacteristics(
@@ -61,9 +61,9 @@ public:
 	std::shared_ptr<libcamera::Camera> camera() const { return cam_; }
 
 private:
-	/* 填写 facts_.minFrameDurationsNs 和 3A 控制的标志，见 Device.cpp。 */
+	/* 填充facts_.minFrameDurationsNs和3A控制支持标志，见Device.cpp。 */
 	void probeCamera();
-	/* 探测时相机被占用：最多再试这么多次，间隔 kAcquireRetryUs（共约 1 s） */
+	/* 探测时相机被占用的重试次数与间隔（共约1s）。 */
 	static constexpr int kAcquireRetries = 5;
 	static constexpr unsigned int kAcquireRetryUs = 200000;
 	void probe3aControls();
@@ -75,11 +75,11 @@ private:
 		bool seen = false;
 	};
 	void accumulateLimits(ManualLimits &l);
-	/* 会话关闭时由 Session 回调：相机不再占用，手电筒重新可用。 */
+	/* 会话关闭时由Session回调，释放相机占用并恢复手电筒可用状态。 */
 	void onSessionClosed();
-	/* 按手电筒档位（1..kTorchMaxLevel，0 = 灭）写LED的brightness。没有闪光灯时返回false。 */
+	/* 按手电筒档位（1..kTorchMaxLevel，0表示关闭）写入LED brightness；无闪光灯时返回false。 */
 	bool setLedLevel(int32_t level);
-	/* 灭灯并把档位复位为默认（相机被打开、会话关闭时）。 */
+	/* 关闭手电筒并将档位复位为默认值（相机打开或会话关闭时调用）。 */
 	void resetTorchLocked();
 
 	std::mutex mutex_;
@@ -87,7 +87,7 @@ private:
 	std::string name_;
 	Provider *provider_ = nullptr;
 	bool inUse_ = false;
-	/* 手电筒是否亮着、当前档位；灯灭时档位为kTorchDefaultLevel（ICameraDevice.aidl的约定）。 */
+	/* 手电筒开关状态与当前档位；关闭时档位复位为kTorchDefaultLevel（遵循ICameraDevice.aidl约定）。 */
 	bool torchOn_ = false;
 	int32_t torchLevel_ = kTorchDefaultLevel;
 	SensorFacts facts_;

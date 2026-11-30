@@ -6,7 +6,7 @@ service vendor.thermal-gaokun3 /vendor/bin/hw/android.hardware.thermal-service.g
     user system
     group system
 
-# 「设置 → 电池」里的性能模式开关（parts/…/PerformanceModeProvider.java）写persist.sys.gaokun3.perf_mode。
+# “设置 -> 电池”里的性能模式开关（parts/…/PerformanceModeProvider.java）写persist.sys.gaokun3.perf_mode。
 # Parts是system_app，不能设置vendor属性，HAL又无法读取system_prop，所以按字面值转成非持久的
 # vendor.gaokun3.perf_mode；开机加载持久属性时这些触发器会再执行一次。认不出的值不转：开机后HAL按
 # 关闭处理，运行中则保持上一个值。

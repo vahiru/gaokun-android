@@ -1,2 +1,2 @@
-# 第三方 APK 不入库（见 Android.mk 顶部：来源待用户确认）
+# 第三方APK不入库（放置与启用方式见Android.mk）。
 *.apk

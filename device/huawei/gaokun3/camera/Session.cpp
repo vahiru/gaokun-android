@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * gaokun3 相机 HAL —— 会话：流配置、请求、以及把 libcamera（qcom-ife 管线）给的 NV12 帧
- * 裁剪、缩放后交付到 Android 的 gralloc 缓冲，JPEG 由本层编码。
+ * gaokun3相机HAL：会话管理、流配置、请求调度，以及将libcamera（qcom-ife管线）
+ * 输出的NV12帧裁剪缩放并交付至Android gralloc缓冲与JPEG编码。
  */
 #include "Session.h"
 
@@ -37,12 +37,8 @@
 #include <log/log.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
-/* ⚠️ 不要在这里直接 #include <system/camera_metadata_tags.h>！
- * 该文件【没有 include guard】也没有 #pragma once（system/media/camera/include/system/），
- * 而 <system/camera_metadata.h> 内部本来就 include 了它 ⇒ 再写一次就是二次包含，
- * 立刻 20 个 "redefinition of 'camera_metadata_enum_android_control_*'"（实测：
- * 编到 HAL 那一步才炸）。
- * ANDROID_JPEG_ORIENTATION / ANDROID_JPEG_QUALITY 由 Metadata.h → camera_metadata.h 传递可见。 */
+/* 不可直接包含<system/camera_metadata_tags.h>：该头文件无include guard且已由
+ * <system/camera_metadata.h>（经Metadata.h）引入，重复包含会引发枚举重定义错误。 */
 #include <system/graphics.h>
 #include <ui/GraphicBufferMapper.h>
 #include <ui/Rect.h>
@@ -81,8 +77,8 @@ ndk::ScopedAStatus err(Status s)
 }
 
 /*
- * 把 jpeg_mem_dest 产出的 JPEG 放进 BLOB 缓冲 raw（blobSize 字节），末尾写 CameraBlob。
- * jpeg_mem_dest 超出给定大小时会自己 malloc 新缓冲，那时 out 不再指向 raw：拷回并释放。
+ * 将jpeg_mem_dest生成的JPEG数据写入BLOB缓冲raw（长度blobSize），并在末尾附加CameraBlob。
+ * 当输出超出预分配空间时jpeg_mem_dest会重新malloc缓冲（out != raw），须拷回后释放。
  */
 bool finishJpegBlob(void *raw, int32_t blobSize, unsigned char *out, size_t jpegLen)
 {
@@ -107,21 +103,9 @@ bool finishJpegBlob(void *raw, int32_t blobSize, unsigned char *out, size_t jpeg
 }
 
 /*
- * Android 的 JPEG 旋转角（顺时针）→ libyuv 的 RotationMode。
- *
- * ★★ 这里【不需要取反】，但理由必须写下来，因为它极容易被想当然搞错：
- *   ANDROID_JPEG_ORIENTATION 与 EXIF Orientation 都用【顺时针】；
- *   libyuv 的 rotate.h 原文注释也是顺时针 ——
- *     kRotate90  = 90,  // Rotate 90 degrees clockwise.
- *     kRotate270 = 270, // Rotate 270 degrees clockwise.
- *   而且它还留着把方向写死在名字里的历史别名：
- *     kRotateClockwise = 90 / kRotateCounterClockwise = 270
- *   ⇒ 直接一对一映射。
- *   ⚠️ 别拿 OpenCV / PIL 的直觉套过来：那些库的"旋转 90"是逆时针，
- *      照抄一遍会把前后摄一起转歪 180°。
- *
- * 非 0/90/180/270 的取值按"不旋转"处理并记日志 —— Android 只允许这四个值，
- * 出现别的说明上游算错了；静默接受会得到一个随机的方向。
+ * 将Android顺时针JPEG旋转角（ANDROID_JPEG_ORIENTATION）映射为libyuv::RotationMode。
+ * libyuv旋转定义同样为顺时针（kRotate90/kRotate270），直接一一对应，不可取反。
+ * 非法角度回退为不旋转并告警。
  */
 libyuv::RotationMode toLibyuvRotation(int32_t deg)
 {
@@ -151,7 +135,7 @@ Session::Session(std::shared_ptr<libcamera::Camera> cam, SensorFacts facts,
 		int fd = open((flashLed_ + "/max_brightness").c_str(), O_RDONLY | O_CLOEXEC);
 		if (fd >= 0) {
 			ssize_t n = read(fd, buf, sizeof(buf) - 1);
-			::close(fd);   /* 不是 Session::close() */
+			::close(fd);   /* 调用POSIX close而非Session::close() */
 			if (n > 0) {
 				std::string v(buf, static_cast<size_t>(n));
 				while (!v.empty() && (v.back() == '\n' || v.back() == ' '))
@@ -183,7 +167,7 @@ void Session::setLed(bool on)
 void Session::parseFlashControls(const std::vector<uint8_t> &settings, uint8_t *trigger,
 				 uint8_t *intent)
 {
-	/* 请求不带设置 = 与上一帧相同（CaptureRequest.aidl 的约定），粘滞值不动。 */
+	/* 请求设置为空表示沿用上一帧（CaptureRequest.aidl契约），保持粘滞状态不变。 */
 	if (settings.empty())
 		return;
 	const camera_metadata_t *m =
@@ -209,7 +193,7 @@ Session::~Session()
 
 bool Session::init()
 {
-	/* EXIF 的厂商与型号，取 vendor 分区给设备的名字 */
+	/* 从vendor只读属性获取EXIF厂商与型号 */
 	{
 		char v[PROP_VALUE_MAX] = {};
 		exifMake_ = __system_property_get("ro.product.vendor.manufacturer", v) > 0 ? v : "HUAWEI";
@@ -220,8 +204,8 @@ bool Session::init()
 		return false;
 	}
 	cam_->requestCompleted.connect(this, &Session::onRequestCompleted);
-	/* 框架建会话时会取这两个描述符；我们不往里写（fmqResultSize 恒 0），
-	 * 但必须是有效的队列。大小照抄 AOSP 的 ExternalCameraDeviceSession。 */
+	/* 框架建立会话时会获取两个FMQ描述符；本HAL不使用FMQ回传结果（fmqResultSize恒为0），
+	 * 但须提供有效队列（容量参照AOSP ExternalCameraDeviceSession）。 */
 	requestQueue_ = std::make_shared<MetadataQueue>(1 << 20, false);
 	resultQueue_ = std::make_shared<MetadataQueue>(1 << 20, false);
 	if (!requestQueue_->isValid() || !resultQueue_->isValid()) {
@@ -230,12 +214,8 @@ bool Session::init()
 	}
 
 	/*
-	 * 对焦马达：Device 只回答"有没有"（探测到 dw9714 子设备即 hasAf），
-	 * 真正的打开放在这里 —— 有会话才需要它上电（打开子设备 fd 即上电，见 Lens.h）。
-	 * ★ 打不开不算致命：如实降级成定焦，别让整个会话起不来。
-	 *   ⚠️ 此时 characteristics 已经声明了 AF（那是建会话之前发出去的），
-	 *      所以会短暂出现"声明有 AF 但马达不可用"——AutoFocus 拿不到马达时
-	 *      一律报 INACTIVE / STATIONARY，行为等价于定焦。
+	 * 对焦马达在会话初始化时打开并上电（见Lens.h）；打开失败时降级为定焦而不阻塞会话启动，
+	 * AutoFocus在无可用马达时固定上报INACTIVE/STATIONARY。
 	 */
 	if (facts_.hasAf) {
 		lens_ = std::make_unique<Lens>();
@@ -260,13 +240,13 @@ ndk::ScopedAStatus Session::close()
 
 		if (streaming_) {
 			streaming_ = false;
-			/* 同 configureStreams：持锁 stop 会与完成回调争 mutex_ → 死锁。 */
+			/* 同configureStreams()：持mutex_调用stop()会与完成回调产生死锁，须先解锁。 */
 			lk.unlock();
 			cam_->stop();
 			lk.lock();
 		}
 		cam_->requestCompleted.disconnect(this, &Session::onRequestCompleted);
-		/* JPEG 任务还在读 FULL 的映射、写缓存里的 JPEG 缓冲：等它们做完 */
+		/* 等待在途JPEG任务完成（其仍在读取FULL映射并写入缓存中的JPEG缓冲） */
 		waitStillJobs(lk);
 		freeRequests_.clear();
 		configRequests_.clear();
@@ -279,8 +259,8 @@ ndk::ScopedAStatus Session::close()
 		allocator_.reset();
 		config_.reset();
 		cam_->release();
-		setLed(false);   /* 会话结束灯必须灭，别让 torch 请求把灯留着 */
-		/* 对焦：先摘掉 AutoFocus 的句柄，再关 fd（顺序见 Session.h）。 */
+		setLed(false);   /* 会话关闭时强制熄灭闪光灯 */
+		/* 先解除AutoFocus绑定再关闭VCM fd（顺序见Session.h）。 */
 		af_.attach(nullptr);
 		if (lens_) {
 			lens_->close();
@@ -288,7 +268,7 @@ ndk::ScopedAStatus Session::close()
 		}
 		ALOGI("会话已关闭");
 	}
-	/* 任务都做完了（见上），工作线程空闲，在锁外停下 */
+	/* 在途任务已排空，锁外停止JPEG工作线程 */
 	{
 		std::lock_guard<std::mutex> g(stillMutex_);
 		stillStop_ = true;
@@ -296,7 +276,7 @@ ndk::ScopedAStatus Session::close()
 	stillCv_.notify_all();
 	if (stillThread_.joinable())
 		stillThread_.join();
-	/* 在锁外通知 Device（它会拿自己的锁）。 */
+	/* 在锁外通知Device，避免锁序冲突。 */
 	if (onClosed_)
 		onClosed_();
 	return ndk::ScopedAStatus::ok();
@@ -316,10 +296,7 @@ ndk::ScopedAStatus Session::configureStreams(const StreamConfiguration &cfg,
 		}
 	}
 
-	/*
-	 * ★ 相机应用一定会配多路（预览 + 拍照）。libcamera 只开一路（拍照模式两路，见下），
-	 *   再用 libyuv 裁剪、缩放分发到各路流。
-	 */
+	/* libcamera产出单路（或双路含FULL）NV12，本层经libyuv裁剪缩放分发至全部Android输出流。 */
 	int32_t maxW = 0, maxH = 0;
 	for (const auto &s2 : cfg.streams) {
 		ALOGI("  请求流 id=%d %dx%d fmt=0x%x", s2.id, s2.width, s2.height,
@@ -330,23 +307,14 @@ ndk::ScopedAStatus Session::configureStreams(const StreamConfiguration &cfg,
 
 	if (streaming_) {
 		/*
-		 * ★★ 绝不能在【持 mutex_】时调 cam_->stop()：stop() 会把在途请求以
-		 *   RequestCancelled 撤销并触发 onRequestCompleted，而回调第一件事就是
-		 *   拿 mutex_ —— 一旦 stop() 要等回调返回，就是重入死锁。症状与实测
-		 *   完全吻合：旋转/切换后的 reconfigure 卡住十几秒 → 框架
-		 *   waitUntilIdle 超时(-110) → ERROR_CAMERA_DEVICE(CRITICAL)。
-		 *   先放锁 stop，再上锁 drain/清理。
+		 * 不可持mutex_调用cam_->stop()：stop()撤销在途请求并同步触发onRequestCompleted()，
+		 * 而回调需要获取mutex_，持锁调用会导致死锁。
 		 */
 		streaming_ = false;
 		lk.unlock();
 		cam_->stop();
 		lk.lock();
-		/*
-		 * 必须等 libcamera 把在途请求全部以 RequestCancelled 还回来，
-		 * 才能清理 pending_/freeRequests_。否则已释放的 Request* 还会
-		 * 被 onRequestCompleted 访问，造成 use-after-free / 请求泄漏，
-		 * 最终 waitUntilIdle 超时 → ERROR_CAMERA_DEVICE。
-		 */
+		/* 等待libcamera将全部在途请求以RequestCancelled回调归还后再清理状态，防止UAF。 */
 		if (!pending_.empty()) {
 			ALOGI("stop 后等待 %zu 个在途请求完成...", pending_.size());
 			bool drained = drainCv_.wait_for(lk, std::chrono::milliseconds(3000),
@@ -367,10 +335,7 @@ ndk::ScopedAStatus Session::configureStreams(const StreamConfiguration &cfg,
 	lastSettings_.clear();
 	lastAfState_ = 0xff;
 
-	/*
-	 * 画面来自硬件 ISP（libcamera 的 qcom-ife 管线）：IFE 输出全范围 BT.601 的 NV12，另可
-	 * 配 RAW 流（RDI 写出的传感器原始帧）。
-	 */
+	/* 要求qcom-ife管线提供全范围BT.601 NV12输出（可选配RDI RAW流）。 */
 	{
 		auto probe = cam_->generateConfiguration({ libcamera::StreamRole::Viewfinder });
 		std::vector<libcamera::PixelFormat> fmts;
@@ -386,18 +351,15 @@ ndk::ScopedAStatus Session::configureStreams(const StreamConfiguration &cfg,
 	const int32_t halfH = facts_.activeH / 2;
 	const bool fullSize = !(maxW <= halfW && maxH <= halfH);
 	/*
-	 * 相位对焦要RAW帧，而后摄的RAW只在全尺寸模式里带有PD像素（见PhaseDetect.h）：
-	 * 一并要一路RAW。它来自像素通路旁边的RDI，与NV12是同一帧传感器数据。PD像素布局
-	 * 未知的传感器不请求这路RAW，只做反差对焦。
+	 * 相位对焦依赖全尺寸传感器RAW帧中的PD像素（见PhaseDetect.h），由像素通路旁的RDI
+	 * 同步输出；PD布局未知的传感器不请求RAW流，仅使用反差对焦。
 	 */
 	bool withRaw = fullSize && facts_.hasAf && facts_.pdLayout;
 
 	/*
-	 * 硬件 ISP 能同时出两路 NV12：大的一路走 FULL，给 JPEG；小的一路走显示路径，由 IFE
-	 * 自带的缩放器缩小，给预览、录像和 YUV 流。拍照模式下预览就不必每帧由 CPU 从全尺寸
-	 * 缩小，不拍照的帧也不用映射、同步全尺寸那一路。只在 JPEG 比其余各路大得多时用：
-	 * 显示路径的画面不到 FULL 的一半大。管线不给两路时（没有显示路径）退回单路，见下面的
-	 * 回退顺序。
+	 * 硬件ISP双路NV12输出：FULL路径输出全尺寸供JPEG编码，显示路径由IFE硬件缩放器直接缩小
+	 * 供预览/录像/YUV流，避免非拍照帧映射与CPU降采样全尺寸画面。仅当显示路径面积不超过FULL
+	 * 一半时启用，管线不支持时按下方回退顺序降级。
 	 */
 	int32_t dispW = 0, dispH = 0;
 	bool anyBlob = false;
@@ -410,9 +372,8 @@ ndk::ScopedAStatus Session::configureStreams(const StreamConfiguration &cfg,
 		dispH = std::max(dispH, s2.height);
 	}
 	/*
-	 * 显示路径的尺寸：与 hwIspFrameSize() 相同，但高度按宽度向下取整。validate 按高度
-	 * 推宽度后再 16 对齐，向上取整多出的一行会让宽度多出 16（1296x962 → 1312x972），
-	 * 裁出的流比要的大 1% 以上，每帧多缩放一次。
+	 * 显示路径尺寸按宽度向下取整高度：validate()由高度反推宽度并16字节对齐，高度向上取整
+	 * 会多出16像素宽度（如1296x962变为1312x972），导致裁剪超出1%容差而额外触发缩放。
 	 */
 	auto dispSize = [&]() {
 		libcamera::Size sz = hwIspFrameSize(facts_, dispW, dispH);
@@ -428,7 +389,7 @@ ndk::ScopedAStatus Session::configureStreams(const StreamConfiguration &cfg,
 			 static_cast<uint64_t>(f.width) * f.height;
 	}
 
-	/* 要的画面见 hwIspFrameSize()：传感器模式由管线按它选，IFE 缩放到这个尺寸 */
+	/* 按hwIspFrameSize()请求画面，由管线据此选择传感器模式并经IFE缩放至目标尺寸 */
 	auto setUp = [&](bool two, bool raw) {
 		libcamera::StreamConfiguration &vc = config_->at(0);
 		vc.size = two ? dispSize() : hwIspFrameSize(facts_, maxW, maxH);
@@ -449,9 +410,8 @@ ndk::ScopedAStatus Session::configureStreams(const StreamConfiguration &cfg,
 	};
 
 	/*
-	 * libcamera 不接受时依次退：两路 + RAW → 两路 → 单路 + RAW → 单路。两路和 RAW 都不是
-	 * 必需的（少了它们只是预览改由 CPU 缩小、不做相位对焦），各自被拒时保住另一个。validate 删掉了
-	 * 流也算不接受：剩下的流不一定是下面按角色认的那几路。
+	 * 配置回退顺序：双路+RAW → 双路 → 单路+RAW → 单路。双路与RAW均为可选优化，
+	 * 某项被拒时保留另一项；若validate()删减了流同样视为不接受以防流角色错位。
 	 */
 	std::vector<std::pair<bool, bool>> tries;
 	for (const bool two : { true, false })
@@ -495,7 +455,7 @@ ndk::ScopedAStatus Session::configureStreams(const StreamConfiguration &cfg,
 		ALOGE("libcamera took none of the stream configurations");
 		return err(Status::INTERNAL_ERROR);
 	}
-	/* 按配置结果认流：NV12 里大的是 FULL、小的是显示路径；其余的是 RAW。 */
+	/* 按配置结果识别各流：双NV12中较大者为FULL、较小者为显示路径，非NV12为RAW。 */
 	const libcamera::PixelFormat procFmt = libcamera::formats::NV12;
 	const libcamera::StreamConfiguration *yuvCfg[2] = {};
 	const libcamera::StreamConfiguration *rawCfg = nullptr;
@@ -506,7 +466,7 @@ ndk::ScopedAStatus Session::configureStreams(const StreamConfiguration &cfg,
 		else if (c.pixelFormat != procFmt)
 			rawCfg = &c;
 	}
-	/* 没有 NV12（例如 IPA 没能加载）：报一条能读懂的错误，不把别的格式当 NV12 读 */
+	/* 缺少NV12输出（如IPA加载失败）时立即报错，避免误解析其他像素格式 */
 	if (nYuv == 0) {
 		ALOGE("libcamera configured %s instead of %s: see libcamera.log for the IPA",
 		      config_->at(0).pixelFormat.toString().c_str(), procFmt.toString().c_str());
@@ -527,7 +487,7 @@ ndk::ScopedAStatus Session::configureStreams(const StreamConfiguration &cfg,
 		ALOGW("Configuration adjusted to %s%s%s", sc.toString().c_str(),
 		      fullCfg ? " + " : "", fullCfg ? fullCfg->toString().c_str() : "");
 
-	/* 管线有硬件对焦统计时，AF 区域交给它 */
+	/* 管线支持硬件对焦统计时，记录视场用于下发AF窗口 */
 	afFov_.reset();
 	if (facts_.hasAf && cam_->controls().count(&libcamera::controls::AfWindows) &&
 	    cam_->controls().count(&libcamera::controls::AfMetering)) {
@@ -537,7 +497,7 @@ ndk::ScopedAStatus Session::configureStreams(const StreamConfiguration &cfg,
 	}
 
 
-	/* NV12：裁剪偏移和色度成对取样要求偶数尺寸，行宽至少是画面宽度。 */
+	/* NV12色度2×2取样要求宽高均为偶数，且行宽不小于画面宽度。 */
 	for (const libcamera::StreamConfiguration *c : { &sc, fullCfg }) {
 		if (c &&
 		    (c->stride < c->size.width || (c->size.width | c->size.height) & 1)) {
@@ -597,14 +557,13 @@ ndk::ScopedAStatus Session::configureStreams(const StreamConfiguration &cfg,
 	}
 	af_.setPhaseLayout(rawForPhase_ ? facts_.pdLayout : nullptr);
 
-	/* 上一次配置若在建池之后失败（start 失败等），池里还是指向旧 allocator 缓冲的 Request ——
-	 * 换 allocator 之前先清掉，别让新旧两代混在一个池里。此时没有在途请求（streaming_ 为假）。 */
+	/* 重建allocator前清理残留请求池（防止上次start失败遗留指向旧缓冲的Request）。 */
 	freeRequests_.clear();
 	configRequests_.clear();
 	reqBuffers_.clear();
 	fullFree_.clear();
 
-	/* 这个配置的曝光与增益范围，AE 锁定时用 */
+	/* 记录当前配置支持的曝光与模拟增益范围，供AE锁定与手动曝光使用 */
 	{
 		const auto &ctrls = cam_->controls();
 		auto e = ctrls.find(&libcamera::controls::ExposureTime);
@@ -618,10 +577,7 @@ ndk::ScopedAStatus Session::configureStreams(const StreamConfiguration &cfg,
 			gainMax_ = g->second.max().get<float>();
 		}
 	}
-	/*
-	 * 锁定状态跨重新配置保留（拍照与录像之间切换时锁还在）：锁定时每个请求都
-	 * 重新下发锁住的曝光、增益与色温，IPA 重新配置后照样生效。
-	 */
+	/* AE/AWB锁定状态跨重配置保留：锁定期间每个请求均重新下发锁定值，使新配置后的IPA持续生效。 */
 
 	allocator_ = std::make_unique<libcamera::FrameBufferAllocator>(cam_);
 	std::vector<libcamera::Stream *> streams = { stream_ };
@@ -638,9 +594,8 @@ ndk::ScopedAStatus Session::configureStreams(const StreamConfiguration &cfg,
 		nbufs = std::min(nbufs, allocator_->buffers(s2).size());
 	}
 	/*
-	 * 每个请求固定带显示路径（或单路画面）与 RAW 的一个缓冲，按下标配对。FULL 的缓冲
-	 * 放进 fullFree_，只在带 JPEG 的请求、变焦后预览要从 FULL 出的请求里加（管线允许请求不带
-	 * FULL，只要至少带一路图像）。
+	 * 每个Request固定绑定显示/单路流与RAW流缓冲；FULL缓冲存入fullFree_，
+	 * 仅在带JPEG或previewFromFull的请求中按需挂载。
 	 */
 	for (size_t i = 0; i < nbufs; i++) {
 		auto r = cam_->createRequest();
@@ -674,14 +629,13 @@ ndk::ScopedAStatus Session::configureStreams(const StreamConfiguration &cfg,
 	for (const auto &s2 : cfg.streams) {
 		const bool isBlob =
 			s2.format == aidl::android::hardware::graphics::common::PixelFormat::BLOB;
-		/* ⚠️ BLOB 流的 bufferSize 由框架给（Stream::bufferSize）；
-		 *    它是【字节数】，不是像素宽高。 */
+		/* BLOB流的bufferSize由框架提供，单位为字节而非像素宽高。 */
 		halStreams_.push_back({ s2.id, s2.width, s2.height, isBlob,
 					isBlob ? s2.bufferSize : 0 });
 
 		HalStream hs;
 		hs.id = s2.id;
-		/* IMPLEMENTATION_DEFINED 要由 HAL 定成具体格式；我们交付 YCbCr_420_888。 */
+		/* IMPLEMENTATION_DEFINED须由HAL覆盖为具体格式，此处统一交付YCBCR_420_888。 */
 		hs.overrideFormat =
 			(s2.format == aidl::android::hardware::graphics::common::PixelFormat::
 					      IMPLEMENTATION_DEFINED)
@@ -727,7 +681,7 @@ ndk::ScopedAStatus Session::constructDefaultRequestSettings(RequestTemplate type
 
 ndk::ScopedAStatus Session::flush()
 {
-	/* 我们不排队积压请求，libcamera 自己会把在途的完成掉。 */
+	/* 不在HAL层积压请求，在途请求由libcamera自行排空。 */
 	return ndk::ScopedAStatus::ok();
 }
 
@@ -747,13 +701,9 @@ ndk::ScopedAStatus Session::processCaptureRequest(const std::vector<CaptureReque
 	*out = 0;
 
 	/*
-	 * ★★ 契约：返回 OK 时 *out 必须等于 reqs.size()。
-	 *   框架（AidlCamera3Device.cpp:1322-1349、Camera3Device.cpp:3546-3589）遇到"OK 但只处理了
-	 *   n/N"时会把【整批】的在途 buffer 簿记弹掉，没提交的请求既不报错也不重试 —— 它们早已登记
-	 *   为在途，于是之后的 waitUntilDrained 必然超时、ERROR_CAMERA_DEVICE。
-	 *   所以只有两种结局：全收，或返回错误（框架按设备错误处理；它自己的注释：
-	 *   "Bad metadata failures should come through notify"）。
-	 *   ⚠️ PR #6 初版在 !streaming_ 时"接受 0 并返回 OK"、池空时"接受一部分"—— 正是上面那种。
+	 * 契约约束：返回OK时*out必须等于reqs.size()。框架（AidlCamera3Device/Camera3Device）
+	 * 收到部分接收的OK响应会丢失整批在途缓冲簿记，导致后续waitUntilDrained超时。
+	 * 因此仅允许全部接收或直接返回错误码。
 	 */
 	if (closed_ || !streaming_) {
 		ALOGE("processCaptureRequest：会话%s，拒绝 %zu 个请求",
@@ -762,10 +712,7 @@ ndk::ScopedAStatus Session::processCaptureRequest(const std::vector<CaptureReque
 	}
 
 	for (const auto &r : reqs) {
-		/*
-		 * ★ 设置先读：FMQ 是一条顺序队列，这个请求的那一段不读走，下一个请求就会读到它的。
-		 *   设置可能走 FMQ（fmqSettingsSize > 0 时 settings 字段是空的）——框架优先写队列。
-		 */
+		/* 优先从顺序队列FMQ读取请求设置（fmqSettingsSize > 0时settings字段为空），避免错位。 */
 		std::vector<uint8_t> explicitSettings;
 		if (r.fmqSettingsSize > 0) {
 			explicitSettings.resize(static_cast<size_t>(r.fmqSettingsSize));
@@ -785,9 +732,8 @@ ndk::ScopedAStatus Session::processCaptureRequest(const std::vector<CaptureReque
 		}
 
 		/*
-		 * 空闲请求：框架每路最多 maxBuffers(=池大小 4) 个在途，而完成回调在【交结果之前】就把
-		 * Request 还回池（见 onRequestCompleted），所以正常情况下这里不会空。真空了就是
-		 * 有请求卡在 libcamera 里 —— 有界地等一会儿，还是没有就如实报错，不做"只收一部分"。
+		 * 框架单流在途数不超过maxBuffers(4)，且完成回调在交付结果前即归还Request，正常不会耗尽；
+		 * 偶发短暂为空时有界等待，超时则返回错误而非部分接收。
 		 */
 		if (freeRequests_.empty()) {
 			const bool got = freeCv_.wait_for(lk, std::chrono::milliseconds(kPoolWaitMs), [&] {
@@ -802,7 +748,7 @@ ndk::ScopedAStatus Session::processCaptureRequest(const std::vector<CaptureReque
 		auto lreq = std::move(freeRequests_.front());
 		freeRequests_.pop_front();
 
-		/* 先清空上一次的缓冲（可能带过 FULL），再加这个请求固定的那几路 */
+		/* 清空上次挂载的缓冲（含可选FULL），重新绑定本请求固定流缓冲 */
 		lreq->reuse();
 		for (const auto &[st2, fb2] : reqBuffers_[lreq.get()])
 			lreq->addBuffer(st2, fb2);
@@ -810,10 +756,8 @@ ndk::ScopedAStatus Session::processCaptureRequest(const std::vector<CaptureReque
 		Pending p;
 		p.frameNumber = r.frameNumber;
 		/*
-		 * ★ 设置为空 = "与上一帧相同"（CaptureRequest.aidl）。沿用上一帧的设置 —— JPEG 方向/质量、
-		 *   结果回显都要它（PR #6 初版在空设置时把方向当 0°、质量当 90：连拍第 2 张起就歪）。
-		 *   但沿用的那份先经 stripTriggers() 去掉一次性触发，否则 AF_TRIGGER=START 会在之后
-		 *   每一帧重复生效。
+		 * 空设置沿用上一帧设置（CaptureRequest.aidl契约），用于维持JPEG方向/质量及结果回显；
+		 * 缓存前经stripTriggers()清除一次性触发，防止AF/AE触发在后续帧重复生效。
 		 */
 		if (!explicitSettings.empty()) {
 			lastSettings_ = stripTriggers(explicitSettings);
@@ -822,8 +766,7 @@ ndk::ScopedAStatus Session::processCaptureRequest(const std::vector<CaptureReque
 			p.settings = lastSettings_;
 		}
 
-		/* ⚠️ 现在就导入每一路的缓冲：AIDL 的 StreamBuffer 不可拷贝
-		 *    （见 Session.h 的说明），而入参是 const&，move 不出来。 */
+		/* 立即导入并缓存各输出流缓冲句柄（AIDL StreamBuffer不可拷贝，见Session.h）。 */
 		for (const auto &ob : r.outputBuffers) {
 			const HalStreamInfo *hs = nullptr;
 			for (const auto &h : halStreams_)
@@ -836,7 +779,7 @@ ndk::ScopedAStatus Session::processCaptureRequest(const std::vector<CaptureReque
 			}
 			buffer_handle_t hnd = getBuffer(ob);
 			if (!hnd) {
-				/* ⚠️ 不要在这里 free：句柄归缓存所有，下一帧还要用。 */
+				/* 句柄由bufferCache_管理，此处不可释放。 */
 				freeRequests_.push_front(std::move(lreq));
 				return err(Status::INTERNAL_ERROR);
 			}
@@ -844,7 +787,7 @@ ndk::ScopedAStatus Session::processCaptureRequest(const std::vector<CaptureReque
 					      hs->isBlob, hs->blobSize });
 		}
 
-		/* ── 闪光灯策略（见 Session.h 里的说明）── */
+		/* 闪光灯控制（详见Session.h） */
 		{
 			uint8_t trigger = ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER_IDLE;
 			uint8_t intent = ANDROID_CONTROL_CAPTURE_INTENT_PREVIEW;
@@ -854,10 +797,9 @@ ndk::ScopedAStatus Session::processCaptureRequest(const std::vector<CaptureReque
 				for (const auto &b : p.buffers)
 					hasBlob = hasBlob || b.isBlob;
 				const bool torch = flashMode_ == ANDROID_FLASH_MODE_TORCH;
-				/* "暗" = 画面均值低，或 AGC 已把模拟增益推到 kDarkGain 以上（后者更可靠：
-				 * AGC 会把能救的场景拉亮，增益高就是它在硬撑）。 */
+				/* 暗光判据：画面均值偏低或AGC已将模拟增益推至kDarkGain以上。 */
 				const bool dark = lastLuma_ < kDarkLuma || lastGain_ >= kDarkGain;
-				/* CONTROL_MODE_OFF 时 AE 也关了：闪光按 AE 模式 OFF 处理 */
+				/* CONTROL_MODE_OFF时关闭AE，闪光按AE_MODE_OFF处理 */
 				const bool ctrlOff = facts_.manualSensor &&
 						     requestEntryInt(p.settings, ANDROID_CONTROL_MODE,
 								     ANDROID_CONTROL_MODE_AUTO) ==
@@ -879,7 +821,7 @@ ndk::ScopedAStatus Session::processCaptureRequest(const std::vector<CaptureReque
 				const bool still = hasBlob ||
 						   intent == ANDROID_CONTROL_CAPTURE_INTENT_STILL_CAPTURE ||
 						   flashMode_ == ANDROID_FLASH_MODE_SINGLE;
-				/* FLASH_MODE_SINGLE 在 AE 为 ON 或 OFF 时单独闪，带闪光的 AE 模式下不单独闪 */
+				/* FLASH_MODE_SINGLE仅在AE为ON或OFF时单独触发，带闪光AE模式下不重复触发 */
 				const bool single = flashMode_ == ANDROID_FLASH_MODE_SINGLE &&
 						    (aeMode == ANDROID_CONTROL_AE_MODE_ON ||
 						     aeMode == ANDROID_CONTROL_AE_MODE_OFF);
@@ -893,9 +835,8 @@ ndk::ScopedAStatus Session::processCaptureRequest(const std::vector<CaptureReque
 				p.flashFired = fire;
 				p.endsFlash = flashArmed_ && still && !torch;
 				/*
-				 * 预闪收敛：灯是在这个请求点亮的，而在途的几帧还是没灯的曝光；等 libcamera 的
-				 * AGC 在灯光下重新收敛（亮度连续 2 帧变化 < kLumaStableDelta）再报 CONVERGED，
-				 * 应用才按快门。至少 kPrecaptureMin 帧兜住排队深度，最多 kPrecaptureMax 帧兜住不收敛。
+				 * 预闪收敛：等待在途未点灯帧排空且AGC在灯光下稳定（连续2帧亮度差<kLumaStableDelta）
+				 * 后上报CONVERGED，受[kPrecaptureMin, kPrecaptureMax]帧数窗口约束。
 				 */
 				if (precaptureActive_) {
 					precaptureFrames_++;
@@ -916,18 +857,7 @@ ndk::ScopedAStatus Session::processCaptureRequest(const std::vector<CaptureReque
 			p.flashMode = flashMode_;
 		}
 
-		/*
-		 * ── 对焦控制（只后摄有马达）──
-		 * ⚠️ 两个键都必须"请求里带了才动"：ANDROID_CONTROL_AF_MODE 是粘滞的
-		 *    （框架通常只在模式变化那一帧才带），而 AF_TRIGGER 只在
-		 *    START/CANCEL 那一刻出现，其余帧是 IDLE。
-		 *    用 -1 当"没带"的哨兵 —— 0 是合法值（AF_MODE_OFF /
-		 *    AF_TRIGGER_IDLE），不能用 0 兜底。
-		 */
-		/*
-		 * 数码变焦：裁剪区域的大小限在视场的四分之一到全部之间，居中
-		 * （SCALER_CROPPING_TYPE_CENTER_ONLY）。
-		 */
+		/* 数码变焦裁剪区域：尺寸钳位在视场1/4至全视场间并居中（SCALER_CROPPING_TYPE_CENTER_ONLY）。 */
 		{
 			const int32_t w = std::clamp(
 				requestEntryInt(p.settings, ANDROID_SCALER_CROP_REGION, facts_.fovW, 2),
@@ -940,10 +870,7 @@ ndk::ScopedAStatus Session::processCaptureRequest(const std::vector<CaptureReque
 			p.crop[2] = w;
 			p.crop[3] = h;
 		}
-		/*
-		 * 两路输出时，变焦后的裁剪在显示路径上比某路非 JPEG 流小（要放大）：这个请求也带
-		 * FULL，这些流改从 FULL 裁剪、缩小，画质与单路时相同。
-		 */
+		/* 双路输出且无IFE硬件变焦时，若裁剪区在显示路径上小于非JPEG流尺寸，则改由FULL降采样。 */
 		if (fullStream_ && !ifeZoom_) {
 			SrcFrame disp;
 			disp.w = srcWidth_;
@@ -959,8 +886,9 @@ ndk::ScopedAStatus Session::processCaptureRequest(const std::vector<CaptureReque
 			}
 		}
 
+		/* 对焦控制（仅后摄）：AF_MODE与AF_TRIGGER仅在请求显式携带时更新（哨兵-1，因0为合法枚举值）。 */
 		if (facts_.hasAf) {
-			/* CONTROL_MODE_OFF 时不管 AF_MODE 是什么，AF 都关 */
+			/* CONTROL_MODE_OFF时强制关闭AF */
 			const bool controlOff =
 				facts_.manualSensor &&
 				requestEntryInt(p.settings, ANDROID_CONTROL_MODE,
@@ -996,9 +924,8 @@ ndk::ScopedAStatus Session::processCaptureRequest(const std::vector<CaptureReque
 				afAppRect_[3] = ry1;
 			}
 			/*
-			 * Android 规定落在 SCALER_CROP_REGION 之外的部分忽略：区域裁到与这个请求的
-			 * 裁剪区域（变焦后的可见部分）的交集，相位、FocusFoM 与对比度都用这一块；
-			 * 交集为空时按没有区域处理。变焦回来时重新用它（applyRegion() 对相同区域不做事）。
+			 * 按Android规范忽略落在SCALER_CROP_REGION之外的AF区域：取应用区域与本帧
+			 * 裁剪区域的交集（相位、FocusFoM与对比度共用），交集为空时回退至默认区域。
 			 */
 			const int32_t ax0 = std::max(afAppRect_[0], p.crop[0]);
 			const int32_t ay0 = std::max(afAppRect_[1], p.crop[1]);
@@ -1010,14 +937,14 @@ ndk::ScopedAStatus Session::processCaptureRequest(const std::vector<CaptureReque
 					      static_cast<float>(facts_.fovY + ay0) / facts_.activeH,
 					      static_cast<float>(facts_.fovX + ax1) / facts_.activeW,
 					      static_cast<float>(facts_.fovY + ay1) / facts_.activeH);
-			/* 应用没给区域（或在可见部分之外）：用画面的可见部分 */
+			/* 应用未指定区域或区域在可见范围外时，使用当前可见区域 */
 			if (!appRegion)
 				af_.clearRegion(
 					static_cast<float>(facts_.fovX + p.crop[0]) / facts_.activeW,
 					static_cast<float>(facts_.fovY + p.crop[1]) / facts_.activeH,
 					static_cast<float>(facts_.fovX + p.crop[0] + p.crop[2]) / facts_.activeW,
 					static_cast<float>(facts_.fovY + p.crop[1] + p.crop[3]) / facts_.activeH);
-			if (afTrig > 0)   /* 1=START 2=CANCEL；0=IDLE 不必下发 */
+			if (afTrig > 0)   /* 1为START、2为CANCEL；0(IDLE)无需下发 */
 				af_.trigger(static_cast<uint8_t>(afTrig));
 		}
 
@@ -1039,7 +966,7 @@ ndk::ScopedAStatus Session::processCaptureRequest(const std::vector<CaptureReque
 					     { static_cast<int64_t>(1000000 / fpsMax),
 					       static_cast<int64_t>(1000000 / fpsMin) });
 
-		/* AF 区域交给对焦统计（输入是画面的比例） */
+		/* 将AF区域（全视场比例）换算为像素阵列坐标下发硬件对焦统计 */
 		if (afFov_) {
 			float rg[4];
 			af_.region(rg);
@@ -1054,18 +981,15 @@ ndk::ScopedAStatus Session::processCaptureRequest(const std::vector<CaptureReque
 					     std::span<const libcamera::Rectangle>(&win, 1));
 		}
 
-		/*
-		 * IFE 变焦：裁剪区域（视场坐标，居中）换算到像素阵列坐标，每个请求都下发（不设时
-		 * 管线沿用上一次）；不变焦时就是整个视场。
-		 */
+		/* IFE硬件变焦：每帧将视场裁剪区域换算为像素阵列坐标经ScalerCrop下发（缺省时管线沿用上次值）。 */
 		if (ifeZoom_)
 			lreq->controls().set(libcamera::controls::ScalerCrop, scalerCropFor(p.crop));
 
 		apply3aControls(p, lreq->controls());
 
 		/*
-		 * 带 JPEG 的请求、预览要从 FULL 出的请求，再加一个 FULL 缓冲。只为预览要的不等：
-		 * FULL 可能正被 JPEG 任务占着，拿不到时预览退回显示路径（放大，画质差些）。
+		 * 为带JPEG或previewFromFull的请求挂载FULL缓冲：JPEG请求有界等待空闲缓冲，
+		 * 仅用于预览变焦的请求不阻塞（取不到时回退至显示路径）。
 		 */
 		libcamera::FrameBuffer *fullBuf = nullptr;
 		const bool wantsBlob = std::any_of(p.buffers.begin(), p.buffers.end(),
@@ -1089,7 +1013,7 @@ ndk::ScopedAStatus Session::processCaptureRequest(const std::vector<CaptureReque
 
 		if (cam_->queueRequest(key)) {
 			ALOGE("queueRequest 失败 frame=%d", r.frameNumber);
-			pending_.erase(key);   /* 句柄归缓存，不在这里释放 */
+			pending_.erase(key);   /* 句柄归bufferCache_所有，此处不释放 */
 			if (fired && --firedPending_ == 0 && !flashArmed_ &&
 			    flashMode_ != ANDROID_FLASH_MODE_TORCH)
 				setLed(false);
@@ -1099,11 +1023,8 @@ ndk::ScopedAStatus Session::processCaptureRequest(const std::vector<CaptureReque
 			return err(Status::INTERNAL_ERROR);
 		}
 		/*
-		 * ★ libcamera 从 queueRequest 起接管裸指针，完成回调里再包回
-		 *   freeRequests_（见 onRequestCompleted）。
-		 * ★ pending_ 只存簿记（键=裸指针），【不】持有 Request 所有权——
-		 *   否则 close()/configureStreams() 里的 pending_.clear() 会析构
-		 *   在途请求 → use-after-free。这条是硬约束，别再改回去。
+		 * Request所有权约束：queueRequest后交由libcamera持有裸指针，完成回调时再封装回
+		 * unique_ptr归还池；pending_仅保存簿记而不拥有Request，防止清理时析构在途对象。
 		 */
 		lreq.release();
 		(*out)++;
@@ -1143,13 +1064,13 @@ ndk::ScopedAStatus Session::getCaptureResultMetadataQueue(
 
 ndk::ScopedAStatus Session::signalStreamFlush(const std::vector<int32_t> &, int32_t)
 {
-	/* HAL buffer manager 关着（enableHalBufferManager=false），无事可做。 */
+	/* 未启用HAL buffer manager（enableHalBufferManager=false），无需处理。 */
 	return ndk::ScopedAStatus::ok();
 }
 
 } /* namespace gaokun3 */
 
-/* ────────────────────────── 帧交付 ────────────────────────── */
+/* 帧交付 */
 
 namespace gaokun3 {
 
@@ -1160,12 +1081,7 @@ buffer_handle_t Session::getBuffer(const StreamBuffer &sb)
 	if (it != bufferCache_.end())
 		return it->second;
 
-	/*
-	 * 第一次见到这个 bufferId —— 此时（且仅此时）框架给的句柄是有效的。
-	 * ★ StreamBuffer.aidl 原文："If the bufferId has been sent to the HAL
-	 *   before, this buffer handle must be empty and HAL must look up the
-	 *   actual buffer handle to use from its own bufferId to buffer handle map."
-	 */
+	/* 首次出现该bufferId时框架提供有效句柄，导入后缓存供后续空句柄请求复用（StreamBuffer.aidl）。 */
 	const native_handle_t *raw = ::android::makeFromAidl(sb.buffer);
 	if (!raw) {
 		ALOGE("makeFromAidl 失败 stream=%d buffer=%lld", sb.streamId,
@@ -1174,20 +1090,15 @@ buffer_handle_t Session::getBuffer(const StreamBuffer &sb)
 	}
 
 	/*
-	 * ⚠️★ 用 importBufferNoValidate()，不要用带宽高/格式/usage 的那个重载：
-	 *   gralloc4 会拿传进去的描述符跟缓冲【实际分配时】的参数比对，对不上
-	 *   返回 BAD_BUFFER(2)，而我们并不知道框架分配时用的确切 usage
-	 *   （producerUsage | consumerUsage 再加框架自己的位，我们只声明了一半）。
-	 *   ★ 判据：错误码 2 是 gralloc 的 BAD_BUFFER，不是 errno 的 ENOENT。
+	 * 使用importBufferNoValidate()：gralloc4带参重载会校验实际分配时的完整usage标志
+	 * （含框架附加位），不匹配将返回BAD_BUFFER(2)。
 	 */
 	auto &mapper = android::GraphicBufferMapper::get();
 	buffer_handle_t imported = nullptr;
 	android::status_t st = mapper.importBufferNoValidate(raw, &imported);
 	/*
-	 * ⚠️★ 只 delete、不 close：importBufferNoValidate() 成功后【接管了 fd】，
-	 *   再 native_handle_close() 会去关已经被接管/关闭的描述符，
-	 *   日志刷 "Could not close FD nn: Bad file descriptor"。
-	 *   失败时才要自己关掉，否则漏 fd。
+	 * 成功导入后gralloc已接管fd，仅需delete结构体外壳（再调native_handle_close会导致EBADF）；
+	 * 失败时则须显式关闭fd以防泄漏。
 	 */
 	if (st != android::OK || !imported)
 		native_handle_close(const_cast<native_handle_t *>(raw));
@@ -1223,23 +1134,15 @@ void Session::dropAllCaches()
 libcamera::Size Session::hwIspFrameSize(const SensorFacts &f, int64_t maxW, int64_t maxH)
 {
 	/*
-	 * 有对焦马达时至少按 1280x960 要：低增益时对焦的梯度能量在这幅画面（两路时是显示
-	 * 路径）上算，流很小（如 320x240）时不能拿那么小的画面对焦。Device 探测帧率也按这里
-	 * 算画面，两边一致。
+	 * 硬件ISP NV12请求尺寸：
+	 * - 具备VCM时至少请求1280x960，保证低增益梯度能量对焦精度（Device帧率探测共用此计算）。
+	 * - 按传感器宽高比缩放使有效视场（fovW×fovH）以1:1覆盖最大输出流，避免deliver()重复缩放；
+	 *   宽度按16对齐（IFE写出对齐要求），高度按2对齐。
 	 */
 	if (f.hasAf) {
 		maxW = std::max<int64_t>(maxW, 1280);
 		maxH = std::max<int64_t>(maxH, 960);
 	}
-	/*
-	 * 硬件 ISP 缩放不占 CPU：要一幅与传感器阵列同宽高比、刚好盖住每一路流的画面，
-	 * 流与它同宽或同高时 deliver() 只需裁剪、拆分色度。宽按 16 对齐（IFE 写出的单位），
-	 * 超出单个 IFE 能处理的尺寸时由管线处理器调小。
-	 */
-	/*
-	 * 各路流是视场的裁剪（cropFor()），视场可能比画面窄：按视场缩放画面，
-	 * 让视场以 1:1 盖住最大的那路流，这路流就不用再缩放。
-	 */
 	const int64_t fw = f.fovW > 0 ? f.fovW : f.activeW, fh = f.fovH > 0 ? f.fovH : f.activeH;
 	int64_t w = maxW * fh >= maxH * fw ? (maxW * f.activeW + fw - 1) / fw
 					   : (maxH * f.activeW + fh - 1) / fh;
@@ -1256,7 +1159,7 @@ Session::Crop Session::cropFor(const SrcFrame &src, int32_t dstW, int32_t dstH) 
 
 libcamera::Rectangle Session::scalerCropFor(const int32_t crop[4]) const
 {
-	/* 视场坐标 → 有效区的比例 → ScalerCropMaximum（像素阵列坐标），与 AF 区域的换算相同 */
+	/* 视场坐标→有效区比例→ScalerCropMaximum（像素阵列坐标），与AF区域换算一致 */
 	const int32_t cw = crop[2] > 0 ? crop[2] : facts_.fovW;
 	const int32_t ch = crop[3] > 0 ? crop[3] : facts_.fovH;
 	const double fx0 = static_cast<double>(facts_.fovX + crop[0]) / facts_.activeW;
@@ -1280,10 +1183,7 @@ Session::Crop Session::cropIn(const SrcFrame &src, const int32_t region[4], int3
 	 * to the size asked for (hwIspFrameSize(): the array's aspect ratio, the
 	 * width rounded up to 16), so its height gives the scale.
 	 */
-	/*
-	 * 要裁的范围（画面像素）：IFE 变焦时是请求的区域在这幅画面里的位置（SrcFrame::win，
-	 * 由实际显示的矩形换算，中心随它）；否则取画面中间、裁剪区域大小的那部分。
-	 */
+	/* IFE变焦时以实际显示矩形换算出的SrcFrame::win为裁剪窗口；否则按请求裁剪区域居中计算。 */
 	double cx = src.w / 2.0, cy = src.h / 2.0;
 	int w, h;
 	if (src.hasWin) {
@@ -1303,26 +1203,18 @@ Session::Crop Session::cropIn(const SrcFrame &src, const int32_t region[4], int3
 		w = static_cast<int>(static_cast<int64_t>(h) * dstW / dstH) & ~1;
 	else
 		h = static_cast<int>(static_cast<int64_t>(w) * dstH / dstW) & ~1;
-	/*
-	 * 裁剪比流大不超过 1% 时，直接裁成流的尺寸，不把整幅画面缩小不到 1%。
-	 * 代价：这路流的视场比同宽高比的最大居中裁剪少不到 1%（后摄 1920x1080
-	 * 约 0.5%，每边约 10 列传感器像素），和同一会话里同宽高比、从别的画面
-	 * 出的流（比如全尺寸 JPEG）不再逐像素对齐，肉眼看不出；换来的是纯复制。
-	 */
+	/* 裁剪尺寸超出目标流不超过1%时直接按目标尺寸裁剪，以纯复制避免微幅整帧重采样。 */
 	if (w >= dstW && h >= dstH && w * 100 <= dstW * 101 && h * 100 <= dstH * 101) {
 		w = dstW;
 		h = dstH;
 	}
-	/*
-	 * IFE 变焦：请求的区域换算到画面上常常比流小一两个像素（管线按高度定缩放，宽度
-	 * 1279.4 截成 1278）。差不超过 1% 且画面装得下时也直接用流的尺寸，否则每帧都要整幅放大。
-	 */
+	/* IFE变焦时因缩放取整可能导致窗口略小于目标流，偏差≤1%且源帧可容纳时同样直接按目标尺寸裁剪。 */
 	if (src.hasWin && dstW <= src.w && dstH <= src.h && w * 100 >= dstW * 99 &&
 	    h * 100 >= dstH * 99 && w * 100 <= dstW * 101 && h * 100 <= dstH * 101) {
 		w = dstW;
 		h = dstH;
 	}
-	/* 以要裁的范围的中心为中心，不出画面 */
+	/* 以目标窗口中心对齐，并钳位在源帧范围内（偶数对齐） */
 	const int x = std::clamp(static_cast<int>(std::lround(cx - w / 2.0)) & ~1, 0, (src.w - w) & ~1);
 	const int y = std::clamp(static_cast<int>(std::lround(cy - h / 2.0)) & ~1, 0, (src.h - h) & ~1);
 	return { x, y, w, h };
@@ -1335,16 +1227,15 @@ int Session::toJ420(const SrcFrame &src, const int32_t crop[4], int32_t dstW, in
 	const int cw = (dstW + 1) / 2, chh = (dstH + 1) / 2;
 
 	/*
-	 * IFE 的颜色转换按全范围 BT.601 编程，NV12 与 J420 是同一色彩空间：
-	 * 只裁剪、缩放、把交错的 CbCr 拆成两个平面，不做颜色转换。
-	 * cropIn() 给的坐标都是偶数，色度按 2×2 对齐。
+	 * IFE输出全范围BT.601 NV12，与J420色彩空间一致：仅执行偶数对齐裁剪、必要缩放
+	 * 及交错CbCr拆平面，不做色彩空间转换。
 	 */
 	const uint8_t *sy = src.data + static_cast<size_t>(c.y) * src.stride + c.x;
 	const uint8_t *suv = src.uv + static_cast<size_t>(c.y / 2) * src.stride + c.x;
 	if (dstW == c.w && dstH == c.h)
 		return libyuv::NV12ToI420(sy, src.stride, suv, src.stride, dy, ys, du, cs, dv, cs,
 					  dstW, dstH);
-	/* 先缩放 NV12（只有一个交错的色度平面要处理），再拆平面。 */
+	/* 先缩放NV12（单色度平面），再拆分为J420三平面。 */
 	s.scale.resize(static_cast<size_t>(dstW) * dstH + static_cast<size_t>(cw) * 2 * chh);
 	uint8_t *ty = s.scale.data();
 	uint8_t *tuv = ty + static_cast<size_t>(dstW) * dstH;
@@ -1375,9 +1266,8 @@ int Session::scaleNv12(const uint8_t *sy, int ss, const uint8_t *suv, int suvs, 
 		       uint8_t *dy, int ds, uint8_t *duv, int duvs, int dw, int dh, Scratch &s) const
 {
 	/*
-	 * 设备上的 libyuv 缩小超过 2 倍时，盒式滤波走 C（全尺寸画面缩到 1280x960
-	 * 预览约占单核 40%）。两个方向都还剩至少 2 倍时，先用 NEON 的 2x2 盒式
-	 * 精确减半，剩下的用双线性。
+	 * libyuv缩小倍率超过2倍时盒式滤波回退至C实现；宽高均剩余≥2倍且为4的倍数时，
+	 * 先用NEON 2x2盒式逐级精确减半，末级再缩至目标尺寸。
 	 */
 	for (int pass = 0; sw >= 2 * dw && sh >= 2 * dh && sw % 4 == 0 && sh % 4 == 0; pass++) {
 		const int hw = sw / 2, hh = sh / 2;
@@ -1408,12 +1298,12 @@ const uint8_t *Session::renderNv12(const SrcFrame &src, int32_t dstW, int32_t ds
 		    r.sharpened == sharpen)
 			return r.data.data();
 
-	/* 取一个不属于这一帧的槽位 */
+	/* 选择非本帧占用的缓存槽位 */
 	RenderedNv12 &r = rendered_[0].frame == renderFrame_ ? rendered_[1] : rendered_[0];
 	const int cw = (dstW + 1) / 2, chh = (dstH + 1) / 2;
 	r.data.resize(static_cast<size_t>(dstW) * dstH + static_cast<size_t>(cw) * 2 * chh);
 	uint8_t *uv = r.data.data() + static_cast<size_t>(dstW) * dstH;
-	/* 锐化时亮度先缩放到暂存区，再锐化写进缓存 */
+	/* 启用锐化时亮度先输出至暂存区，再锐化写入缓存 */
 	if (sharpen)
 		lumaScratch_.resize(static_cast<size_t>(dstW) * dstH);
 	uint8_t *y = sharpen ? lumaScratch_.data() : r.data.data();
@@ -1450,21 +1340,17 @@ bool Session::deliver(const SrcFrame &src, buffer_handle_t dst,
 	uint8_t *ocr = static_cast<uint8_t *>(ycbcr.cr);
 	const int ys = static_cast<int>(ycbcr.ystride), cs = static_cast<int>(ycbcr.cstride);
 	const int cw = (dstW + 1) / 2, chh = (dstH + 1) / 2;
-	/* 半平面布局：CbCr（NV12）或 CrCb（NV21）成对存在一个平面里 */
+	/* 半平面布局：CbCr（NV12）或CrCb（NV21）交错存放于同一色度平面 */
 	const bool nv12 = ycbcr.chroma_step == 2 && ocr == ocb + 1;
 	const bool nv21 = ycbcr.chroma_step == 2 && ocb == ocr + 1;
 	const bool planar = ycbcr.chroma_step == 1;
 	int rc;
 
 	/*
-	 * 缓冲只写一次、从不读：gralloc 给 CPU 的映射可能不带缓存。滤波和换序
-	 * 都先在暂存区里做。
+	 * gralloc映射对CPU可能无缓存，仅顺序写入不回读；滤波、锐化与UV换序均在暂存区完成。
+	 * 无降噪、无锐化、非共享且目标为NV12时直接写入，否则经renderNv12()渲染一次后复制。
 	 */
 	if (nv12 || nv21) {
-		/*
-		 * NV12 原样裁剪、缩放后写入：直接写进缓冲；要降噪、
-		 * 换序，或者这一帧另有一路流也要这个尺寸时，先渲染一次再复制。
-		 */
 		uint8_t *ouv = nv12 ? ocb : ocr;
 		if (nv12 && chromaBlur <= 0 && !shared && sharpen_.radius == 0) {
 			rc = toNv12(src, dstW, dstH, oy, ys, ouv, cs);
@@ -1482,7 +1368,7 @@ bool Session::deliver(const SrcFrame &src, buffer_handle_t dst,
 	} else if (planar && chromaBlur <= 0 && sharpen_.radius == 0) {
 		rc = toJ420(src, cropRegion_, dstW, dstH, oy, ys, ocb, ocr, cs, scratch_);
 	} else {
-		/* 平面或其他色度步长的布局，要做滤波、锐化时：经平面暂存区 */
+		/* 平面布局或其他色度步长且需降噪/锐化时，经平面暂存区处理 */
 		planeScratch_.resize(static_cast<size_t>(cw) * chh * 2);
 		uint8_t *du = planeScratch_.data();
 		uint8_t *dv = du + static_cast<size_t>(cw) * chh;
@@ -1495,7 +1381,7 @@ bool Session::deliver(const SrcFrame &src, buffer_handle_t dst,
 			sharpenLuma(lumaScratch_.data(), dstW, oy, ys, dstW, dstH, sharpen_,
 				    scratch_.sharpen);
 		if (rc == 0 && chromaBlur > 0) {
-			/* 色度降噪：U/V 只有 1/4 分辨率，盒式模糊几乎免费，而彩色噪点正是最难看的那种。 */
+			/* 1/4分辨率色度平面盒式模糊，抑制高增益彩色噪点 */
 			boxBlur(du, cw, chh, cw, 1, chromaBlur, scratch_);
 			boxBlur(dv, cw, chh, cw, 1, chromaBlur, scratch_);
 		}
@@ -1507,7 +1393,7 @@ bool Session::deliver(const SrcFrame &src, buffer_handle_t dst,
 		} else if (rc == 0 && nv21) {
 			libyuv::MergeUVPlane(dv, cw, du, cw, ocr, cs, cw, chh);
 		} else if (rc == 0) {
-			/* 其他色度步长 */
+			/* 通用色度步长回退路径 */
 			for (int y = 0; y < chh; y++) {
 				uint8_t *cb = ocb + static_cast<size_t>(y) * cs;
 				uint8_t *cr = ocr + static_cast<size_t>(y) * cs;
@@ -1529,16 +1415,13 @@ bool Session::deliver(const SrcFrame &src, buffer_handle_t dst,
 }
 
 /*
- * JPEG 写进 Android 的 BLOB 缓冲（deliverJpeg()）。
- *
- * ★ Android 的约定（`CameraBlob.aidl` / `CameraBlobId.aidl`）：
- *   JPEG 数据从缓冲开头写，**缓冲末尾**放一个 8 字节的
- *   `CameraBlob{ blobId = JPEG(0x00FF), blobSizeBytes }`。
- *   框架按这个结构去找真实长度 —— 少了它，图片会被当成整个缓冲那么大。
+ * JPEG BLOB写入约定（CameraBlob.aidl/CameraBlobId.aidl）：
+ * JPEG字节流自缓冲区首部写入，缓冲区末尾8字节存放CameraBlob{JPEG, blobSizeBytes}
+ * 供框架读取真实文件长度。
  */
 namespace {
 
-/* 从 w×h 的中间裁出 tw×th 的宽高比 */
+/* 从w×h画面居中裁出tw×th宽高比矩形 */
 void thumbCrop(int w, int h, int tw, int th, int *cx, int *cy, int *cw, int *ch)
 {
 	*cw = w;
@@ -1551,7 +1434,7 @@ void thumbCrop(int w, int h, int tw, int th, int *cx, int *cy, int *cw, int *ch)
 	*cy = ((h - *ch) / 2) & ~1;
 }
 
-/* 从全范围 4:2:0 平面做 tw×th 的缩略图（B,G,R,A） */
+/* 从全范围4:2:0平面生成tw×th BGRA缩略图 */
 std::vector<uint8_t> thumbFromJ420(const uint8_t *y, int ys, const uint8_t *u, const uint8_t *v,
 				   int cs, int w, int h, int tw, int th)
 {
@@ -1570,7 +1453,7 @@ std::vector<uint8_t> thumbFromJ420(const uint8_t *y, int ys, const uint8_t *u, c
 	return out;
 }
 
-/* 把 B,G,R,A 像素编成 JPEG */
+/* 将BGRA缩略图编码为JPEG */
 std::vector<uint8_t> encodeThumbnail(const std::vector<uint8_t> &bgra, int w, int h, int quality)
 {
 	if (bgra.empty())
@@ -1588,7 +1471,7 @@ std::vector<uint8_t> encodeThumbnail(const std::vector<uint8_t> &bgra, int w, in
 	cinfo.in_color_space = JCS_EXT_BGRA;
 	jpeg_set_defaults(&cinfo);
 	jpeg_set_quality(&cinfo, std::clamp(quality, 1, 100), TRUE);
-	/* 缩略图不带 JFIF 头（EXIF 2.32，4.5.8） */
+	/* 缩略图不写JFIF头（EXIF 2.32规范4.5.8） */
 	cinfo.write_JFIF_header = FALSE;
 	jpeg_start_compress(&cinfo, TRUE);
 	while (cinfo.next_scanline < cinfo.image_height) {
@@ -1622,7 +1505,7 @@ std::vector<uint8_t> Session::exifApp1(StillParams &sp, int32_t outW, int32_t ou
 	info.thumbnail = encodeThumbnail(thumb, tw, th, sp.thumbQuality);
 	bool withThumb = false;
 	std::vector<uint8_t> app1 = buildExifApp1(info, &withThumb);
-	/* 结果报实际放进去的缩略图：超出 64 KB 被丢掉时报 0x0 */
+	/* 结果上报实际嵌入的缩略图尺寸；超出64KB被省略时报0x0 */
 	sp.thumbMade[0] = withThumb ? tw : 0;
 	sp.thumbMade[1] = withThumb ? th : 0;
 	return app1;
@@ -1633,11 +1516,8 @@ bool Session::deliverJpeg(const SrcFrame &src, buffer_handle_t dst,
 			  int quality, int32_t jpegOrientation, StillParams &sp, Scratch &s)
 {
 	/*
-	 * 旋转：ANDROID_JPEG_ORIENTATION 是应用算好的顺时针校正角。HAL 的合同是把它落到交付物
-	 * 上，可以转像素，也可以写进 EXIF 的方向标记，只能二选一（两样都做等于转两次）。这里转
-	 * 像素，不依赖看图程序解析 EXIF；转过时 EXIF 方向写 0（未定义），0 度时写 1（见
-	 * Exif.cpp）。90/270 度时 JPEG 的宽高与流声明的互换：BLOB 流只声明缓冲字节数，应用读
-	 * JPEG 头取真实尺寸。
+	 * 按ANDROID_JPEG_ORIENTATION（顺时针）直接旋转像素而非仅写EXIF标志：已旋转时EXIF方向
+	 * 写0（未定义），0度时写1（见Exif.cpp）。90/270度时实际JPEG宽高互换。
 	 */
 	const libyuv::RotationMode rotMode = toLibyuvRotation(jpegOrientation);
 	const bool swapDims = rotMode == libyuv::kRotate90 || rotMode == libyuv::kRotate270;
@@ -1645,9 +1525,8 @@ bool Session::deliverJpeg(const SrcFrame &src, buffer_handle_t dst,
 	const int32_t outH = swapDims ? dstW : dstH;
 
 	/*
-	 * JPEG 的 YCbCr 就是全范围 BT.601，与 NV12 拆出来的 J420 相同：以原始数据交给 libjpeg，
-	 * 全程不经过 RGB。原始数据输入时 libjpeg 每行按分量读满 8 的整数倍个样本，
-	 * 所以平面行宽补齐到 16（亮度）和 8（色度）。
+	 * JPEG YCbCr与J420同为全范围BT.601，直接以raw_data_in输入libjpeg，避免经RGB往返。
+	 * 原始数据输入要求行宽按MCU边界补齐至16（亮度）与8（色度）。
 	 */
 	const int cw = (dstW + 1) / 2, chh = (dstH + 1) / 2;
 	const int ocw = (outW + 1) / 2, och = (outH + 1) / 2;
@@ -1676,11 +1555,9 @@ bool Session::deliverJpeg(const SrcFrame &src, buffer_handle_t dst,
 		return false;
 	}
 	/*
-	 * 拍照的降噪（硬件 ISP 本身没有）：亮度做 3×3 ε 滤波，门限为噪声估计的 3.2 倍，
-	 * 平坦处的颗粒抹掉、边缘保留；色度做 5×5 盒式模糊，对付成片的色斑。只在拍照时做，
-	 * 1300 万像素约多 0.1–0.2 秒。门限低于 3.2 倍时颗粒残留，到 4.8 倍时开始抹掉小字
-	 * （室内灯光，ISO 144–194 的照片）。调试属性
-	 * debug.gaokun3.camera.denoise 乘在门限上（0 = 关）。
+	 * 静态拍照降噪（硬件ISP无降噪）：亮度采用3×3 ε滤波（门限取噪声估计的3.2倍以平衡
+	 * 平坦区颗粒抑制与小字细节保留），色度采用5×5盒式模糊抑制色斑；13MP约增耗0.1–0.2s。
+	 * 可通过debug.gaokun3.camera.denoise调整门限倍率（0表示关闭）。
 	 */
 	std::vector<uint8_t> denY;
 	{
@@ -1699,7 +1576,7 @@ bool Session::deliverJpeg(const SrcFrame &src, buffer_handle_t dst,
 			ALOGI("JPEG denoise: luma noise %.2f, epsilon threshold %d, chroma box 5x5", sigma, t);
 		}
 	}
-	/* 锐化在缩放、旋转、降噪之后，按输出分辨率（核是对称的，旋转前后一样） */
+	/* 锐化位于缩放、旋转与降噪之后（对称卷积核与旋转顺序无关） */
 	std::vector<uint8_t> sharpY;
 	if (sp.sharpen.radius > 0) {
 		sharpY.resize(static_cast<size_t>(ys) * outH);
@@ -1707,7 +1584,7 @@ bool Session::deliverJpeg(const SrcFrame &src, buffer_handle_t dst,
 		oy = sharpY.data();
 	}
 
-	/* 补出的列复制行末像素：填 0 会把右边缘那一列 8×8 块拉暗。 */
+	/* 填充列复制行末像素，避免补0导致右边缘8×8 DCT块变暗 */
 	auto padRows = [](uint8_t *p, int stride, int w, int h) {
 		for (int y = 0; y < h && stride > w; y++) {
 			uint8_t *row = p + static_cast<size_t>(y) * stride;
@@ -1732,7 +1609,7 @@ bool Session::deliverJpeg(const SrcFrame &src, buffer_handle_t dst,
 	cinfo.err = jpeg_std_error(&jerr);
 	jpeg_create_compress(&cinfo);
 
-	/* 直接写进 gralloc 缓冲；留出末尾 8 字节给 CameraBlob。 */
+	/* 直接写入gralloc缓冲，末尾预留8字节CameraBlob */
 	unsigned char *out = static_cast<unsigned char *>(raw);
 	unsigned long outSize = static_cast<size_t>(blobSize) - sizeof(CameraBlob);
 	jpeg_mem_dest(&cinfo, &out, &outSize);
@@ -1751,7 +1628,7 @@ bool Session::deliverJpeg(const SrcFrame &src, buffer_handle_t dst,
 		cinfo.comp_info[i].v_samp_factor = 1;
 	}
 	jpeg_set_quality(&cinfo, quality, TRUE);
-	/* 用 EXIF 代替 JFIF（jpeg_set_colorspace() 又把 JFIF 打开了） */
+	/* 使用EXIF替代JFIF头（jpeg_set_colorspace()会重新启用JFIF，须在其后关闭） */
 	cinfo.write_JFIF_header = FALSE;
 	jpeg_start_compress(&cinfo, TRUE);
 	{
@@ -1762,12 +1639,12 @@ bool Session::deliverJpeg(const SrcFrame &src, buffer_handle_t dst,
 					 : std::vector<uint8_t>();
 		const std::vector<uint8_t> app1 =
 			exifApp1(sp, outW, outH, rotMode != libyuv::kRotate0, thumb, tw, th);
-		/* 超过一个段的上限时 libjpeg 的默认错误处理会 exit()：宁可不写 EXIF */
+		/* 超出APP1单段上限时libjpeg默认错误处理会调用exit()，超限时跳过EXIF */
 		if (app1.size() <= 65533)
 			jpeg_write_marker(&cinfo, JPEG_APP0 + 1, app1.data(), app1.size());
 	}
 
-	/* 每次一个 iMCU 行：亮度 16 行、色度 8 行；图像下方不足的行重复最后一行。 */
+	/* 逐iMCU行写入（亮度16行、色度8行），底部不足行重复末行 */
 	JSAMPROW yRows[16], uRows[8], vRows[8];
 	JSAMPARRAY planes[3] = { yRows, uRows, vRows };
 	while (cinfo.next_scanline < cinfo.image_height) {
@@ -1797,7 +1674,7 @@ bool Session::deliverJpeg(const SrcFrame &src, buffer_handle_t dst,
 
 int Session::chromaBlurRadius() const
 {
-	/* 调用方不持锁也没关系：lastGain_ 是个 double，读到旧值只是差一帧的强度。 */
+	/* 无需加锁：lastGain_为标量，偶发读到前一帧值仅相差一帧降噪强度。 */
 	if (lastGain_ < kDenoiseGain)
 		return 0;
 	return lastGain_ < 5.0 ? 1 : 2;
@@ -1806,9 +1683,8 @@ int Session::chromaBlurRadius() const
 namespace {
 
 /*
- * 半径 R、通道相隔 S 字节的盒式模糊的一行：输入是窗口内各行的列和（两侧各
- * 预填充 R * S 项边缘值），输出每 R * 2 + 1 个列和的平均。整行无分支，便于
- * 向量化。
+ * 半径R、通道步长S的盒式模糊单行实现：输入预填充两侧R*S边缘项的列和，
+ * 输出2R+1窗口均值；无分支循环便于编译器自动向量化。
  */
 template<int R, int S>
 void boxBlurRow(const uint16_t *col, uint8_t *out, int n, uint32_t recip)
@@ -1834,17 +1710,14 @@ void columnSums(const uint8_t *const *rows, uint16_t *col, int n)
 
 } /* namespace */
 
-/*
- * 可分离的盒式模糊，边缘取边上的值：每个输出行先算窗口内的列和，再沿行
- * 滑动窗口。读平面的副本，写回平面。用在色度上，像素只有四分之一。
- */
+/* 可分离盒式模糊（边缘重复边界值）：先求列和再沿行滑动，用于1/4分辨率色度平面降噪。 */
 void Session::boxBlur(uint8_t *p, int n, int h, int stride, int step, int radius, Scratch &s)
 {
 	if (radius <= 0 || n <= 0 || h <= 0 || (step != 1 && step != 2))
 		return;
 	radius = std::min(radius, 2);
 	const int win = 2 * radius + 1;
-	/* 窗口面积的 Q16 倒数：和不超过 255 * 25 */
+	/* 窗口面积的Q16倒数（窗口和上限为255*25，无溢出） */
 	const uint32_t recip = (65536u + win * win / 2) / (win * win);
 	const int pad = radius * step;
 
@@ -1863,7 +1736,7 @@ void Session::boxBlur(uint8_t *p, int n, int h, int stride, int step, int radius
 		else
 			columnSums<2>(rows, col, n);
 
-		/* 每个通道的边缘值重复填进预留区 */
+		/* 向预留边界区填充各通道边缘列和 */
 		for (int q = 1; q <= radius; q++) {
 			for (int c = 0; c < step; c++) {
 				col[-q * step + c] = col[c];
@@ -1886,13 +1759,9 @@ void Session::boxBlur(uint8_t *p, int n, int h, int stride, int step, int radius
 void Session::reportRequestError(const Pending &p)
 {
 	/*
-	 * ERROR_REQUEST 的合同（ErrorCode.aidl:33-39）："No output (metadata or buffers) must be
-	 * produced for this request"，但缓冲仍要带 ERROR 状态还回去，框架据此把这一帧移出在途表。
-	 * 不发 shutter —— 这一帧没有曝光时间戳，而 shutter 必须按帧号递增，乱发反而是设备错误。
-	 * ★ 只在完成回调里调用：libcamera 按入队顺序完成请求，报错因此天然按帧序。
-	 *   两路输出时前面的照片可能还在工作线程上编码：JPEG 缓冲也经任务队列返回（整帧
-	 *   报错的任务，不另发 ERROR_BUFFER），才按帧号顺序；不在这里等，免得 CameraManager
-	 *   线程停住、管线跟着停。
+	 * ERROR_REQUEST契约（ErrorCode.aidl）：不输出元数据与shutter（避免破坏shutter帧号单调性），
+	 * 但须将全部缓冲标记ERROR归还以移出框架在途表。仅在完成回调中调用以保证帧序；双路输出时
+	 * JPEG缓冲同样经stillJobs_排队归还，确保单流帧序单调且不阻塞CameraManager线程。
 	 */
 	NotifyMsg msg;
 	ErrorMsg e;
@@ -1907,7 +1776,7 @@ void Session::reportRequestError(const Pending &p)
 	CaptureResult result;
 	result.frameNumber = p.frameNumber;
 	result.fmqResultSize = 0;
-	result.partialResult = 0;   /* 只还缓冲、没有元数据 */
+	result.partialResult = 0;   /* 仅归还缓冲，不含元数据 */
 	std::optional<StillJob> job;
 	for (const auto &b : p.buffers) {
 		if (b.isBlob && fullStream_ && !job) {
@@ -1926,7 +1795,7 @@ void Session::reportRequestError(const Pending &p)
 	}
 	result.inputBuffer.streamId = -1;
 	result.inputBuffer.bufferId = 0;
-	/* 不带缓冲也不带元数据的结果不合法（只有 JPEG 一路时全交给了任务） */
+	/* 空结果（无缓冲且无元数据）不合法；仅含JPEG流时缓冲已交由工作线程归还 */
 	if (!result.outputBuffers.empty()) {
 		std::vector<CaptureResult> results;
 		results.push_back(std::move(result));
@@ -1951,7 +1820,7 @@ void Session::sendResults(std::vector<CaptureResult> &results)
 	cb_->processCaptureResult(results);
 }
 
-/* 调用者持 mutex_。点过灯的请求结束（无论成败）时的闪光灯簿记。 */
+/* 调用者须持有mutex_；更新点亮闪光灯请求的在途计数并在必要时熄灭LED。 */
 void Session::flashRequestDone(const Pending &p)
 {
 	if (p.endsFlash)
@@ -1965,7 +1834,7 @@ void Session::waitStillJobs(std::unique_lock<std::mutex> &lk)
 {
 	if (stillInFlight_ == 0)
 		return;
-	/* 编码不依赖 libcamera 和框架之外的东西，每张不到 1 秒，所以不设超时：没做完就解除映射会崩 */
+	/* 编码仅依赖本地内存且耗时<1s，不设超时，确保解除frameMaps_映射前全部任务已退出 */
 	ALOGI("Waiting for %d JPEG encode(s)", stillInFlight_);
 	drainCv_.wait(lk, [&] { return stillInFlight_ == 0; });
 }
@@ -1978,12 +1847,12 @@ void Session::stillWorker()
 	for (;;) {
 		stillCv_.wait(lk, [&] { return stillStop_ || !stillJobs_.empty(); });
 		if (stillJobs_.empty())
-			return;   /* 要停，且没有剩下的任务 */
+			return;   /* 收到停止信号且任务队列已空 */
 		StillJob job = std::move(stillJobs_.front());
 		stillJobs_.pop_front();
 		lk.unlock();
 
-		/* src 为空：这一帧没有能用的 FULL（或整帧报错），只是按顺序把 JPEG 缓冲报成出错 */
+		/* src.data为空表示本帧无可用FULL或整帧报错，仅按帧序将JPEG缓冲标记ERROR归还 */
 		bool ok = false;
 		if (job.src.data) {
 			int32_t tw = 0, th = 0;
@@ -1997,14 +1866,14 @@ void Session::stillWorker()
 		if (job.fullBuf) {
 			struct dma_buf_sync sync = { DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ };
 			ioctl(job.fullFd, DMA_BUF_IOCTL_SYNC, &sync);
-			/* FULL 先还：框架拿回 JPEG 缓冲后可能立刻发下一张 */
+			/* 先归还FULL缓冲，避免框架收回JPEG缓冲后立即提交的新请求缺缓冲 */
 			std::lock_guard<std::mutex> g(mutex_);
 			if (fullHeld_.erase(job.fullBuf))
 				fullFree_.push_back(job.fullBuf);
 			freeCv_.notify_all();
 		}
 
-		/* 整帧报错的请求已发过 ERROR_REQUEST，不能再发单独的 ERROR_BUFFER */
+		/* 整帧已上报ERROR_REQUEST，不再重复发送单流ERROR_BUFFER */
 		if (!ok && !job.requestError) {
 			NotifyMsg emsg;
 			ErrorMsg e;
@@ -2016,10 +1885,7 @@ void Session::stillWorker()
 			emsgs.push_back(std::move(emsg));
 			cb_->notify(emsgs);
 		}
-		/*
-		 * 只带这一个缓冲的结果（partialResult 0 = 不带元数据）。元数据由完成回调按帧号顺序发，
-		 * 多半已经发过；先于它到达也合合同（同一请求的元数据与缓冲不分先后）。
-		 */
+		/* 发送仅含JPEG缓冲的结果（partialResult=0）；同一帧元数据与缓冲交付不限先后顺序。 */
 		CaptureResult result;
 		result.frameNumber = job.frameNumber;
 		result.fmqResultSize = 0;
@@ -2044,20 +1910,17 @@ void Session::stillWorker()
 	}
 }
 
-/* 调用者持 mutex_。只收【本次配置】建的 Request；上一代的（重配置后迟到的）直接释放。 */
+/* 调用者须持有mutex_；仅回收当前配置的Request，重配置后迟到的旧代Request直接释放。 */
 void Session::returnToPool(std::unique_ptr<libcamera::Request> r)
 {
 	if (configRequests_.count(r.get())) {
-		/*
-		 * 这个请求带过的 FULL 缓冲还回去（帧已交付、DMA 同步已结束）；交给 JPEG 任务的
-		 * 由工作线程编码完再还。
-		 */
+		/* 归还本请求携带的FULL缓冲；已转交JPEG任务的缓冲由工作线程编码结束后归还。 */
 		if (fullStream_)
 			if (libcamera::FrameBuffer *fb = r->findBuffer(fullStream_))
 				if (!fullHeld_.count(fb))
 					fullFree_.push_back(fb);
 		freeRequests_.push_back(std::move(r));
-		/* 等请求的和等 FULL 缓冲的可能是不同的线程 */
+		/* 等待空闲Request与等待空闲FULL缓冲的可能分属不同线程 */
 		freeCv_.notify_all();
 	}
 }
@@ -2081,11 +1944,9 @@ void Session::apply3aControls(Pending &p, libcamera::ControlList &ctrls)
 			  static_cast<float>(ev) / kEvStepsPerStop);
 
 	/*
-	 * 防频闪：交流供电的灯按电网频率的两倍闪烁，曝光时间是闪烁周期的整数倍时画面
-	 * 没有条纹。50HZ/60HZ 让 libcamera 的 AE 把不短于一个周期的曝光向下取整到
-	 * 10 ms / 8.333 ms 的整数倍、增益补足；AUTO 没有检测，按 kAntibandingAutoPeriodUs。
-	 * 手动曝光不受影响；AE 锁定时锁住的曝光按补偿缩放后由下面自己取整（libipa 对手动
-	 * 曝光不取整）。
+	 * 防频闪：50Hz/60Hz模式下libcamera AE将不短于单周期的曝光向下取整至10ms/8.333ms整数倍
+	 * 并以增益补足；AUTO无检测硬件，按kAntibandingAutoPeriodUs处理。手动曝光不取整；
+	 * AE锁定叠加曝光补偿时由下方逻辑自行取整（libipa不处理手动曝光频闪对齐）。
 	 */
 	int32_t periodUs = 0;
 	if (facts_.antibanding) {
@@ -2110,7 +1971,7 @@ void Session::apply3aControls(Pending &p, libcamera::ControlList &ctrls)
 			ctrls.set(libcamera::controls::AeFlickerPeriod, periodUs);
 	}
 
-	/* 手动曝光：AE 模式 OFF，或整个 3A 关（CONTROL_MODE_OFF） */
+	/* 手动曝光：AE_MODE_OFF或CONTROL_MODE_OFF */
 	const bool controlOff = facts_.manualSensor &&
 				requestEntryInt(p.settings, ANDROID_CONTROL_MODE,
 						ANDROID_CONTROL_MODE_AUTO) == ANDROID_CONTROL_MODE_OFF;
@@ -2132,25 +1993,21 @@ void Session::apply3aControls(Pending &p, libcamera::ControlList &ctrls)
 			  libcamera::controls::AnalogueGainModeManual);
 		ctrls.set(libcamera::controls::AnalogueGain,
 			  std::clamp(iso / 100.0f, gainMin_, std::max(gainMax_, gainMin_)));
-		/* 按要求的帧长，至少与曝光一样长 */
+		/* 按请求帧长下发，且不短于曝光时间 */
 		const int64_t frameUs = std::max<int64_t>(frameNs / 1000, expUs);
 		ctrls.set(libcamera::controls::FrameDurationLimits, { frameUs, frameUs });
 		aeLocked_ = false;
 		p.aeState = ANDROID_CONTROL_AE_STATE_INACTIVE;
 	} else if (facts_.aeLock) {
 		/*
-		 * 还没有一帧报过曝光（会话刚打开）时先不锁，AE 照常跑，等有了值再锁：
-		 * 不带值的手动模式会让 libipa 停在配置时的默认曝光。
-		 */
-		/*
-		 * 没锁时开始的预拍（预闪）进行中也先不锁：等 AE 在闪光下收敛、预拍
-		 * 做完再锁，否则锁住的是没开灯时测的曝光，闪光照片过曝。
+		 * 延迟加锁条件：首帧尚未上报曝光（避免手动模式停留在默认曝光）或未锁状态下预闪
+		 * 正在进行（避免锁住未开灯前的曝光导致闪光过曝）时暂不锁定，待条件就绪后再锁。
 		 */
 		const bool lockNow =
 			aeLock && (aeLocked_ || (lastExposureUs_ > 0 && lastGain_ > 0 &&
 						 !(precaptureActive_ && !precaptureLocked_)));
 		if (lockNow && !aeLocked_) {
-			/* 锁住的曝光是在上一个完成帧的补偿下测的，补偿从那里算起 */
+			/* 记录上一完成帧对应的补偿步数作为锁定补偿基准 */
 			lockEvSteps_ = lastEvSteps_;
 			lockedExposureUs_ = lastExposureUs_;
 			lockedGain_ = lastGain_;
@@ -2165,10 +2022,7 @@ void Session::apply3aControls(Pending &p, libcamera::ControlList &ctrls)
 			  lockNow ? libcamera::controls::AnalogueGainModeManual
 				  : libcamera::controls::AnalogueGainModeAuto);
 		if (lockNow) {
-			/*
-			 * 锁住的曝光按锁定以来的补偿缩放：先改曝光时间（不超过帧率
-			 * 范围允许的帧长），不够再改增益。
-			 */
+			/* 锁定期间按锁定后的曝光补偿变化量缩放：优先调整曝光时间（受帧率上限约束），不足由增益补足。 */
 			const double scale = std::exp2(static_cast<double>(ev - lockEvSteps_) /
 						       kEvStepsPerStop);
 			const int32_t fpsMin =
@@ -2181,9 +2035,8 @@ void Session::apply3aControls(Pending &p, libcamera::ControlList &ctrls)
 						     static_cast<double>(std::max(expMinUs_, 1)),
 						     std::max(maxUs, 1.0));
 			/*
-			 * 防频闪：缩放后的曝光不再是闪烁周期的整数倍（例如 30 ms 加 1/3 档成
-			 * 37.8 ms），向下取整到整数倍、差额由增益补足。锁住的曝光本身就是整数倍，
-			 * 但报回来的值截断到了微秒（29997 us），留 1% 的余量，免得少一个周期。
+			 * 防频闪对齐：按补偿缩放后的曝光向下取整至闪烁周期整数倍并由增益补足；
+			 * 留1%余量以补偿上报曝光值截断至微秒（如29997us）引入的舍入误差。
 			 */
 			if (periodUs > 0 && exposure >= periodUs) {
 				const double n = std::floor(exposure / periodUs + 0.01);
@@ -2192,9 +2045,8 @@ void Session::apply3aControls(Pending &p, libcamera::ControlList &ctrls)
 			const double gain = std::clamp(total / exposure, static_cast<double>(gainMin_),
 						       static_cast<double>(std::max(gainMax_, gainMin_)));
 			/*
-			 * libcamera 报的曝光是截断到微秒的整数，libipa 换回行数时又截断：
-			 * 原样下发会少一行（亮处曝光只有几行时差出百分之十几）。加 1 us
-			 * 落回原来的行数（行长大于 1 us）。
+			 * libcamera上报曝光截断至整数微秒，libipa转回传感器行数时再次截断，原样回写
+			 * 会少1行（极短曝光时误差可达10%以上）；加1us（小于单行时长）以还原原行数。
 			 */
 			const int32_t expUs = std::min<int32_t>(
 				static_cast<int32_t>(exposure) + 1,
@@ -2206,12 +2058,9 @@ void Session::apply3aControls(Pending &p, libcamera::ControlList &ctrls)
 
 	const int32_t awbMode =
 		requestEntryInt(p.settings, ANDROID_CONTROL_AWB_MODE, ANDROID_CONTROL_AWB_MODE_AUTO);
-	/* AWB 预设：按它的色温手动白平衡 */
+	/* AWB预设模式：按对应色温下发手动白平衡 */
 	const int32_t presetK = facts_.awbPresets && !controlOff ? awbPresetKelvin(awbMode) : 0;
-	/*
-	 * AWB 关（或整个 3A 关）：用应用给的增益（R、Geven、Godd、B），换算成
-	 * R、B 相对 G 的值；没给时保持最后的增益。
-	 */
+	/* AWB关闭或CONTROL_MODE_OFF时使用请求指定的COLOR_CORRECTION_GAINS，缺省则保持当前增益。 */
 	const bool manualWb = facts_.awbLock && (controlOff || awbMode == ANDROID_CONTROL_AWB_MODE_OFF);
 	const float cgR = requestEntryFloat(p.settings, ANDROID_COLOR_CORRECTION_GAINS, -1.0f, 0);
 	const float cgGe = requestEntryFloat(p.settings, ANDROID_COLOR_CORRECTION_GAINS, -1.0f, 1);
@@ -2227,7 +2076,7 @@ void Session::apply3aControls(Pending &p, libcamera::ControlList &ctrls)
 		p.sentGains = true;
 		if (lockedColourTemp_ > 0)
 			ctrls.set(libcamera::controls::ColourTemperature, lockedColourTemp_);
-		/* 之后不再给增益时保持 */
+		/* 后续请求不再提供增益时保持此值 */
 		lockedColourGains_ = gains;
 		awbLocked_ = true;
 	} else if (presetK) {
@@ -2235,7 +2084,7 @@ void Session::apply3aControls(Pending &p, libcamera::ControlList &ctrls)
 		ctrls.set(libcamera::controls::ColourTemperature, presetK);
 		awbLocked_ = false;
 	} else if (facts_.awbLock) {
-		/* 有增益报回来之后才锁；AWB 关或整个 3A 关时也保持 */
+		/* 收到有效增益后再锁定；AWB关闭或CONTROL_MODE_OFF时同样保持 */
 		if ((awbLock || manualWb) && !awbLocked_ && lastColourGains_) {
 			lockedColourGains_ = *lastColourGains_;
 			lockedColourTemp_ = lastColourTemp_;
@@ -2256,10 +2105,9 @@ void Session::apply3aControls(Pending &p, libcamera::ControlList &ctrls)
 	}
 
 	/*
-	 * COLOR_CORRECTION_MODE_TRANSFORM_MATRIX：手动白平衡（AWB 关）时按应用给的色彩矩阵，
-	 * qcom-ife 的 IPA 在 AWB 关时接受 ColourCorrectionMatrix（行优先）。AWB 开着（自动、
-	 * 锁定、预设）时按规范忽略这个矩阵，结果报 FAST。之后不带矩阵、AWB 关的请求会下发锁定
-	 * 时的色温（拿到过色温时），IPA 的手动矩阵随之换回调优的。
+	 * COLOR_CORRECTION_MODE_TRANSFORM_MATRIX仅在手动白平衡（AWB关闭）时下发应用提供的
+	 * 行优先色彩矩阵（qcom-ife IPA要求）；AWB开启时按规范忽略并上报FAST。后续不带矩阵的
+	 * 手动AWB请求通过下发锁定色温恢复调优矩阵。
 	 */
 	if (facts_.awbLock &&
 	    requestEntryInt(p.settings, ANDROID_COLOR_CORRECTION_MODE,
@@ -2274,10 +2122,7 @@ void Session::apply3aControls(Pending &p, libcamera::ControlList &ctrls)
 			p.ccModeFast = true;
 	}
 
-	/*
-	 * 曝光补偿改了、AE 解锁或从手动曝光回到自动：记下这一帧，从它起的结果报 SEARCHING，
-	 * 直到曝光稳定（出结果时判断，见 aeSearchFrom_）。
-	 */
+	/* 曝光补偿变更、AE解锁或退出手动曝光时记录起始帧号，结果上报SEARCHING直至收敛。 */
 	const bool autoAe = !manualAe && !aeLocked_;
 	if (autoAe && (!reqAutoAe_ || ev != reqEvSteps_)) {
 		if (aeSearchFrom_ < 0)
@@ -2286,15 +2131,11 @@ void Session::apply3aControls(Pending &p, libcamera::ControlList &ctrls)
 	}
 	reqAutoAe_ = autoAe;
 	reqEvSteps_ = ev;
-	/*
-	 * AE 锁上之后报 LOCKED（还没锁上时照常报，那几帧曝光还在变）。预拍触发
-	 * 时已经锁着：状态保持 LOCKED（状态表：触发被忽略），闪光照常可以闪。
-	 * 预拍进行中才锁上：预拍做完之前报 PRECAPTURE。
-	 */
+	/* AE锁定后上报LOCKED；已锁状态下预拍触发被忽略（保持LOCKED），未锁预拍期间报PRECAPTURE。 */
 	if (aeLocked_ && (precaptureLocked_ || p.aeState != ANDROID_CONTROL_AE_STATE_PRECAPTURE))
 		p.aeState = ANDROID_CONTROL_AE_STATE_LOCKED;
 	p.evSteps = ev;
-	/* 不在 AUTO 模式时报 AWB_STATE_INACTIVE */
+	/* 非AUTO模式上报AWB_STATE_INACTIVE */
 	p.awbState = manualWb || presetK ? ANDROID_CONTROL_AWB_STATE_INACTIVE
 		     : awbLocked_		 ? ANDROID_CONTROL_AWB_STATE_LOCKED
 						 : ANDROID_CONTROL_AWB_STATE_CONVERGED;
@@ -2329,10 +2170,8 @@ void Session::unmapFrames()
 void Session::onRequestCompleted(libcamera::Request *req)
 {
 	/*
-	 * ★ 所有权模型（别再改）：idle 时 Request 归 freeRequests_；queueRequest
-	 *   之后由 libcamera 持有裸指针；本回调收到时 libcamera 已交还 —— 这里立刻包回
-	 *   unique_ptr，每条路径最后都经 returnToPool() 还池（或随作用域释放上一代的）。
-	 *   丢一个 Request = 池子少一个 = 迟早枯竭。
+	 * Request所有权回收：回调收到时libcamera已交还裸指针，立即封装回unique_ptr并确保
+	 * 每条返回路径均经returnToPool()归还池（或随作用域释放旧代Request）。
 	 */
 	std::unique_ptr<libcamera::Request> owned(req);
 
@@ -2341,11 +2180,8 @@ void Session::onRequestCompleted(libcamera::Request *req)
 		std::lock_guard<std::mutex> lk(mutex_);
 		auto it = pending_.find(req);
 		if (it == pending_.end()) {
-			/*
-			 * 不认识的请求：只可能是 configureStreams 强制清理（drain 超时）之后迟到的。
-			 * ⚠️ 绝不能往下走去"交付"：它没有 frameNumber（PR #6 初版会给第 0 帧发 shutter
-			 *    —— 框架里不存在的帧 ⇒ SET_ERR），它的 FrameBuffer 也可能已随旧 allocator 释放。
-			 */
+			/* 仅在configureStreams()排空超时强制清理后可能收到未知Request；直接丢弃，
+			 * 防止无效帧号上报shutter或访问已随旧allocator释放的FrameBuffer。 */
 			ALOGW("完成了一个不认识的请求 %p（status=%d），丢弃", (void *)req,
 			      static_cast<int>(req->status()));
 			returnToPool(std::move(owned));
@@ -2357,11 +2193,7 @@ void Session::onRequestCompleted(libcamera::Request *req)
 			drainCv_.notify_all();
 	}
 
-	/*
-	 * libcamera 撤销的请求（stop() 里撤销在途请求，或 queueRequestDevice 失败）：
-	 * 必须告诉框架 —— PR #6 初版只把 Request 还池，框架一直等这一帧，下一次
-	 * configureStreams/close 超时 → ERROR_CAMERA_DEVICE。
-	 */
+	/* 被libcamera撤销或无缓冲的请求须上报ERROR_REQUEST，避免框架无限等待该帧。 */
 	if (req->status() == libcamera::Request::RequestCancelled || req->buffers().empty()) {
 		if (req->status() != libcamera::Request::RequestCancelled)
 			ALOGE("frame=%d 完成的请求里没有 buffer", pend.frameNumber);
@@ -2381,10 +2213,7 @@ void Session::onRequestCompleted(libcamera::Request *req)
 		returnToPool(std::move(owned));
 		return;
 	}
-	/*
-	 * 驱动标为出错的帧（硬件 ISP 写坏或没写完，例如双 IFE 一侧的条带出错）不能当成好帧
-	 * 交给应用、编成 JPEG 或拿去做 AF/曝光：整个请求按出错上报。
-	 */
+	/* 驱动标记出错的帧（如硬件ISP写坏或未写完）不可交付或用于AF/曝光，按整帧失败上报。 */
 	if (fb->metadata().status != libcamera::FrameMetadata::FrameSuccess) {
 		ALOGW("frame=%d: libcamera frame status %d, request reported as failed",
 		      pend.frameNumber, static_cast<int>(fb->metadata().status));
@@ -2396,7 +2225,7 @@ void Session::onRequestCompleted(libcamera::Request *req)
 	}
 	const int64_t timestamp = fb->metadata().timestamp;
 
-	/* 映射一次，分发给所有流。libcamera 把单个 dmabuf 里的 NV12 描述成同一 fd 上的两个平面。 */
+	/* 映射一次供全流复用；libcamera将同一dmabuf上的NV12描述为同fd的两个平面。 */
 	std::unique_lock<std::mutex> mapLock(frameMapMutex_);
 	const auto &planes = fb->planes();
 	SrcFrame src;
@@ -2411,10 +2240,7 @@ void Session::onRequestCompleted(libcamera::Request *req)
 		}
 		srcMap = mapFrame(srcFd, srcLen);
 		if (srcMap) {
-			/*
-			 * IFE 用 DMA 写帧，CPU 读之前要让缓存失效，否则会读到旧的缓存行：
-			 * 画面里出现 64 字节一段的旧数据（实测为黑段和绿段）。
-			 */
+			/* IFE经DMA写入帧数据，CPU读取前须执行缓存失效，避免读到残留64字节脏缓存行。 */
 			struct dma_buf_sync sync = { DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ };
 			if (ioctl(srcFd, DMA_BUF_IOCTL_SYNC, &sync) < 0 && !syncWarned_) {
 				ALOGW("DMA_BUF_IOCTL_SYNC failed: %s", strerror(errno));
@@ -2425,9 +2251,8 @@ void Session::onRequestCompleted(libcamera::Request *req)
 			src.w = srcWidth_;
 			src.h = srcHeight_;
 			/*
-			 * IFE 变焦：这一帧显示路径实际显示的矩形（元数据 ScalerCrop，像素阵列坐标）。
-			 * 请求的区域按它换算到画面像素：(want − shown.xy) × 画面尺寸 / shown 的宽高，
-			 * 取整偏差、宽高比差异、超出 IFE 上限都在这一步里处理。
+			 * IFE硬件变焦：依据元数据ScalerCrop（本帧实际显示的像素阵列矩形）将请求区域
+			 * 换算为画面像素窗口，统一处理取整误差、宽高比差异与硬件缩放上限。
 			 */
 			if (ifeZoom_ && !scalerCropMax_.isNull()) {
 				const auto shown = req->metadata().get(libcamera::controls::ScalerCrop);
@@ -2454,7 +2279,7 @@ void Session::onRequestCompleted(libcamera::Request *req)
 				}
 			}
 		}
-		/* 第二道保险：帧不够配置的尺寸就整帧报 ERROR_BUFFER，绝不越界读。 */
+		/* 边界保护：缓冲小于配置尺寸时整帧报ERROR_BUFFER，防止越界读取。 */
 		if (src.data) {
 			const size_t ySize = static_cast<size_t>(srcStride_) * srcHeight_;
 			const size_t uvOffset = planes.size() > 1 && planes[1].fd.get() == srcFd
@@ -2470,8 +2295,7 @@ void Session::onRequestCompleted(libcamera::Request *req)
 		}
 	}
 
-	/* 采样平均亮度（Y 平面每 16 行 × 每 16 列），给 AUTO 闪光当"太暗"判据。
-	 * ★ 同一个信号还给自动对焦当"AE 已收敛"判据（见 AutoFocus.h 的 sceneStable）。 */
+	/* 每16×16像素采样计算Y平面平均亮度，供AUTO闪光暗光判据与AF的AE稳定标志共用。 */
 	int lumaStableFor = 0;
 	if (src.data) {
 		uint64_t sum = 0;
@@ -2493,10 +2317,8 @@ void Session::onRequestCompleted(libcamera::Request *req)
 	}
 
 	/*
-	 * ── 自动对焦：喂这一帧的清晰度，必要时把马达挪一步（见 AutoFocus.cpp）──
-	 * ★ 时机的关键：这里挪位置，下一帧的请求是在 processCaptureRequest 里入队的，
-	 *   到那时新位置已经写进马达，所以"下一帧的分数"确实属于新位置 —— 等价于
-	 *   每帧采一个点。（[#95] 时每帧70–130 ms；现在全尺寸约33 ms。）
+	 * 自动对焦：喂入本帧清晰度并在需要时步进马达（见AutoFocus.cpp）。
+	 * 在回调中写入新位置可确保下一次入队请求的曝光反映新马达位置。
 	 */
 	if (src.data && facts_.hasAf) {
 		/* The RAW frame of the same request, for phase detection. */
@@ -2511,14 +2333,14 @@ void Session::onRequestCompleted(libcamera::Request *req)
 			rawFd = rp.fd.get();
 			rawMap = mapFrame(rawFd, rp.offset + rp.length);
 			if (rawMap && rp.length >= static_cast<size_t>(rawStride_) * rawHeight_) {
-				/* 这帧由 RDI 用 DMA 写入：先丢掉 CPU 缓存里的旧数据 */
+				/* RDI经DMA写入RAW帧，CPU读取前先使缓存失效 */
 				struct dma_buf_sync sync = { DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ };
 				ioctl(rawFd, DMA_BUF_IOCTL_SYNC, &sync);
 				raw = { rawMap + rp.offset,
 					static_cast<int>(rawStride_), rawWidth_, rawHeight_ };
 			}
 		}
-		/* 硬件 ISP 在 AF 区域上算出的清晰度分数（有的话） */
+		/* 读取硬件ISP在AF窗口上计算的FocusFoM（若有） */
 		const auto fom = req->metadata().get(libcamera::controls::FocusFoM);
 		af_.onFrame(src.data, srcWidth_, srcHeight_, srcStride_, lumaStableFor >= 2,
 			    raw.data ? &raw : nullptr,
@@ -2529,7 +2351,7 @@ void Session::onRequestCompleted(libcamera::Request *req)
 		}
 	}
 
-	/* libcamera（libipa 的 Agc::fillMetadata）每帧报实际曝光与模拟增益：回填结果、驱动降噪强度与闪光判据。 */
+	/* 提取libcamera（libipa Agc）每帧上报的实际曝光与模拟增益，用于结果回填、降噪与闪光判据。 */
 	int64_t exposureNs = 0;
 	int32_t sensitivity = 0;
 	int64_t frameDurationNs = 0;
@@ -2551,9 +2373,8 @@ void Session::onRequestCompleted(libcamera::Request *req)
 		if (cg && (*cg)[0] > 0 && (*cg)[1] > 0)
 			lastColourGains_ = std::array<float, 2>{ (*cg)[0], (*cg)[1] };
 		/*
-		 * 请求带了手动增益（AWB 锁定、AWB 关）的帧不取色温：这时 libipa 报的
-		 * 是手动状态里留下的色温（配置时的 5000 K 或上次的预设），不是画面的。
-		 * 预设模式的帧报的就是预设的色温，照取。
+		 * 下发手动增益（AWB锁定/关闭）的帧不更新lastColourTemp_：此时libipa上报的为
+		 * 手动状态残留色温而非场景色温；预设模式上报预设色温，正常更新。
 		 */
 		if (ct && *ct > 0 && !pend.sentGains)
 			lastColourTemp_ = *ct;
@@ -2563,10 +2384,9 @@ void Session::onRequestCompleted(libcamera::Request *req)
 		if (expo && *expo > 0)
 			lastExposureUs_ = *expo;
 		/*
-		 * AE 转向新目标后报 SEARCHING，直到这一帧的曝光 × 增益已连续 kAeSteadyFrames 帧
-		 * 变化不到 kAeSteadyRel。libipa 的 AGC 每帧只走剩余差距的一部分，画面亮度是慢慢
-		 * 爬上去的，所以按实际曝光判断，而不按亮度的帧间差。改动那一帧之后的几帧还是旧的
-		 * 曝光（传感器的生效延迟），至少等 kAeSearchMinFrames 帧；最多 kAeSearchMaxFrames 帧。
+		 * AE搜索收敛判据：因libipa AGC按残差比例渐进收敛且传感器存在生效延迟，
+		 * 至少等待kAeSearchMinFrames帧后，连续kAeSteadyFrames帧的曝光×增益相对变化
+		 * 小于kAeSteadyRel（或达上限kAeSearchMaxFrames帧）即结束SEARCHING状态。
 		 */
 		if (gain && expo && *gain > 0 && *expo > 0) {
 			const double product = *expo * static_cast<double>(*gain);
@@ -2587,7 +2407,7 @@ void Session::onRequestCompleted(libcamera::Request *req)
 			sensitivity = static_cast<int32_t>(*gain * 100.0f + 0.5f);
 		if (expo)
 			exposureNs = static_cast<int64_t>(*expo) * 1000;
-		/* 结果报这一帧实际用的白平衡增益与色彩矩阵（声明了 COLOR_CORRECTION_MODE） */
+		/* 上报本帧实际白平衡增益与色彩矩阵（对应COLOR_CORRECTION_MODE声明） */
 		if (cg && (*cg)[0] > 0 && (*cg)[1] > 0) {
 			ccGains = { (*cg)[0], 1.0f, 1.0f, (*cg)[1] };
 			haveCcGains = true;
@@ -2602,10 +2422,7 @@ void Session::onRequestCompleted(libcamera::Request *req)
 	for (const auto &pb : pend.buffers)
 		hasBlob = hasBlob || pb.isBlob;
 
-	/*
-	 * 两路输出时的 FULL 那一路：只有带 JPEG 的请求、预览要从 FULL 出的请求（变焦）才带它的
-	 * 缓冲，这里映射、同步。JPEG 从它编码；previewFromFull 时非 JPEG 流也从它出。
-	 */
+	/* 双路输出时仅带JPEG或previewFromFull的请求携带FULL缓冲，此处映射并同步DMA缓存。 */
 	SrcFrame full;
 	const uint8_t *fullMap = nullptr;
 	int fullFd = -1;
@@ -2613,7 +2430,7 @@ void Session::onRequestCompleted(libcamera::Request *req)
 		const libcamera::FrameBuffer *ffb = req->findBuffer(fullStream_);
 		if (!ffb || ffb->metadata().status != libcamera::FrameMetadata::FrameSuccess ||
 		    ffb->planes().empty()) {
-			/* 只为预览要 FULL 而没拿到时（见 processCaptureRequest）不算异常 */
+			/* 仅用于预览变焦时未能分配FULL缓冲属预期降级（见processCaptureRequest()） */
 			if (hasBlob || ffb)
 				ALOGW("frame=%d: no usable full-size frame", pend.frameNumber);
 		} else {
@@ -2641,14 +2458,14 @@ void Session::onRequestCompleted(libcamera::Request *req)
 			}
 		}
 	}
-	/* JPEG 的来源；两路输出却没拿到 FULL 时为空，JPEG 报 ERROR_BUFFER */
+	/* JPEG源帧；双路输出缺少FULL时为空，对应JPEG流上报ERROR_BUFFER */
 	const SrcFrame still = fullStream_ ? full : src;
-	/* 非 JPEG 流的来源：FULL 拿不到时退回显示路径（放大，画质差些，但有画面） */
+	/* 非JPEG流源帧；FULL不可用时回退至显示路径 */
 	const SrcFrame &view = pend.previewFromFull && full.data ? full : src;
-	/* 预览、录像的色度降噪（照片的降噪在 deliverJpeg() 里） */
+	/* 预览与录像色度降噪半径（拍照降噪见deliverJpeg()） */
 	const int chromaBlur = chromaBlurRadius();
 
-	/* ── 顺序要求：先 shutter，后结果 ── */
+	/* 顺序约束：须先发送shutter通知，再发送CaptureResult */
 	NotifyMsg msg;
 	ShutterMsg shutter;
 	shutter.frameNumber = pend.frameNumber;
@@ -2659,24 +2476,17 @@ void Session::onRequestCompleted(libcamera::Request *req)
 	msgs.push_back(std::move(msg));
 	cb_->notify(msgs);
 
-	/*
-	 * ★★ 拍照参数来自【这一帧的请求】，不是静态元数据。
-	 *   ANDROID_JPEG_ORIENTATION = 应用按"传感器朝向 + 当前设备旋转"算好的
-	 *     顺时针校正角；ANDROID_JPEG_QUALITY = 它要的质量。
-	 *   老代码这两个一个都没读（质量恒 90、方向恒 0）—— 这正是"前后摄照片
-	 *   都固定歪一个角度"的直接原因：不管用户怎么拿机器，JPEG 永远是传感器
-	 *   原始朝向。两条请求键都取不到时退回 0 / 90，行为与修前一致。
-	 */
+	/* 从本帧请求设置读取ANDROID_JPEG_ORIENTATION（顺时针）与ANDROID_JPEG_QUALITY，缺省为0/90。 */
 	const int32_t jpegOrientation =
 		requestEntryInt(pend.settings, ANDROID_JPEG_ORIENTATION, 0);
 	int32_t jpegQuality = requestEntryInt(pend.settings, ANDROID_JPEG_QUALITY, 90);
-	/* libjpeg 只认 1..100；应用给 0 或越界时夹住，别让它产出垃圾。 */
+	/* libjpeg仅接受1..100，越界值钳位。 */
 	if (jpegQuality < 1)
 		jpegQuality = 1;
 	if (jpegQuality > 100)
 		jpegQuality = 100;
 
-	/* 这一帧的锐化参数：请求的 EDGE_MODE（没有时按 FAST）、这一帧的增益、调试属性的倍数 */
+	/* 按本帧EDGE_MODE（缺省FAST）、模拟增益及调试属性倍率计算锐化参数 */
 	{
 		const auto edge = static_cast<uint8_t>(
 			requestEntryInt(pend.settings, ANDROID_EDGE_MODE, ANDROID_EDGE_MODE_FAST));
@@ -2690,7 +2500,7 @@ void Session::onRequestCompleted(libcamera::Request *req)
 	renderFrame_++;
 	std::copy(pend.crop, pend.crop + 4, cropRegion_);
 
-	/* 这一帧的照片参数（裁剪、锐化、EXIF、缩略图），给它的 JPEG 流用 */
+	/* 采集本帧静态拍照参数快照（裁剪、锐化、EXIF与缩略图） */
 	StillParams sp;
 	std::copy(pend.crop, pend.crop + 4, sp.crop);
 	sp.sharpen = sharpen_;
@@ -2708,7 +2518,7 @@ void Session::onRequestCompleted(libcamera::Request *req)
 		exif.iso = sensitivity;
 		exif.hasFlash = !flashLed_.empty();
 		exif.flashFired = pend.flashFired;
-		/* EXIF 闪光模式：1 强制闪（手电筒也算），2 强制不闪，3 自动 */
+		/* EXIF闪光模式位：1强制闪光（含手电筒），2强制不闪，3自动 */
 		exif.flashMode = pend.aeMode == ANDROID_CONTROL_AE_MODE_ON_AUTO_FLASH ? 3
 				 : pend.aeMode == ANDROID_CONTROL_AE_MODE_ON_ALWAYS_FLASH ||
 						 pend.flashMode == ANDROID_FLASH_MODE_SINGLE ||
@@ -2723,7 +2533,7 @@ void Session::onRequestCompleted(libcamera::Request *req)
 			controlOff || requestEntryInt(pend.settings, ANDROID_CONTROL_AWB_MODE,
 						      ANDROID_CONTROL_AWB_MODE_AUTO) !=
 					      ANDROID_CONTROL_AWB_MODE_AUTO;
-		/* 位置：应用要求记录时才写 */
+		/* 仅当请求携带有效经纬度时写入GPS信息 */
 		const double lat = requestEntryDouble(pend.settings, ANDROID_JPEG_GPS_COORDINATES, 0);
 		const double lon = requestEntryDouble(pend.settings, ANDROID_JPEG_GPS_COORDINATES, 1);
 		const double alt = requestEntryDouble(pend.settings, ANDROID_JPEG_GPS_COORDINATES, 2);
@@ -2739,10 +2549,7 @@ void Session::onRequestCompleted(libcamera::Request *req)
 		}
 		sp.thumbW = std::max(requestEntryInt(pend.settings, ANDROID_JPEG_THUMBNAIL_SIZE, 0, 0), 0);
 		sp.thumbH = std::max(requestEntryInt(pend.settings, ANDROID_JPEG_THUMBNAIL_SIZE, 0, 1), 0);
-		/*
-		 * 只做声明过的尺寸（kThumbnailSizes）：别的尺寸按宽高比取最接近的
-		 * 一个，免得按应用给的任意大小分配内存。
-		 */
+		/* 仅生成kThumbnailSizes声明的缩略图尺寸，非声明尺寸按宽高比匹配最接近项。 */
 		if (sp.thumbW == 0 || sp.thumbH == 0) {
 			sp.thumbW = sp.thumbH = 0;
 		} else {
@@ -2770,10 +2577,7 @@ void Session::onRequestCompleted(libcamera::Request *req)
 		}
 		sp.thumbQuality = requestEntryInt(pend.settings, ANDROID_JPEG_THUMBNAIL_QUALITY, 85);
 	}
-	/*
-	 * 两路输出、JPEG 从 FULL 编码时交给工作线程（见 Session.h 的 StillJob）：这里只记下任务，
-	 * 请求还池之后再入队；FULL 那一路的预览（previewFromFull）在下面同步交付完。
-	 */
+	/* 双路输出时JPEG由工作线程异步编码（见Session.h的StillJob），请求归还池后再入队。 */
 	std::optional<StillJob> job;
 	size_t jobIndex = SIZE_MAX;
 	for (size_t i = 0; i < pend.buffers.size(); i++) {
@@ -2786,9 +2590,8 @@ void Session::onRequestCompleted(libcamera::Request *req)
 		bool ok;
 		if (pb.isBlob && fullStream_ && !job) {
 			/*
-			 * 两路输出时每个 JPEG 都经任务队列交付，FULL 不能用时也是（src 为空，工作线程按
-			 * 出错交付）：同一路流的缓冲必须按帧号顺序返回（ICameraDeviceCallback.aidl），
-			 * 这里直接报错会抢在前一张还在编码的照片前面，框架随后把那张也当成丢失。
+			 * 双路输出时所有JPEG（含FULL不可用的错误帧）均经任务队列顺序交付，
+			 * 保证单流缓冲按帧号单调返回（ICameraDeviceCallback.aidl）。
 			 */
 			job.emplace();
 			job->src = full;
@@ -2807,7 +2610,7 @@ void Session::onRequestCompleted(libcamera::Request *req)
 			job->orientation = jpegOrientation;
 			job->params = sp;
 			jobIndex = i;
-			ok = true;   /* 缓冲由工作线程编码后另发 */
+			ok = true;   /* 由工作线程编码后单独交付 */
 		} else {
 			ok = pb.isBlob ? still.data && deliverJpeg(still, pb.handle, pb.width, pb.height,
 								   pb.blobSize, jpegQuality,
@@ -2833,7 +2636,7 @@ void Session::onRequestCompleted(libcamera::Request *req)
 		struct dma_buf_sync sync = { DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ };
 		ioctl(srcFd, DMA_BUF_IOCTL_SYNC, &sync);
 	}
-	/* 交给任务的 FULL 由工作线程编码完再结束同步 */
+	/* 转交JPEG任务的FULL缓冲由工作线程编码完成后结束DMA同步 */
 	if (fullMap && !job) {
 		struct dma_buf_sync sync = { DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ };
 		ioctl(fullFd, DMA_BUF_IOCTL_SYNC, &sync);
@@ -2841,24 +2644,18 @@ void Session::onRequestCompleted(libcamera::Request *req)
 	mapLock.unlock();
 
 	/*
-	 * ★ req 到这里才算用完（buffers()/metadata() 都读过了、帧的 DMA 同步已结束）⇒ 先还池，再交结果：
-	 *   框架拿回 buffer 会立刻发下一个请求，池子必须已经有位置（PR #6 初版在
-	 *   processCaptureResult 之后才还，于是框架的下一个请求常常撞上空池）。
-	 *   ⚠️ 也不能更早：还回去之后 processCaptureRequest 可能立刻取走并 reuse()
-	 *   （实测崩过：tid name=CameraManager，栈顶 onRequestCompleted+1428）。
+	 * req读取与DMA同步已全部完成，须在发送CaptureResult前归还请求池：
+	 * 过晚归还可能导致框架收回缓冲后立即发来的新请求撞上空池，过早归还则会被并发reuse()。
 	 */
 	bool staleJob = false;
 	{
 		std::lock_guard<std::mutex> lk(mutex_);
-		/*
-		 * 请求已不属于当前配置（drain 超时后强制清理过，映射可能已解除）：不交给工作线程，
-		 * JPEG 按出错交付。
-		 */
+		/* 若该请求已不属于当前配置（排空超时强制清理后迟到），不可提交给工作线程，按错误交付。 */
 		if (job && !configRequests_.count(req)) {
 			job.reset();
 			staleJob = true;
 		}
-		/* 先登记，returnToPool() 就不会把任务的 FULL 收回 fullFree_ */
+		/* 先登记fullHeld_，防止returnToPool()提前将任务占用的FULL放回fullFree_ */
 		if (job) {
 			if (job->fullBuf)
 				fullHeld_.insert(job->fullBuf);
@@ -2880,8 +2677,8 @@ void Session::onRequestCompleted(libcamera::Request *req)
 		jobIndex = SIZE_MAX;
 	}
 	/*
-	 * 结果里的缩略图尺寸：同步编码时是实际做出的；交给任务时按要做的报（结果元数据必须按帧号
-	 * 顺序发，不能等编码）。缩略图超过 EXIF 段的上限被丢掉时两者不同，工作线程会记一条警告。
+	 * 结果上报的缩略图尺寸：同步编码取实际生成值；异步任务按目标尺寸先行上报（结果元数据
+	 * 须按帧号顺序发送，不可等待编码），若编码超64KB被省略则由工作线程记录告警。
 	 */
 	int32_t thumbSize[2] = { sp.thumbMade[0], sp.thumbMade[1] };
 	if (job) {
@@ -2915,11 +2712,7 @@ void Session::onRequestCompleted(libcamera::Request *req)
 	std::copy(pend.crop, pend.crop + 4, fr.cropRegion);
 	std::copy(thumbSize, thumbSize + 2, fr.thumbnailSize);
 	fr.sensitivity = sensitivity;
-	/*
-	 * ★ 对焦结果组：应用（CameraX 的 FocusMeteringControl、各家相机的拍照前 AF）等的是
-	 *   【结果里的】AF_STATE 到 FOCUSED_LOCKED。PR #6 初版 AutoFocus 算好了状态却从没填进来，
-	 *   于是马达扫到了峰、应用却永远只看到 INACTIVE。
-	 */
+	/* 填充对焦结果组（AF_STATE/LENS_STATE/LENS_FOCUS_DISTANCE），供CameraX与应用检测锁定。 */
 	fr.hasAf = facts_.hasAf;
 	fr.manualSensor = facts_.manualSensor;
 	fr.lens = lensParams(facts_.frontFacing);
@@ -2941,13 +2734,12 @@ void Session::onRequestCompleted(libcamera::Request *req)
 
 	for (size_t i = 0; i < pend.buffers.size(); i++) {
 		if (i == jobIndex)
-			continue;   /* JPEG 由工作线程交付 */
+			continue;   /* JPEG缓冲由工作线程异步交付 */
 		StreamBuffer sb;
 		sb.streamId = pend.buffers[i].streamId;
 		sb.bufferId = pend.buffers[i].bufferId;
 		sb.status = okv[i] ? BufferStatus::OK : BufferStatus::ERROR;
-		/* ⚠️ buffer/fence 都留空：框架按 bufferId 认，
-		 *    回传句柄会被当成一次新导入。 */
+		/* buffer与fence留空：框架按bufferId识别，回传句柄会被误判为新导入。 */
 		result.outputBuffers.push_back(std::move(sb));
 	}
 	result.inputBuffer.streamId = -1;
@@ -2957,7 +2749,7 @@ void Session::onRequestCompleted(libcamera::Request *req)
 	results.push_back(std::move(result));
 	sendResults(results);
 
-	/* 闪光灯：点过灯的请求都完成了、而且没人还要灯，才灭。 */
+	/* 全部点亮闪光灯的在途请求完成且无需维持亮灯时熄灭LED。 */
 	std::lock_guard<std::mutex> lk(mutex_);
 	flashRequestDone(pend);
 }

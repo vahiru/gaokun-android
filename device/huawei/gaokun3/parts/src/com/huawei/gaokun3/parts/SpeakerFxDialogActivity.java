@@ -1,24 +1,21 @@
 /*
- * 扬声器音效（试验功能，PR #7）的选择对话框：关闭、低音增强或华为Histen。
+ * 扬声器音效选择对话框：关闭、低音增强或华为Histen。
  *
- * 「设置 → 提示音和振动」里只有一个条目，点开后显示这个对话框。注入的条目只能启动一个activity，
- * 设置不会替注入方弹对话框，所以这里是一个透明的activity（Theme.Gaokun3Parts.DialogHost），
- * 窗口里只有对话框，设置页留在下面；选择选项、按返回或点按对话框外部后activity随即结束。
- * 与设置自己的单选对话框一致，对话框没有按钮：选中即生效并关闭。
- * 条目下方显示当前选项，由SoundEntriesProvider按currentLabel()提供，选完后通知设置刷新。
+ * “设置→提示音和振动”中仅有一个条目，点击后显示此对话框。设置注入条目只能启动Activity，
+ * 因此采用透明窗口宿主（Theme.Gaokun3Parts.DialogHost）仅展示对话框，选中选项、返回或点击外部
+ * 即结束Activity。与系统设置单选对话框一致，无确认按钮，选中立即生效并关闭。
+ * 条目摘要由SoundEntriesProvider通过currentLabel()动态提供，切换后通知设置刷新。
  *
- * 只写两个属性：persist.sys.gaokun3.histen为"1"或"0"（开启或关闭），persist.sys.gaokun3.speakerfx.engine
- * 为"bass"或"histen"（引擎）。init（etc/histen.rc）把它们镜像成vendor.gaokun3.histen.on和
- * vendor.gaokun3.speakerfx.engine。bass由音频HAL里的speakerfx（device/huawei/gaokun3/speakerfx/）处理，
- * histen由会话音效（device/huawei/gaokun3/effects/）处理；两边按同一个镜像各自判断由谁处理、何时生效、
- * 只处理内置扬声器，这里不重复。选择引擎时先写引擎再开启，避免短暂用错引擎；选择关闭时引擎保持不变。
+ * 写入persist.sys.gaokun3.histen（"1"/"0"）与persist.sys.gaokun3.speakerfx.engine（"bass"/"histen"），
+ * 由etc/histen.rc镜像为vendor.gaokun3.histen.on与vendor.gaokun3.speakerfx.engine。
+ * bass由音频HAL中的speakerfx（speakerfx/）处理，histen由会话音效（effects/）处理，均仅作用于
+ * 内置扬声器。选择引擎时先写引擎再开启总开关，避免短暂错配；关闭时保留原引擎值。
  *
- * 绕init一次的原因：本应用是system_app（coredomain），不允许写任何vendor属性
- * （sepolicy/vendor_gaokun3_props.te顶部）；vendor的HAL又读不了system_prop
- * （core_property_type，sepolicy/hal_audio_default.te）。只有init两边都能访问。
+ * 经init中转原因：system_app（coredomain）不可写vendor属性（sepolicy/vendor_gaokun3_props.te），
+ * 而vendor HAL不可读system_prop（sepolicy/hal_audio_default.te），需由init桥接。
  *
- * 对话框的说明文字在标题与选项之间：AlertDialog的message与内置列表只能二选一，所以选项是放在
- * setView()里的ListView，表项布局取对话框主题的singleChoiceItemLayout，与设置自己的单选对话框一致。
+ * 说明文字位于标题与选项之间：AlertDialog的message与内置列表互斥，因此通过setView()传入ListView，
+ * 列表项采用对话框主题的singleChoiceItemLayout以与系统设置保持一致。
  */
 package com.huawei.gaokun3.parts;
 
@@ -39,9 +36,9 @@ public class SpeakerFxDialogActivity extends Activity {
 
     private static final String TAG = "SpeakerFxDialog";
 
-    /** effect与speakerfx读的总开关。只有"1"算开启；没设过 = 关闭。 */
+    /** effect与speakerfx共用的总开关；仅"1"视为开启，未设置视为关闭。 */
     private static final String PROP = "persist.sys.gaokun3.histen";
-    /** 引擎。只有"histen"是Histen；其余都是低音增强。 */
+    /** 音效引擎；仅"histen"视为Histen，其余均视为低音增强。 */
     private static final String ENGINE_PROP = "persist.sys.gaokun3.speakerfx.engine";
 
     // 与R.array.speaker_fx_engine_values一致
@@ -51,7 +48,7 @@ public class SpeakerFxDialogActivity extends Activity {
 
     private AlertDialog mDialog;
 
-    /** 当前选项，与effect / speakerfx的判据一致。 */
+    /** 当前选项，与effect/speakerfx判据一致。 */
     static String currentValue() {
         if (!"1".equals(SystemProperties.get(PROP, "0"))) {
             return VALUE_OFF;

@@ -76,7 +76,7 @@ void AutoFocus::setMode(uint8_t androidAfMode)
 			   nm == Mode::Auto &&
 			   (mode_ == Mode::ContinuousPicture || mode_ == Mode::ContinuousVideo);
 	mode_ = nm;
-	/* 手动对焦的位置只在这一段 OFF 里有效：再进 OFF 时没给距离就不动镜头 */
+	/* 手动对焦位置仅在本次OFF期间有效；重新进入OFF且未指定距离时不移动镜头 */
 	manualPos_ = -1;
 	if (carry) {
 		ALOGI("AF 带着触发进入 AUTO（%s）", scanning_ ? "继续扫" : "保持锁定");
@@ -88,8 +88,7 @@ void AutoFocus::setMode(uint8_t androidAfMode)
 	converged_ = false;
 	stable_ = 0;
 	refScore_ = -1.0;
-	/* 只有连续模式自己开始搜；AUTO 要等应用发 AF_TRIGGER=START（camera3 的 AUTO 状态机：
-	 * 没有触发就停在 INACTIVE，镜头不动）。 */
+	/* 仅连续模式自动开始扫描；AUTO模式按Camera3状态机停留在INACTIVE，等待AF_TRIGGER_START。 */
 	if (nm == Mode::ContinuousPicture || nm == Mode::ContinuousVideo)
 		startScan();
 }
@@ -98,15 +97,12 @@ void AutoFocus::trigger(uint8_t androidAfTrigger)
 {
 	std::lock_guard<std::mutex> lk(m_);
 	/*
-	 * 按 CaptureResult 文档里各模式的 AF 状态机（ANDROID_CONTROL_AF_STATE 那几张表）：
-	 *   AUTO             START → ACTIVE_SCAN → FOCUSED/NOT_FOCUSED_LOCKED；CANCEL → INACTIVE。
-	 *   CONTINUOUS_PIC   START：正在扫 → 扫完再锁；没在扫 → 按当前结果【立刻】锁。
-	 *   CONTINUOUS_VIDEO START：立刻结束当前扫描并锁（点选除外：应用给的新区域开始的扫描，
-	 *                    START 在区域变化后 kStartCarryRequests 个请求内到达 ⇒ 扫完再锁，
-	 *                    否则点选的区域根本不会被扫）。
-	 *   连续模式 CANCEL → 解锁、恢复连续对焦（不清掉已有的合焦结果）。
-	 * ⚠️ 旧实现在连续模式下收到 START 也从头扫满全程（约 2 秒快门延迟，且报了连续模式
-	 *    状态机里不存在的 ACTIVE_SCAN）—— 应用在拍照前几乎总会发一次 START。
+	 * 遵循CaptureResult各模式AF状态机：
+	 * - AUTO：START进入ACTIVE_SCAN并锁定；CANCEL回到INACTIVE。
+	 * - CONTINUOUS_PICTURE：START时若正在扫描则扫完后锁定，否则按当前状态立即锁定。
+	 * - CONTINUOUS_VIDEO：START立即结束当前扫描并锁定（点选新区域后kStartCarryRequests个
+	 *   请求内到达的START除外，需完成该区域扫描后再锁定）。
+	 * - 连续模式CANCEL：解锁并恢复连续对焦，保留当前合焦状态。
 	 */
 	if (mode_ == Mode::Off)
 		return;
@@ -120,15 +116,13 @@ void AutoFocus::trigger(uint8_t androidAfTrigger)
 			startScan();
 		} else if (scanning_ && mode_ == Mode::ContinuousVideo &&
 			   !(regionScan_ && regionAge_ <= kStartCarryRequests)) {
-			/* 视频：立刻停在目前最好的位置并锁。相位已判合焦、正在用对比度精调时，
-			 * 按相位的结果算合焦（与精调走完时一样）。 */
+			/* 视频模式立即停在当前最佳位置并锁定；若相位已判合焦（正在对比度精调），仍按合焦处理。 */
 			finishScan(pdDonePos_ >= 0);
 		}
 		/* A tap (a scan started by the app's new region, the START within
 		 * kStartCarryRequests requests of it) runs to its end and then
 		 * locks, as triggered_ is set. */
-		/* 连续拍照且正在扫：什么都不做，finishScan() 时 triggered_ 已置位 ⇒ 直接锁定。
-		 * 没在扫：triggered_ 置位即锁定，afState() 按 converged_ 报 FOCUSED/NOT_FOCUSED。 */
+		/* 连续拍照：若正在扫描，finishScan()见triggered_置位即锁定；未扫描则直接按converged_锁定。 */
 	} else if (androidAfTrigger == ANDROID_CONTROL_AF_TRIGGER_CANCEL) {
 		ALOGI("AF 触发 CANCEL");
 		triggered_ = false;
@@ -166,7 +160,7 @@ void AutoFocus::startScan()
 	noRaw_ = 0;
 	regionScan_ = false;
 	buildSweep();
-	settle_ = kSettleFrames;   /* 起始位置也要等流水线把画面换过来再采第一个点 */
+	settle_ = kSettleFrames;   /* 起始位置同样需等待管线输出新画面后再采样 */
 }
 
 /*
@@ -232,7 +226,7 @@ void AutoFocus::finishScan(bool byPhase)
 {
 	scanning_ = false;
 	converged_ = byPhase || focusable(bestScore_);
-	/* 峰在采样点之间：两侧相距 kFineStep 的点都采过时，取过最佳点和这两点的抛物线顶点。 */
+	/* 峰值落在采样点之间时，利用最佳点及其±kFineStep邻点拟合抛物线顶点。 */
 	const int sampledBest = bestPos_;
 	const auto l = samples_.find(bestPos_ - kFineStep);
 	const auto r = samples_.find(bestPos_ + kFineStep);
@@ -245,20 +239,16 @@ void AutoFocus::finishScan(bool byPhase)
 	}
 	stable_ = 0;
 	/*
-	 * 挪回最佳点之后，流水线里还有 kSettleFrames 帧是【细扫最后一个点】曝出来的。
-	 * ⚠️ 旧实现这里 settle_=0，紧接着拿这几帧旧画面去判"画面变化"：若 best+64 那一点的
-	 *    分数低于峰值的 70%，刚收敛就触发重扫，可能一轮接一轮地扫。
-	 * ⇒ 等流水线换过来，再把第一帧当"收敛后的基准分数"（refScore_），重扫只跟它比。
+	 * 移回最佳点后管线中仍有kSettleFrames帧属于末次细扫位置，须待稳定后再以首帧
+	 * 作为收敛基准refScore_，避免刚收敛即因旧画面分差误触发重扫。
 	 */
 	settle_ = 0;
 	if (lens_ && lens_->position() != bestPos_)
 		moveTo(bestPos_);
 	refScore_ = -1.0;
 	/*
-	 * 相位重扫的基准（见 pdRef_）：这次搜索在最终位置量到的错位；最终位置落在两个读数之间
-	 * （抛物线挪过）时按两侧最近的读数插值。夹不住（两侧读数相距超过两个细扫步长，或一侧
-	 * 没有读数）时取最佳采样点的读数，抛物线最多挪半步，偏差不大；它也没有读数时，这次不
-	 * 按相位重扫：拿 0 当基准，停在离相位零点几十码的对比度峰上时会多重扫一次。
+	 * 计算相位重扫基准pdRef_：取最终位置测得的错位，经抛物线微调落于两采样点间（间距
+	 * ≤2×kFineStep）时线性插值；无法插值时取最佳采样点读数，若均无读数则禁用本次相位重扫。
 	 */
 	pdRef_ = 0.0;
 	if (byPhase) {
@@ -282,9 +272,8 @@ void AutoFocus::finishScan(bool byPhase)
 }
 
 /*
- * AF 区域里亮度的梯度能量：相邻像素差的平方和的均值，除以亮度均值的平方（与曝光、
- * 增益基本无关），乘 1e4。在区域里按 step 抽样，每个样本只用它和右边、下边的像素，
- * 全分辨率的细节都算进去，样本数不超过约 kGradSamples。
+ * 计算AF区域亮度梯度能量：抽样计算相邻像素差的平方和均值，除以亮度均值平方（抑制
+ * 曝光与增益影响）后乘1e4，总样本数不超过约kGradSamples。
  */
 double AutoFocus::gradientEnergy(const uint8_t *y, int w, int h, int stride, const float region[4],
 				 double viewW)
@@ -292,11 +281,9 @@ double AutoFocus::gradientEnergy(const uint8_t *y, int w, int h, int stride, con
 	if (w < 4 || h < 4)
 		return 0.0;
 	/*
-	 * 差分距离随画面宽度：相邻像素差在全尺寸画面上反映的是最细一级的细节和噪声，
-	 * 失焦对它影响小。对着文字逐点钉住马达测得：4208 宽的画面隔 1 像素时偏离峰
-	 * 20 码只低 3%，隔 4 像素低 7%；1952 宽的画面隔 1–2 像素低 9%。
+	 * 差分步长按全视场等效宽度自适应（IFE变焦时按viewW折算）：高分辨率下1像素差分
+	 * 受噪声主导、对失焦不敏感，约按fullW/1000取步长（4208宽取4像素，1952宽取2像素）。
 	 */
-	/* IFE 变焦时画面只是视场的一部分：按整个视场的等效宽度取（放大到 1:1 传感器像素时与全尺寸画面相同） */
 	const double fullW = w / std::clamp(viewW, 0.05, 1.0);
 	const int d = std::max(1, static_cast<int>(std::lround(fullW / 1000.0)));
 	if (w < d + 2 || h < d + 2)
@@ -337,30 +324,27 @@ void AutoFocus::onFrame(const uint8_t *pixels, int w, int h, int stride, bool sc
 		std::copy(region_, region_ + 4, region);
 		viewW = lastView_[2] - lastView_[0];
 	}
-	/* 画面只显示视场里的一块时，打分用的区域换算到这幅画面上（见 onFrame() 的说明） */
+	/* 画面仅显示部分视场时，将AF区域换算至当前画面坐标（见AutoFocus.h）。 */
 	float imgRegion[4];
 	std::copy(region, region + 4, imgRegion);
 	if (view && view[2] > view[0] && view[3] > view[1] &&
 	    (view[0] > 0.0f || view[1] > 0.0f || view[2] < 1.0f || view[3] < 1.0f)) {
 		for (int i = 0; i < 4; i++) {
-			const int a = i & 1;   /* 0 = x，1 = y */
+			const int a = i & 1;   /* 0为x轴，1为y轴 */
 			imgRegion[i] = std::clamp((region[i] - view[a]) / (view[a + 2] - view[a]),
 						  0.0f, 1.0f);
 		}
 		/*
-		 * 区域（几乎）整个落在可见部分之外（例如点按边缘后放大）：Android 规定这样的区域
-		 * 应当忽略，打分改用可见部分中间 70%，与默认区域相同。
+		 * 区域基本落在可见范围外时（如点选边缘后放大），按Android规范忽略该区域，
+		 * 回退至可见部分中心70%。
 		 */
 		if (imgRegion[2] - imgRegion[0] < 0.02f || imgRegion[3] - imgRegion[1] < 0.02f) {
 			imgRegion[0] = imgRegion[1] = 0.15f;
 			imgRegion[2] = imgRegion[3] = 0.85f;
 		}
 	}
-	/*
-	 * 差分距离按登记过的视场（lastView_）取，不按这一帧：每边不到 kViewEps 的小幅变焦
-	 * 不算视场变化，d 却可能跳档、分数跟着跳。视场一变就跳过几帧、重取基准。
-	 */
-	/* 增益高（暗处）且有 FocusFoM 时用它，否则用梯度能量（见 AutoFocus.h） */
+	/* 差分步长按已登记视场lastView_计算，避免低于kViewEps的微小变焦引起步长跳档。
+	 * 高增益（暗光）且有FocusFoM时使用硬件统计，否则使用梯度能量（见AutoFocus.h）。 */
 	if (gain >= kFoMGainOn)
 		highGain_ = true;
 	else if (gain <= kFoMGainOff)
@@ -382,15 +366,13 @@ void AutoFocus::onFrame(const uint8_t *pixels, int w, int h, int stride, bool sc
 		return r.valid && r.confidence >= kPdMinConfidence;
 	};
 
-	/* 镜头状态描述【这一帧曝光时】的马达：上一帧我们刚发过移动指令，
-	 * 这一帧还没走到位 ⇒ MOVING；再下一帧起 STATIONARY。 */
+	/* 镜头状态反映本帧曝光时的马达运动状态：上一帧发出移动指令则本帧报MOVING，随后恢复STATIONARY。 */
 	lensState_ = justMoved_ ? ANDROID_LENS_STATE_MOVING : ANDROID_LENS_STATE_STATIONARY;
 	justMoved_ = false;
 
 	/*
-	 * 不同来源的分数量纲不同，不能放进同一条曲线比较。另一种来源只出现一两帧（例如某帧
-	 * 统计出错、没有 FocusFoM）就跳过这几帧；连续 kHwSourceFrames 帧都是另一种来源才切换，
-	 * 并重新搜索。
+	 * 不同分数来源量纲不同，不可混入同一搜索曲线。偶发缺统计的帧直接跳过；
+	 * 连续kHwSourceFrames帧来源变化后再切换并重启搜索。
 	 */
 	if (source != scoreSource_) {
 		if (++otherSource_ < kHwSourceFrames)
@@ -401,7 +383,7 @@ void AutoFocus::onFrame(const uint8_t *pixels, int w, int h, int stride, bool sc
 							 : "luma gradient energy of the AF region");
 		refScore_ = -1.0;
 		if (scanning_) {
-			/* 重新搜索仍是点按的那一次：保留点按标记（startScan() 会清掉），照常精调 */
+			/* 重启搜索仍归属本次点按，保留regionScan_标记并照常精调 */
 			const bool tap = regionScan_;
 			startScan();
 			regionScan_ = tap;
@@ -412,9 +394,8 @@ void AutoFocus::onFrame(const uint8_t *pixels, int w, int h, int stride, bool sc
 	}
 
 	/*
-	 * IFE 变焦改变了打分画面的视场：梯度能量换了画面，不能和之前的分数比
-	 * （FocusFoM 按整个视场统计，不受影响）。不在搜索时重取基准（变焦本身不触发重扫）；
-	 * 在搜索时等视场连续 kViewSettleFrames 帧不变后重新开始这次搜索，保留点按标记。
+	 * IFE变焦改变打分画面视场，梯度能量不可与变更前直接比较（FocusFoM基于全视场不受影响）。
+	 * 空闲时仅重取基准，搜索中待视场稳定kViewSettleFrames帧后重启搜索并保留点按标记。
 	 */
 	bool viewSkip = false;
 	{
@@ -431,22 +412,22 @@ void AutoFocus::onFrame(const uint8_t *pixels, int w, int h, int stride, bool sc
 				stable_ = 0;
 			}
 			/*
-			 * FocusFoM 由 IFE 在请求给的窗口里算，不随画面视场变，本不必重新开始；
-			 * 但搜索中推迟了新的默认区域时，不重新开始的话整次搜索都按看不见的旧区域测。
+			 * FocusFoM本身不受画面视场影响，但若搜索期间推迟了新的默认区域，
+			 * 仍须重启搜索以切至当前可见区域。
 			 */
 			if (scanning_ && (source != 1 || hasPendingDefault_))
 				viewRestart_ = true;
 		}
 		if (viewSettle_ > 0) {
 			viewSettle_--;
-			/* 跳过的是打分（在 shouldScan() 之后）：分步移动、手动对焦、调试钉住照常 */
+			/* 仅跳过打分（位于shouldScan()之后），不影响分步移动、手动对焦与调试固定 */
 			viewSkip = source != 1;
 		} else if (viewRestart_) {
 			viewRestart_ = false;
 			if (scanning_) {
 				ALOGI("AF view changed by zoom, searching again");
 				const bool tap = regionScan_;
-				/* 搜索中推迟的默认区域（新的可见部分）先换上 */
+				/* 应用搜索期间推迟的默认区域（当前可见范围） */
 				if (hasPendingDefault_ && defaultRegion_)
 					std::copy(pendingDefault_, pendingDefault_ + 4, region_);
 				hasPendingDefault_ = false;
@@ -461,12 +442,8 @@ void AutoFocus::onFrame(const uint8_t *pixels, int w, int h, int stride, bool sc
 		return;
 
 	/*
-	 * ── 调试口：把马达钉在指定位置（标定/排障用）──
-	 *   setprop debug.gaokun3.camera.af.hold 700   → 停在 700，AF 不搜（报 INACTIVE）
-	 *   setprop debug.gaokun3.camera.af.hold ""    → 恢复正常 AF（-1 同义）
-	 * ★ 为什么必须留这个口子：自动搜索的"锐度曲线"分不清"焦点变了"和
-	 *   "AE 漂了"——实测同一位置 1020 在 AGC 收敛前后差 3 倍。要证明马达真的
-	 *   在动、以及焦点落在哪，唯一严谨的办法是把位置钉住逐点量图。
+	 * 调试属性debug.gaokun3.camera.af.hold：写入有效码值可将马达固定在该位置并暂停AF
+	 * （报INACTIVE），置空或-1恢复正常AF；固定期间逐帧记录分数，用于离线标定对焦曲线。
 	 */
 	{
 		char buf[PROP_VALUE_MAX] = {};
@@ -475,10 +452,7 @@ void AutoFocus::onFrame(const uint8_t *pixels, int w, int h, int stride, bool sc
 			holdPos_ = (lens_ && (v < lens_->minPos() || v > lens_->maxPos()))
 					   ? -1 : v;
 		} else {
-			/* ★ 属性被清空（`setprop … ""`）或从未设置 ⇒ **必须解除钉住**。
-			 *   早先这里只是"读不到就不改 holdPos_"，于是 setprop "" 之后
-			 *   马达被永久钉在上一个位置 —— 实测 A/B 实验里"放开后画面纹丝不动",
-			 *   排查半天才发现钉住根本没放开。 */
+			/* 属性清空或未设置时必须重置holdPos_，解除位置固定。 */
 			holdPos_ = -1;
 		}
 	}
@@ -500,21 +474,20 @@ void AutoFocus::onFrame(const uint8_t *pixels, int w, int h, int stride, bool sc
 			settle_--;
 			return;
 		}
-		/* ★ 钉住状态下每帧打分数 = 直接得到"位置 → 分数"曲线，
-		 *   外部脚本只要逐个 setprop 就能把整条对焦曲线标出来。 */
+		/* 固定状态下逐帧输出(位置, 分数)，便于外部脚本标定对焦曲线。 */
 		ALOGI("AF 钉住采样 pos=%d 分数=%.1f", holdPos_, score);
 		return;
 	}
 	if (hold_) {
 		ALOGI("AF 钉住解除，恢复自动搜索");
 		hold_ = false;
-		/* 连续模式：钉住期间镜头在别处，放开就重搜（不能把钉住位置的分数当成收敛基准）。 */
+		/* 连续模式解除固定后重搜，避免沿用固定位置分数作为收敛基准。 */
 		if (mode_ == Mode::ContinuousPicture || mode_ == Mode::ContinuousVideo)
 			startScan();
 	}
 
 	if (mode_ == Mode::Off) {
-		/* 手动对焦：继续分步移动，或者开始一次 */
+		/* 手动对焦：继续分步移动或启动新移动 */
 		if (moveTarget_ >= 0)
 			moveTo(moveTarget_);
 		else if (manualPos_ >= 0 && lens_->position() != manualPos_)
@@ -532,18 +505,13 @@ void AutoFocus::onFrame(const uint8_t *pixels, int w, int h, int stride, bool sc
 		scanning_ = false;
 		return;
 	}
-	/* 视场刚变（IFE 变焦），这几帧的分数不能用（见上） */
+	/* IFE变焦刚变更视场，跳过本帧打分 */
 	if (viewSkip)
 		return;
 
 	/*
-	 * AE 未收敛：这一帧的分数不可信（整帧 gamma 在变 ⇒ 锐度分数跟着漂）。
-	 * ★★ 只【跳过这一帧】，绝不"作废重来"：
-	 *   作废会把 step/dir/best/位置选择全部重置并立刻再挪马达，而 AGC 是
-	 *   频繁台阶式调整的（实测 12 秒内十几次）⇒ 搜索被一直打断，最后被推
-	 *   到行程端点、在一个平坦的低分平台上"收敛"（实测收敛到 896 / 34.9，
-	 *   而真峰值在 320 / 347 —— 差 10 倍。这是把"等 AE"写成了"重启搜索"的错）。
-	 *   跳过的话搜索状态原样保留，等稳定的帧接着推进，代价只是慢一点。
+	 * AE未收敛时画面对比度随AGC漂移，必须跳过本帧；不可重启搜索，否则频繁的AGC阶跃
+	 * 调整会反复打断扫描并将镜头推至低分平台误收敛。
 	 */
 	if (!sceneStable) {
 		if (!scanning_) {
@@ -558,8 +526,7 @@ void AutoFocus::onFrame(const uint8_t *pixels, int w, int h, int stride, bool sc
 	stableSeen_ = 0;
 
 	if (!scanning_) {
-		/* 连续模式：收敛后画面变了要能重新搜。
-		 * 单次对焦(triggered_)时锁定不重搜，等应用发 CANCEL/START。 */
+		/* 连续模式收敛后持续监测画面变化以触发重扫；单次对焦锁定期间不重扫。 */
 		if (triggered_)
 			return;
 		if (settle_ > 0) {
@@ -567,21 +534,14 @@ void AutoFocus::onFrame(const uint8_t *pixels, int w, int h, int stride, bool sc
 			return;
 		}
 		if (refScore_ < 0.0) {
-			refScore_ = score;        /* 收敛后第一帧稳定画面 = 基准 */
+			refScore_ = score;        /* 以收敛后首帧稳定画面作为基准分数 */
 			stable_ = 0;
 			return;
 		}
 		/*
-		 * ★ 两个方向都要看：
-		 *   变差（被摄物移动/换景）—— 旧实现只看这一个方向，而且是跟【扫描时】的峰值比；
-		 *   变好（比如对着白墙收敛成"未合焦"、分数 15，再转向有纹理的物体：失焦的新物体
-		 *   分数照样高于 0.7×15，旧实现永远不重扫，停在 PASSIVE_UNFOCUSED）。
-		 * 阈值 = max(相对 kRescanRel，绝对 kHwFloor)：绝对下限挡住低分场景的噪声，
-		 * 也让 refScore_≈0（全平场景、或钉住后刚放开）时照样能触发。
-		 */
-		/*
-		 * Out of focus by the PD disparity: search again. 比较的是错位相对 pdRef_
-		 * （这次搜索在最终位置量到的错位）的变化。
+		 * 重扫判据同时检测分数上升与下降（覆盖目标移出及从白墙转向有纹理物体两种场景）；
+		 * 阈值取max(refScore_*kRescanRel, kHwFloor)，兼顾抗噪与低分场景唤醒。
+		 * 具备可信相位时，错位偏离收敛基准pdRef_超过kPdRescan同样触发重扫。
 		 */
 		const PhaseResult ph = pdRescanOk_ && raw ? measure() : PhaseResult{};
 		pdOff_ = trusted(ph) && std::fabs(ph.disparity - pdRef_) > kPdRescan ? pdOff_ + 1 : 0;
@@ -603,22 +563,10 @@ void AutoFocus::onFrame(const uint8_t *pixels, int w, int h, int stride, bool sc
 		return;
 	}
 
-	/* ── 搜索中 ── */
-	/*
-	 * ★ 用【均匀粗扫 + 峰附近细扫】而不是爬山：
-	 *   爬山是局部算法，实测会卡死 —— 起始 511 最佳、往 766 探到更差后反向，
-	 *   只是从"已经走坏的那一侧"往回挪（639→702→671…），**峰在另一侧的
-	 *   256~384 整片从未被探索**。粗扫从离马达近的一端走过起点，越过明显的峰
-	 *   才提前结束，最多 9 点 + 细扫。
-	 *   附带好处：整条"位置→分数"曲线都会打进日志，标定与排障直接看日志。
-	 */
+	/* 搜索阶段：确定性粗扫（最多9点，越过明显峰后提前结束）加峰值附近细扫。 */
 	const int cur = lens_->position();
 
-	/*
-	 * 流水线延迟：setPosition 之后，相机/ISP 流水线里还有 kSettleFrames 帧
-	 * 是【旧位置】曝出来的。设完位置就采信下一帧的分数 = 把"位置"和"分数"
-	 * 错配。所以刚移过就先扔掉几帧（扔掉的帧打 ALOGD，可从日志量真实延迟）。
-	 */
+	/* 等待管线排空旧镜头位置曝光的kSettleFrames帧后再采样。 */
 	if (settle_ > 0) {
 		settle_--;
 		ALOGD("AF 等稳定：pos=%d 分数=%.1f（还需 %d 帧）", cur, score, settle_);
@@ -680,7 +628,7 @@ void AutoFocus::onFrame(const uint8_t *pixels, int w, int h, int stride, bool sc
 			      ph.disparity, ph.confidence, score, pdGain_, target);
 			if (std::fabs(ph.disparity) <= kPdDone && pdSteps_ == 0 && !triggered_ && !restarted_ &&
 			    !regionScan_) {
-				/* 连续模式的重搜，相位在原位置就判定合焦：镜头不动（见 kPdConfirmRise） */
+				/* 连续模式重搜时若相位在原位即判定合焦，保持镜头不动（见kPdConfirmRise） */
 				bestPos_ = cur;
 				bestScore_ = score;
 				pdRescanOk_ = true;
@@ -688,14 +636,14 @@ void AutoFocus::onFrame(const uint8_t *pixels, int w, int h, int stride, bool sc
 				return;
 			}
 			if (std::fabs(ph.disparity) <= kPdDone) {
-				/* 相位说合焦了：两侧各采一个点，用对比度精调（见 kPdConfirmRise） */
+				/* 相位判定合焦后，在两侧±kFineStep各采一点进行对比度精调（见kPdConfirmRise） */
 				bestPos_ = cur;
 				bestScore_ = score;
 				pdDonePos_ = cur;
 				pdConfirm_ = true;
 				/*
-				 * 精调只看相位结果附近新采的点：相位步进时留下的旧样本若正好落在
-				 * pdDonePos_ ± k·kFineStep 上，爬坡会把它当成已采过而不去，最后停在峰前一步。
+				 * 清空相位步进阶段遗留样本，避免其恰好落在pdDonePos_±k·kFineStep上
+				 * 导致精调误判已采样而提前停止。
 				 */
 				samples_.clear();
 				samples_[cur] = score;
@@ -729,11 +677,11 @@ void AutoFocus::onFrame(const uint8_t *pixels, int w, int h, int stride, bool sc
 		}
 	}
 
-	/* 每个采样点都打一行（pos + 分数）——"马达到底动没动 / 焦点落在哪"的客观证据。 */
+	/* 逐点记录位置与清晰度分数，便于标定与排障。 */
 	ALOGI("AF 采样 pos=%d 分数=%.1f（当前最佳 %d / %.1f）",
 	      cur, score, bestPos_, bestScore_);
 	samples_[cur] = score;
-	/* 精调的采样点也量一次相位：镜头可能停在这里，重扫的基准要用它（见 pdAt_） */
+	/* 精调采样点同步测量相位，供finishScan()插值计算重扫基准pdRef_ */
 	if (pdDonePos_ >= 0 && raw) {
 		const PhaseResult ph = measure();
 		if (trusted(ph))
@@ -763,7 +711,7 @@ void AutoFocus::onFrame(const uint8_t *pixels, int w, int h, int stride, bool sc
 		}
 	}
 
-	/* 取下一个【与当前位置不同】的探测点；粗扫走完就转到峰附近的细扫。 */
+	/* 取下一个不同于当前位置的探测点；粗扫结束后转入峰值附近细扫。 */
 	while (true) {
 		int target = -1;
 		while (sweepIdx_ < static_cast<int>(sweep_.size())) {
@@ -786,9 +734,8 @@ void AutoFocus::onFrame(const uint8_t *pixels, int w, int h, int stride, bool sc
 		}
 		if (pdConfirm_) {
 			/*
-			 * 精调相位的结果：两侧的点都采过了。三点平坦 ⇒ 对比度靠不住，停在相位的
-			 * 结果附近（finishScan() 仍按这三点的抛物线细调，最多半步：曲线真实但较平时
-			 * 它往真峰挪）；有峰 ⇒ 在最好的点附近细扫（下面 fineDone_ 的分支）。
+			 * 相位确认三点采样完毕：曲线平坦时保留相位结果并由finishScan()做三点抛物线微调；
+			 * 存在明显峰值时进入下方fineDone_分支继续向高分侧细扫。
 			 */
 			double hiS = 0.0, loS = 0.0;
 			bool first = true;
@@ -818,7 +765,7 @@ void AutoFocus::onFrame(const uint8_t *pixels, int w, int h, int stride, bool sc
 			ALOGI("AF contrast around the phase result %d rises %.3f: refining near %d",
 			      pdDonePos_, rise, bestPos_);
 		}
-		if (fineDone_) {   /* 细扫也走完 → 收敛到最佳点 */
+		if (fineDone_) {   /* 细扫完成，收敛至最佳点 */
 			/* A fine point won: go on outward in kFineStep steps until the
 			 * best point's neighbours on both sides are sampled, so that
 			 * finishScan() can fit the parabola. */
@@ -834,9 +781,8 @@ void AutoFocus::onFrame(const uint8_t *pixels, int w, int h, int stride, bool sc
 			}
 			if (pdDonePos_ >= 0) {
 				/*
-				 * 相位的结果经对比度确认过：合焦（抛物线细调在 finishScan()）。峰离
-				 * 相位的结果超过两个细扫步长时，相位对这个场景偏差大，它的读数不当真：
-				 * 之后不按相位重扫，只靠对比度。
+				 * 相位结果经对比度精调确认后合焦；若对比度峰偏离相位结果超过2个细扫步长，
+				 * 表明当前场景相位偏差过大，后续禁用相位重扫、仅依赖对比度。
 				 */
 				pdRescanOk_ = std::abs(bestPos_ - pdDonePos_) <= 2 * kFineStep;
 				ALOGI("AF contrast peak %d, phase result %d%s", bestPos_, pdDonePos_,
@@ -882,16 +828,15 @@ void AutoFocus::applyRegion(float x0, float y0, float x1, float y1, bool tap)
 
 	std::lock_guard<std::mutex> lk(m_);
 	if (std::equal(region, region + 4, region_)) {
-		/* 又变回了现在用的默认区域：搜索中记下的另一个倍数的默认区域作废 */
+		/* 恢复至当前默认区域时，作废搜索期间挂起的待切换默认区域 */
 		if (!tap && defaultRegion_)
 			hasPendingDefault_ = false;
 		return;
 	}
 	if (!tap && defaultRegion_) {
 		/*
-		 * 默认区域跟着变焦走（clearRegion() 每个请求都调）。数码变焦不改变
-		 * 物距，不必重新搜索，只换分数的基准；搜索进行中先不换，免得一次
-		 * 搜索的分数来自不同的区域，等下一个请求再换。
+		 * 默认区域随数码变焦更新（clearRegion()每请求调用）：变焦不改变物距，空闲时仅
+		 * 重置基准分数；搜索期间先暂存至pendingDefault_，避免单次搜索混用不同区域分数。
 		 */
 		if (scanning_) {
 			std::copy(region, region + 4, pendingDefault_);
@@ -901,10 +846,7 @@ void AutoFocus::applyRegion(float x0, float y0, float x1, float y1, bool tap)
 		std::copy(region, region + 4, region_);
 		hasPendingDefault_ = false;
 		refScore_ = -1.0;
-		/*
-		 * FocusFoM 按请求给的窗口统计：在途的几帧还按旧窗口，等它们过去再取基准，
-		 * 否则两块窗口的纹理差超过 kRescanRel 时会多重扫一次。
-		 */
+		/* FocusFoM按请求下发窗口统计，等待在途旧窗口帧排空后再取基准，防止误触发重扫。 */
 		settle_ = std::max(settle_, kSettleFrames);
 		return;
 	}
@@ -923,7 +865,7 @@ void AutoFocus::region(float out[4]) const
 
 /* Back to the default region is not a tap: a CONTINUOUS_VIDEO START during
  * that scan locks at once. */
-/* 默认区域取 (x0, y0)–(x1, y1)（变焦后的可见部分）中间的 70%。 */
+/* 默认区域取可见范围(x0, y0)–(x1, y1)中心70%。 */
 void AutoFocus::clearRegion(float x0, float y0, float x1, float y1)
 {
 	const float mx = (x1 - x0) * 0.15f, my = (y1 - y0) * 0.15f;
@@ -940,11 +882,7 @@ void AutoFocus::regionChanged(bool tap)
 		regionScan_ = tap;
 		regionAge_ = 0;
 	} else if (scanning_) {
-		/*
-		 * 已触发的搜索（AUTO 点按、连续模式 START 后）进行中换了区域（例如变焦后点按处
-		 * 移出、移回可见部分）：从头再搜，免得前后采样点的分数来自两块区域。触发与点按
-		 * 标记保留，搜完照样锁定。
-		 */
+		/* 已触发搜索进行中发生区域变化时从头重搜，避免混用两块区域的分数，同时保留触发与点按标记。 */
 		const bool wasTap = regionScan_;
 		startScan();
 		regionScan_ = wasTap || tap;
@@ -980,8 +918,8 @@ uint8_t AutoFocus::afState() const
 		return converged_ ? ANDROID_CONTROL_AF_STATE_FOCUSED_LOCKED
 				  : ANDROID_CONTROL_AF_STATE_NOT_FOCUSED_LOCKED;
 	}
-	/* 连续模式：状态机里只有 PASSIVE_* 与 *_LOCKED，没有 ACTIVE_SCAN。
-	 * 连续拍照收到 START 时若正在扫，按文档继续报 PASSIVE_SCAN，扫完直接进锁定态。 */
+	/* 连续模式状态机仅含PASSIVE_*与*_LOCKED（无ACTIVE_SCAN）；扫描中收到START时
+	 * 继续上报PASSIVE_SCAN，待扫描结束后直接进入锁定态。 */
 	if (scanning_)
 		return ANDROID_CONTROL_AF_STATE_PASSIVE_SCAN;
 	if (triggered_)
@@ -1002,17 +940,17 @@ void AutoFocus::setManualFocus(float diopters)
 	std::lock_guard<std::mutex> lk(m_);
 	if (!lens_ || !lens_->usable())
 		return;
-	/* 与搜索范围一致：低端以下镜头不动，高端到行程尽头会撞止位（见 kLensLow） */
+	/* 限制在有效搜索范围内，避开低端弹簧预压死区与高端止位（见kLensLow） */
 	const int lo = std::max(lens_->minPos(), kLensLow);
 	const int hi = std::min(lens_->maxPos(), kLensHigh);
 	if (hi <= lo)
 		return;
-	/* focusDistance() 的反函数 */
+	/* focusDistance()的反函数 */
 	const float t = std::clamp(diopters / kMinFocusDiopters, 0.0f, 1.0f);
 	const int pos = lo + static_cast<int>(std::lround(t * (hi - lo)));
 	if (pos != manualPos_) {
 		manualPos_ = pos;
-		/* 正在进行的移动改去新位置 */
+		/* 若当前正在分步移动，直接更新目标位置 */
 		if (moveTarget_ >= 0 && mode_ == Mode::Off)
 			moveTarget_ = pos;
 	}
@@ -1028,9 +966,8 @@ float AutoFocus::focusDistance() const
 	if (hi <= lo)
 		return 0.0f;
 	/*
-	 * 标称映射（UNCALIBRATED）：搜索范围的低端 = 无穷远（0 屈光度），高端 = 最近；范围外
-	 * （af.hold 钉住时可能）按端点报。声明为 UNCALIBRATED 后应用不该依赖它的绝对值，
-	 * 只要单调即可。
+	 * UNCALIBRATED标称映射：搜索范围下限对应无穷远（0屈光度），上限对应最近对焦距离，
+	 * 范围外（如调试固定）钳位至端点，保证单调性。
 	 */
 	const int pos = std::clamp(lens_->position(), lo, hi);
 	return kMinFocusDiopters * static_cast<float>(pos - lo) / static_cast<float>(hi - lo);

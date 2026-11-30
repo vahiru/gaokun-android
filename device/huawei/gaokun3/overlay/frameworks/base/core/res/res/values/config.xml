@@ -9,27 +9,15 @@
     <!--
       Render at 120 Hz instead of 60.
 
-      The panel has two modes and the *hardware* one already in use is 120 Hz
-      (SurfaceFlinger: activeMode vsyncRate=120.00 Hz, vsync period 8.33 ms).
-      What pinned the render rate to 60 was this framework default:
-      frameworks/base/core/res/res/values/config.xml:5870 ships
-      config_defaultRefreshRate = 60, and the scheduler duly configured itself
-      for 60 Hz work (app duration 16666682 ns, SF duration 15666682 ns).
+      The panel is already running in its 120 Hz hardware mode (vsync period
+      8.33 ms), but AOSP's config_defaultRefreshRate=60
+      (frameworks/base/core/res/res/values/config.xml) caps the scheduler at
+      60 Hz; Settings.System.peak_refresh_rate alone does not override the base
+      refresh rate.
 
-      ⚠️ Settings.System.peak_refresh_rate does NOT fix this — measured: setting
-      it to 120 left the scheduler durations at 16.67 ms. The base/default rate
-      is what governs, not the peak.
-
-      Pinning rather than using config_defaultPeakRefreshRate=120 with
-      config_defaultRefreshRate=0: the 60 Hz and 120 Hz modes sit in *different*
-      mode groups (group=2 and group=1), so moving between them is a full
-      non-seamless modeset rather than a seamless switch. Pinning the mode the
-      panel is already in avoids that entirely.
-
-      Cost is power: 120 Hz composites twice as often. Acceptable here because
-      the GPU is nowhere near loaded — under Genshin at maximum settings it
-      spends 91% of its time at its *lowest* 270 MHz step and peaks at 690 MHz.
-      To go back to 60, set this to 60 and rebuild.
+      Pinned directly rather than switching dynamically between 60 Hz and
+      120 Hz because the two modes are in different mode groups (group=2 vs
+      group=1), requiring a non-seamless modeset.
     -->
     <integer name="config_defaultRefreshRate">120</integer>
 
@@ -77,53 +65,18 @@
 
 
     <!--
-      TODO A0 的根因：这台机器从来没有过导航栏，于是手势导航的返回手势
-      在物理上就不存在。
-
-      实测（2026-08-24，桌面模式已关、navigation_mode=2 的干净状态）：
-        dumpsys window windows  → 窗口列表里【只有 StatusBar，没有 NavigationBar】
-        SysUiState              → hasNavigationBar=false
-        InsetsSource mandatorySystemGestures
-                                → frame=[0,0][1600,42] sideHint=TOP
-                                   —— 只有顶部一条，左右两侧没有任何手势区
-        mSystemGestureExclusion → SkRegion()（空，不是被应用屏蔽掉的）
-
-      手势导航的返回处理器（SystemUI 的 EdgeBackGestureHandler）是随
-      NavigationBar 组件创建的。没有导航栏 ⇒ 没有处理器 ⇒ 也没有左右手势
-      inset，边缘往里滑什么都不会发生。
-
-      AOSP 的默认值是 false（core/res/res/values/config.xml:2771，注释说
-      "in the future this may be autodetected"）—— 那是给有实体按键的机器
-      准备的。本机没有实体导航键，必须自己声明。我们此前【从未声明过】。
-
-      ⚠️ 之前 A0 一直挂着"假说未证实"，怀疑是桌面模式的 freeform 窗口。
-      那个假说是错的：桌面模式已经关了、窗口是 fullscreen，手势照样没有。
-
-      ★ Lineage 不覆盖这一项（逐名核对过 vendor/lineage 的 common overlay），
-      所以设备 overlay 在这里是有效的。
+      启用虚拟导航栏：AOSP默认config_showNavigationBar为false（frameworks/base/core/res/res/values/config.xml），
+      本机无实体导航键，未开启时SystemUI不会创建NavigationBar与EdgeBackGestureHandler，导致返回手势失效。
+      vendor/lineage的common overlay未覆盖此项。
     -->
     <bool name="config_showNavigationBar">true</bool>
 
     <!--
-      ★ NTP 服务器（TODO B22，#122）。AOSP 默认只有 ntp://time.android.com
-      （core/res/res/values/config.xml:2787），它在国内不可达 —— 2026-09-24 设备上实测：
-        cmd network_time_update_service force_refresh      → false
-        settings put global ntp_server ntp.aliyun.com 后再刷 → true，时钟当场纠正 41 分钟
-      而 mLastAutoSystemClockTimeSet=null（这次开机从没同步成功过）。
-
-      LineageOS 其实给中国配了服务器，但放在 values-mcc460 里
-      （vendor/lineage/overlay/common/frameworks/base/core/res/res/values-mcc460/config.xml:25）
-      —— 要插着国内 SIM 才生效，本机没有基带，永远落不到那份。
-
-      框架按列表顺序挨个试、失败就试下一个，成功的那个下次排最前
-      （core/java/android/util/NtpTrustedTime.java:350-366）—— 但只在本次开机内有效，每次开机又从头排。
-      ★ 2026-10-04 起 ntp.aliyun.com 排第一（v1.0 计划 NET-12）：原来 time.android.com 在前，国内每轮对时
-        都要先在它上面耗掉一个超时（mTimeout=PT5S）。那次开机从连上网到第一次对时成功用了 7 分 12 秒，
-        前 5 轮全失败（同期在做 #16 的挂起测试、网络 id 100→122 换个不停，混杂因素没排除），成功的是 aliyun。
-        time.android.com 挪到第二：国外用户若连不上 aliyun，多等的也只是一个超时（见下面 config_ntpTimeout），随后本次开机就排到最前。
-        ⚠️ aliyun 在海外的可达性没有实测过（开发机在国内、走代理，测不出来）。
-      ⚠️ 设置项 ntp_server 优先于这里（NtpTrustedTime.java:647-653）；开发机上手动设过的话，
-         验证这份覆盖前先 settings delete global ntp_server。
+      NTP服务器列表：AOSP默认仅配置ntp://time.android.com（中国大陆不可达），而LineageOS的
+      values-mcc460覆盖依赖国内SIM卡，无基带设备不会生效。
+      NtpTrustedTime（core/java/android/util/NtpTrustedTime.java）按序尝试并在本次开机内将最近成功的服务器置顶；
+      将ntp.aliyun.com置于首位可避免国内首次对时等待超时，同时保留time.android.com作为次选。
+      注：Settings.Global.ntp_server优先级高于本配置。
     -->
     <string-array translatable="false" name="config_ntpServers">
         <item>ntp://ntp.aliyun.com</item>
@@ -133,26 +86,16 @@
     </string-array>
 
     <!--
-      ★ 对时失败后一直按短间隔重试，不再"失败 3 次就等 18 小时"（v1.0 计划 NET-12 复核）。
-      2026-10-04 实机 dumpsys network_time_update_service：mNormalPollingIntervalMillis=64800000（18 h）、
-      mShortPollingIntervalMillis=60000、mTryAgainTimesMax=3；PT4M8S 那次第 4 连败后 mTryAgainCounter 归 0、
-      下次对时排到 PT18H3M54S —— 那次能在 7 分钟对上，只是挂起测试又触发了几次 "network available"。
-      网络一直稳的普通用户若前几轮都失败（DNS 还没就绪之类），时钟可能 18 小时不校，而本机 RTC 本来就会漂（B22：慢过 41 分钟）。
-
-      依据（本机 services.jar 反汇编，源码行号待构建机核实）：NetworkTimeUpdateService.<init> 用
-      Resources.getInteger(0x010e010e) 读本项（framework-res.apk 里 0x010e010e = config_ntpRetry，
-      0x010e010c / 0x010e010d = config_ntpPollingInterval / config_ntpPollingIntervalShorter）；
-      EngineImpl.refreshAndRescheduleIfRequired 在失败时：mTryAgainTimesMax < 0 ⇒ mTryAgainCounter 固定为 1、
-      下次按短间隔（60 s）；否则计数超过上限就归 0、改按 18 h。成功一次计数即归 0，回到 18 h 的正常周期。
-      代价：只在"对时一直失败"时每分钟发一轮 NTP 请求；排程用的闹钟类型是 3（ELAPSED_REALTIME，不唤醒），
-      睡着时不会因此醒来，但到点后由之后的某次唤醒带着跑一轮，这一轮全程持唤醒锁（见下面 config_ntpTimeout）。
+      对时失败后保持短间隔（60s）持续重试，直至成功一次再恢复18h正常周期
+      （NetworkTimeUpdateService的EngineImpl.refreshAndRescheduleIfRequired在mTryAgainTimesMax<0时
+      不会于3次失败后回退至18h，避免开机早期DNS未就绪导致RTC漂移长期未校正）。
+      使用非唤醒ELAPSED_REALTIME闹钟，休眠期间不会主动唤醒设备。
     -->
     <integer name="config_ntpRetry">-1</integer>
 
     <!--
-      每个 NTP 地址的超时，默认 5 s。对时失败时一轮要把解析出的地址逐个试完，全程持 PARTIAL 唤醒锁。
-      连着没有互联网、域名又能解析的 Wi-Fi 时，每一轮都要等满所有超时。2 s 把这样的一轮缩短到约五分之二。
-      代价：没有地址在 2 s 内回复、但有地址能在 5 s 内回复的网络（原来对得上），现在每一轮都会失败。
+      单个NTP地址超时（默认5s）。每轮对时全程持有PARTIAL唤醒锁并逐一尝试解析地址，
+      缩短至2s可减少无外网但可解析域名场景下的持锁耗时。
     -->
     <integer name="config_ntpTimeout">2000</integer>
 
@@ -231,19 +174,18 @@
     </integer-array>
 
     <!--
-      按应用设置宽高比（设置 → 应用 → 宽高比），包括"全屏"选项，让锁定竖屏的手机应用可以铺满横屏。
+      按应用设置宽高比（设置->应用->宽高比），含“全屏”选项，使锁定竖屏的应用可铺满横屏。
 
-      内屏的ignoreOrientationRequest采用平台的大屏默认值：最小宽度不小于600dp时为true
-      （DisplayContent.getIgnoreOrientationRequest()）。屏幕方向跟随加速度计或用户锁定的方向，请求竖屏的应用改为
-      在当前方向中居中显示。横屏请求（frameworks-base/0008，自然方向为横屏时），以及nosensor、locked、sensor、
-      fullSensor和按应用豁免的请求，仍会改变屏幕方向（DisplayArea.shouldIgnoreOrientationRequest()）。
-      宽高比选项，以及"全屏"对应用方向的覆盖，只在ignoreOrientationRequest为true时生效
+      内屏ignoreOrientationRequest采用平台大屏默认值（最小宽度>=600dp时为true，见
+      DisplayContent.getIgnoreOrientationRequest()）：屏幕方向跟随传感器或用户锁定方向，竖屏请求改为居中显示；
+      横屏请求（自然方向为横屏，见frameworks-base/0008）及nosensor/locked/sensor/fullSensor等仍可旋转屏幕
+      （DisplayArea.shouldIgnoreOrientationRequest()）。宽高比及“全屏”覆盖仅在ignoreOrientationRequest为true时生效
       （AppCompatAspectRatioOverrides.shouldEnableUserAspectRatioSettings()、
       AppCompatOrientationPolicy.overrideOrientationIfNeeded()）。
 
-      不要在vendor/etc/display_settings.xml中为内屏写ignoreOrientationRequest，写true也不行：
-      DisplayContent.setIgnoreOrientationRequest()会把与初始值false不同的值存入/data/system/display_settings.xml，
-      之后的版本再修改这一项不会生效。
+      切勿在vendor/etc/display_settings.xml中为内屏写入ignoreOrientationRequest：
+      DisplayContent.setIgnoreOrientationRequest()会将非false值持久化至/data/system/display_settings.xml，
+      导致后续版本更新无法修改此项。
     -->
     <bool name="config_appCompatUserAppAspectRatioSettingsIsEnabled">true</bool>
     <bool name="config_appCompatUserAppAspectRatioFullscreenIsEnabled">true</bool>

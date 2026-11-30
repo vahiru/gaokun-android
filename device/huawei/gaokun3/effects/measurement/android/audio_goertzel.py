@@ -38,7 +38,7 @@ FULL_SCALE = 32768.0
 
 
 # --------------------------------------------------------------------------
-# 输出：Windows 控制台编码兜底
+# 输出：Windows控制台编码回退
 # --------------------------------------------------------------------------
 def _setup_stdio(ascii_only=False):
     """PowerShell 5.1 + 老版 conhost 的管道编码可能是 cp936，中文/制表符
@@ -73,7 +73,7 @@ def make_tone(path, seconds=3.0, freq=TONE_HZ, fs=FS, amp=0.5, next_step=True):
             a = (n - i) / fade
         v = int(FULL_SCALE * amp * a * math.sin(2 * math.pi * freq * i / fs))
         v = max(-32768, min(32767, v))
-        frames += struct.pack("<hh", v, v)          # 双声道：PCM 1 要求 stereo
+        frames += struct.pack("<hh", v, v)          # 双声道：PCM1要求立体声
 
     with wave.open(path, "wb") as w:
         w.setnchannels(2)
@@ -171,7 +171,7 @@ def trim_edges(samples, fs, head_ms=300.0, tail_ms=100.0):
     """
     a = int(fs * head_ms / 1000.0)
     b = len(samples) - int(fs * tail_ms / 1000.0)
-    if b - a < int(fs * 0.05):      # 文件太短，裁了就没了 → 不裁
+    if b - a < int(fs * 0.05):      # 时长过短时跳过裁剪
         return samples, False
     return samples[a:b], True
 
@@ -190,7 +190,7 @@ def diagnose(fs, mono, path):
                 "MultiMedia4 Mixer VA_CODEC_DMA_TX_0 是否为 1、"
                 "VA DEC0/DEC1 MUX 是否为 VA_DMIC。")
 
-    if peak < 1.0 / FULL_SCALE:      # 连 1 LSB 都不到
+    if peak < 1.0 / FULL_SCALE:      # 低于1LSB
         return ("幅度低于 1 LSB（%.6f）" % (peak * FULL_SCALE),
                 "麦克风增益为 0 或被静音。检查 VA_DEC0/DEC1 Volume。")
 
@@ -235,13 +235,13 @@ def analyze_dir(d, freq, head_ms=300.0, tail_ms=100.0):
         r = rms_dbfs(cut)
         pk = peak_dbfs(cut)
 
-        # 原始峰值远高于裁剪后峰值 → 首尾有瞬态（PA 上电爆音），不是削顶
+        # 原始峰值显著高于裁剪后峰值表明首尾存在PA上电瞬态，而非稳态削顶
         if (trimmed and raw_peak is not None and pk is not None
                 and raw_peak - pk > 6.0):
             popped.append((f, raw_peak, pk))
 
         rows.append((f, g, r, pk, fs, len(mono) / fs))
-        # 只要 Goertzel 或 RMS 拿不到值，就诊断
+        # 当Goertzel或RMS无法计算时输出诊断信息
         if g is None or r is None:
             why, fix = diagnose(fs, cut, p)
             bad.append((f, why, fix))
@@ -301,7 +301,7 @@ def analyze_dir(d, freq, head_ms=300.0, tail_ms=100.0):
     print(" " + "-" * 62)
     print(" %-18s %10s %9s %9s %10s" % ("", "dBFS", "", "", "dB"))
 
-    # 排序：按 440 Hz 电平从高到低
+    # 按目标频点电平降序排列
     ranked = sorted(good, key=lambda x: -x[1])
     if len(ranked) > 1:
         print("")
@@ -310,7 +310,7 @@ def analyze_dir(d, freq, head_ms=300.0, tail_ms=100.0):
             name = f[:-4] if f.lower().endswith(".wav") else f
             print("   %d. %-18s %6.1f dBFS" % (i, name, g))
 
-    # 削顶检查（用裁剪后的峰值，避免 PA 爆音误报）
+    # 使用裁剪后峰值做削顶检查，避免PA上电爆音误报
     clipped = [f for f, g, r, pk, fs, dur in rows if pk is not None and pk > -0.5]
     if clipped:
         print("")
@@ -318,7 +318,7 @@ def analyze_dir(d, freq, head_ms=300.0, tail_ms=100.0):
         for f in clipped:
             print("     - %s" % f)
 
-    # PA 上电爆音提示（说明为什么原始峰值是 -0.0 dBFS）
+    # 输出PA上电爆音提示（解释原始峰值接近0dBFS的原因）
     if popped:
         print("")
         print(" [i] 检测到起流爆音（已自动掐掉首尾，以下为裁剪前后峰值）：")

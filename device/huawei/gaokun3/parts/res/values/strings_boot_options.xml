@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 启动选项页（BootOptionsActivity）与双系统相关通知（BootEntryNotifier）的字符串。统一启动入口 S15，2026-10-05。
-     单独一个文件：不和别的页面的 strings.xml 抢同一段。 -->
+<!-- 启动选项页（BootOptionsActivity）与双系统相关通知（BootEntryNotifier）字符串资源，独立分文件便于维护。 -->
 <resources>
     <string name="boot_options_title">Startup options</string>
     <string name="boot_options_summary">Restart to Windows, default system, boot menu</string>
@@ -28,7 +27,7 @@
         <item>windows</item>
     </string-array>
 
-    <!-- BootEntryNotifier：入口记下的双系统事件 -->
+    <!-- BootEntryNotifier：统一启动入口上报的双系统事件 -->
     <string name="boot_entry_intent_dropped_title">Windows was not started</string>
     <string name="boot_entry_intent_dropped_text">Android had something to finish first (for example a system update, or the last start-up did not complete), so this start-up went to Android. Please choose “Restart to Windows” again.</string>
     <string name="boot_entry_default_reset_title">The default system was reset to Android</string>

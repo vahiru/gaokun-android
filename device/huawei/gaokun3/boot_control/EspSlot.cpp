@@ -37,8 +37,8 @@ namespace {
 // sanitizes that to EFI_system_partition (system/core/init/devices.cpp,
 // SanitizePartitionName). Both names are labeled gaokun3_esp_block_device in
 // sepolicy/file_contexts. Anything else falls through to the content probe
-// below, which cannot work under enforcing: the node is then generic
-// block_device, and domain.te:705 forbids opening that.
+// below, which cannot work under enforcing because generic block_device nodes
+// cannot be opened (domain.te neverallow).
 constexpr const char* kEspDevices[] = {"/dev/block/by-name/esp",
                                        "/dev/block/by-name/EFI_system_partition"};
 constexpr const char* kMountPoint = kEspRoot;
@@ -46,24 +46,17 @@ constexpr char kLoaderConf[] = "/mnt/gaokun3_esp/loader/loader.conf";
 
 // The BLS entry filenames are prefixed with the systemd machine-id, which this
 // HAL has no business knowing. systemd-boot accepts a glob in `default`, so we
-// write a pattern and stay independent of it.
-//
-// ★ 统一启动入口：这个通配同时匹配 gk3boot 的 efi 条目 gk3boot-android-<x>[+N].conf
-//   与上一版入口 gk3prev-android-<x>.conf。这是【设计如此】，不用改：它们的 sort-key（0gk3 / 0gk3prev）
-//   排在直连条目（zandroid<x>）前面，systemd-boot 按排序取第一个匹配 ⇒ 正常走 gk3boot，入口计数用完
-//   （排到最后）时才落到直连条目（tools/gk3boot/README.md）。default 里的字母从此只决定
-//   "回落时走哪一槽的直连条目"；真正选槽的是 gk3boot 读 misc。
+// write a pattern and stay independent of it. This glob also intentionally
+// matches gk3boot/gk3prev entries: their sort-key (0gk3 / 0gk3prev) sorts ahead
+// of direct entries (zandroid<x>), so systemd-boot prefers gk3boot and falls
+// back to the slot's direct entry if boot counting is exhausted.
 std::string DefaultLineForSlot(int slot) {
     return std::string("default *-android-") + (slot == 0 ? "a" : "b") + ".conf";
 }
 
-// 2026-09-14: a user with a hand-partitioned dual-boot disk had no PARTLABEL on
-// the ESP (only a vfat volume label), so /dev/block/by-name/esp did not exist
-// and every OTA failed in postinstall — and would have failed here next. Fall
-// back to finding the ESP by *content*: the only vfat partition that carries
-// loader/entries/*-android-*.conf is ours (a Windows ESP has no such entries).
-// ⓘ 2026-10-05：gk3boot / gk3prev 条目也匹配这个通配 —— 它们同样是我们写的，用来"认 ESP"没问题，不排除
-//   （gk3boot 条目不会脱离直连条目单独存在：它的 fail-open 要指向直连条目）。
+// Hand-partitioned dual-boot disks may lack a matching PARTLABEL on the ESP,
+// so fall back to probing vfat partitions for loader/entries/*-android-*.conf
+// (which matches both direct and gk3boot/gk3prev entries created by Android).
 constexpr char kProbeMountPoint[] = "/mnt/gaokun3_esp_probe";
 
 bool HasAndroidEntries(const std::string& root) {
@@ -78,10 +71,9 @@ bool HasAndroidEntries(const std::string& root) {
     return found;
 }
 
-// ★ 2026-10-06（D5，enforcing 下装 dev.10 踩的）：ESP 已经 rw 挂在别处时（开发脚本 install-ota-local.sh 当时就挂着；
-//   用户手动挂、或另一个 HAL 调用正挂着也一样），vfat 再 ro 挂会 EBUSY（超级块已是 rw）⇒ 原来直接判"不是我们的 ESP"。
-//   这时到 /proc/mounts 里找它现有的挂载点，就地看 loader/entries。只认 /proc/mounts 第一列与 dev 字面相同、或同为
-//   by-name 链接解析后的同一个节点（realpath）。
+// If the ESP is already mounted rw elsewhere, a secondary ro mount returns
+// EBUSY on vfat because the superblock is rw. Inspect the existing mount point
+// from /proc/mounts (matching either literal path or resolved realpath).
 std::string ExistingMountOf(const std::string& dev) {
     char real_dev[PATH_MAX];
     if (!realpath(dev.c_str(), real_dev)) return "";
@@ -126,8 +118,8 @@ std::string FindEspDevice() {
     }
     LOG(WARNING) << "no by-name ESP candidate holds loader/entries/*-android-*.conf; probing vfat partitions by content"
                  << " (fails under enforcing: those nodes are generic block_device)";
-    // ★ 2026-10-06：enforcing 下这个目录读不了（通用 block_device，domain.te:705）。原来这里直接 return ""，
-    //   连下面"信名字"的最后一招都走不到 ⇒ SetActiveBootSlot 失败、整个 OTA 判失败。读不了就当扫不到，照样往下走。
+    // Under enforcing, /dev/block cannot be opened (generic block_device); do not
+    // return early so we still reach the named-device fallback below.
     DIR* d = opendir("/dev/block");
     std::string result;
     if (!d) PLOG(WARNING) << "opendir /dev/block (expected under enforcing)";
@@ -142,9 +134,9 @@ std::string FindEspDevice() {
         if (LooksLikeOurEsp(dev)) { result = dev; break; }
     }
     if (d) closedir(d);
-    // Last resort, the pre-2026-09-14 behaviour: trust the name. by-name/esp is
-    // what a wipe install creates, so an empty loader/entries there is more
-    // likely a damaged ESP than a wrong one.
+    // Last resort: trust the by-name candidate. by-name/esp is what a wipe
+    // install creates, so an empty loader/entries there is more likely a
+    // damaged ESP than a wrong partition.
     if (result.empty() && named) {
         LOG(WARNING) << "content probe found nothing; falling back to " << named;
         return named;
@@ -154,7 +146,7 @@ std::string FindEspDevice() {
     return result;
 }
 
-// 挂载点与探测挂载点都是进程内共享的（见 EspSlot.h 里 MountedEsp 的说明）。
+// 挂载点与探测挂载点在进程内共享（参见EspSlot.h中MountedEsp的说明）。
 std::mutex& EspMutex() {
     static std::mutex m;
     return m;

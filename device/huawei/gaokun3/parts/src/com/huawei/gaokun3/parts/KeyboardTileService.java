@@ -1,14 +1,13 @@
 /*
- * 控制中心（快捷设置）里的磁吸键盘开关。
+ * 控制中心（快捷设置）磁吸键盘开关。
  *
- * 与「设置 → 已连接的设备」里的开关条目（KeyboardProvider）改同一个属性persist.sys.gaokun3.keyboard，
- * 真正动硬件的是init触发器和/vendor/bin/gaokun3-keyboard.sh，两个入口不需要互相同步状态。
- * 切换后通知设置刷新开关：设置页开着时下拉控制中心切换，页面上的开关也跟着变。
+ * 与“设置→已连接的设备”中的开关条目（KeyboardProvider）读写同一属性persist.sys.gaokun3.keyboard，
+ * 实际硬件控制由init触发器与/vendor/bin/gaokun3-keyboard.sh完成。切换后通知设置刷新开关状态，
+ * 使设置页打开期间下拉控制中心切换时同步更新。
  *
- * 类名不能改：用户加到控制中心的磁贴按组件名记录，改名后磁贴会从控制中心消失。
- * rro/Gaokun3SystemUIQsOverlay让SystemUI在完成开机向导后把磁贴加到控制中心末尾，每个用户只加一次，
- * 此后用户移除也不再加回。那里写的是「包名/.类名」形式的磁贴字符串，SystemUI按这个字符串判断磁贴
- * 是否已经添加过：改类名时要一起改，改名后的磁贴会再被添加一次。
+ * 类名不可变更：已添加至控制中心的磁贴按组件名记录，改名会导致磁贴消失。
+ * rro/Gaokun3SystemUIQsOverlay配置SystemUI在完成开机向导后将磁贴自动追加至控制中心末尾
+ * （每用户仅一次，移除后不恢复），其“包名/.类名”标识需与此处保持一致。
  */
 package com.huawei.gaokun3.parts;
 

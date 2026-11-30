@@ -1,12 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- gaokun3 自带的 tablet_core_hardware.xml（v1.0 HW-7）。
-     来源：frameworks/native/data/etc/tablet_core_hardware.xml（LineageOS lineage-23.2 的上游副本，
-     与 1.0.0-dev.1 实机 /vendor/etc/permissions/tablet_core_hardware.xml 逐字节相同），只删了 compass 一行。
-     ⚠️ 不能整份不要：AppWidgetService 等系统服务靠这里的 android.software.* 才启动（device.mk 的注释）。
-     ⚠️ 构建机上核对：diff <(grep -v sensor.compass frameworks/native/data/etc/tablet_core_hardware.xml) 本文件
-        除这两段注释外应当一致 —— 上游以后加了 feature 要同步过来。
-     ✅ 2026-10-25 A17：crDroid 17.0 的上游那份与 16.0 逐字相同（构建机 frameworks/native `git diff crdroid/16.0 HEAD` 为空），
-        与 refs/a17/frameworks/native/data/etc/tablet_core_hardware.xml 比对也只差 compass 一行。 -->
+<!-- 源自上游frameworks/native/data/etc/tablet_core_hardware.xml，仅移除android.hardware.sensor.compass。
+     本文件不可省略（AppWidgetService等系统服务依赖其中的android.software.*声明）；上游新增feature时须同步更新。 -->
 <!-- Copyright (C) 2010 The Android Open Source Project
 
      Licensed under the Apache License, Version 2.0 (the "License");
@@ -37,10 +31,8 @@
     <feature name="android.hardware.audio.output" />
     <feature name="android.hardware.location" />
     <feature name="android.hardware.location.network" />
-    <!-- gaokun3（2026-10-05）：删掉了 android.hardware.sensor.compass。
-         本机没有磁力计（docs/dev/sensors-ssc-protocol.md：sensorservice 只有 SH3001 加速度计 / 陀螺仪），
-         声明了指南针，指南针 / AR 类应用能装、打开却拿不到磁力计。陀螺仪另由
-         android.hardware.sensor.gyroscope.xml 声明（device.mk）。 -->
+    <!-- 移除android.hardware.sensor.compass：本机无磁力计（仅具备SH3001加速度计与陀螺仪，见
+         docs/dev/sensors-ssc-protocol.md）；陀螺仪另由device.mk中的android.hardware.sensor.gyroscope.xml声明。 -->
     <feature name="android.hardware.sensor.accelerometer" />
     <feature name="android.hardware.bluetooth" />
     <feature name="android.hardware.touchscreen" />

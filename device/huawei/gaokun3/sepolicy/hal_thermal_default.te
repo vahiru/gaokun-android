@@ -1,33 +1,14 @@
-# 自研温控HAL（thermal/Thermal.cpp）：读取/sys/class/thermal，并按性能模式改写板载热敏电阻温区的降频点。
-#
-# 证据：2026-09-18 实机 dmesg，35 条
-#   scontext=u:r:hal_thermal_default:s0 tcontext=u:object_r:sysfs:s0 tclass=file
-#   path="/sys/devices/virtual/thermal/thermal_zone0/temp" { getattr open read }
-#
-# ★ 又一次"标签对了就好"——但这次【只标不够】，两件事都要做：
-#   ① AOSP 有 sysfs_thermal 这个公共类型（public/file.te:171），却【没给它写
-#      genfscon】：手机 SoC 的温区路径各家不同，AOSP 把标注留给设备树。
-#      本机真实 inode 在 /sys/devices/virtual/thermal 下（/sys/class/thermal
-#      是符号链接目录，SELinux 标的是真实 inode —— #77 的教训），
-#      两处都标，写法照抄 AOSP 对 wakeup 的做法（genfs_contexts:138 与 :151）。
-#      标注在 sepolicy/genfs_contexts 里。
-#   ② 读规则要自己写：核心策略里只有 system_server（system_server.te:479-480）
-#      与 recovery（recovery.te:151）有 sysfs_thermal 的规则，
-#      hal_thermal_default 一条都没有（vendor/hal_thermal_default.te 只有域定义）。
-#
-# ⚠️ HAL 是 opendir("/sys/class/thermal") 再逐个 zone 读 temp/type，所以 dir 与
-#    file 都要 —— r_dir_file 一次给全。
+# 自研温控HAL（thermal/Thermal.cpp）权限扩展：读取/sys/class/thermal，并按性能模式调整板载热敏电阻温区降频点。
+
+# 温区目录与文件读取：AOSP仅向system_server与recovery授予sysfs_thermal读权限，hal_thermal_default需显式授予（路径标注见genfs_contexts）。
 r_dir_file(hal_thermal_default, sysfs_thermal)
 
-# 性能模式：改写板载热敏电阻温区的降频点（trip_point_*_temp，同为sysfs_thermal；DAC由
-# ueventd.gaokun3.rc交给system组，只放开了trip 0/1，cooling device等其余节点仍是0644 root），
-# 读电源适配器是否接入（gaokun-ec-adapter的online，sysfs_batteryinfo，见genfs_contexts里
-# EC power_supply那条），读init从persist.sys.gaokun3.perf_mode转写的vendor.gaokun3.perf_mode。
-# 在强制模式下，这是唯一能写sysfs_thermal的非root进程。
+# 性能模式调节：改写板载热敏电阻温区的降频点（trip_point_*_temp，DAC经ueventd.gaokun3.rc仅向system组开放trip 0/1，其余节点保持0644 root），
+# 读取电源适配器在线状态（gaokun-ec-adapter，sysfs_batteryinfo）与init镜像的vendor.gaokun3.perf_mode。
+# 强制模式下本域是唯一可写sysfs_thermal的非root进程。
 allow hal_thermal_default sysfs_thermal:file w_file_perms;
 r_dir_file(hal_thermal_default, sysfs_batteryinfo)
 get_prop(hal_thermal_default, vendor_gaokun3_prop)
 
-# 按电源状态通过Power HAL的扩展接口开关AC_POWER模式。IPowerExt是挂在IPower上的另一个binder对象，
-# 与IPower同在hal_power_default进程中。
+# 按电源状态经Power HAL扩展接口IPowerExt（与IPower同属hal_power_default进程）开关AC_POWER模式。
 hal_client_domain(hal_thermal_default, hal_power)

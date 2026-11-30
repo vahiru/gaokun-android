@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Material的speed（仪表盘）图标，给「电池」页的性能模式条目用（理由同ic_keyboard.xml）。 -->
+<!-- Material的speed（仪表盘）图标，用于“电池”页的性能模式条目。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"

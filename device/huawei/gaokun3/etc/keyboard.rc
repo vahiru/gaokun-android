@@ -1,11 +1,5 @@
-# 磁吸键盘开关。UI 侧只需要设置这个属性，剩下的交给 init 触发器。
-#
-# ★ 用 persist.sys.* 前缀是【故意的】：它的属性上下文是 system_prop，
-#   系统应用（Settings，uid system）可以直接 SystemProperties.set()。
-#   换成 persist.vendor.* 或自定义前缀，Settings 就写不了，还得再造一个服务。
-#
-# ⚠️ 默认不设 = 键盘开着。只有显式设成 0 才会关 —— 失败方向永远选"键盘可用"，
-#    否则一个写坏的属性就能把用户唯一的输入设备锁死。
+# 磁吸键盘开关。使用persist.sys.*前缀（system_prop），使Settings/Parts（system_app）
+# 可直接调用SystemProperties.set()；属性未设置时默认启用，仅显式设为0时禁用（故障安全）。
 
 service gaokun3_kbd_on /vendor/bin/gaokun3-keyboard.sh on
     user root
@@ -25,15 +19,12 @@ on property:persist.sys.gaokun3.keyboard=1
 on property:persist.sys.gaokun3.keyboard=0
     start gaokun3_kbd_off
 
-# 开机时如果属性是 0，把状态补上（属性触发器在 init 早期不会重放）
+# 开机补设：属性触发器在init早期不会重放。
 on boot && property:persist.sys.gaokun3.keyboard=0
     start gaokun3_kbd_off
 
-# v1.0 DISP-15 / HW-11（2026-10-05）：开关关着时键盘盖拔下再插回，内核新建的 input 设备 inhibited 默认 0
-# ⇒ 键盘又能用了。Parts 的 KeyboardReplugWatcher 看到这把键盘的新设备，就设 sys.gaokun3.keyboard.replug
-# （值是时间戳，每次都不同），这里再关一次。
-# sys.* 是 system_prop（system/sepolicy/private/property_contexts:23），Parts（system_app）可写
-# （private/system_app.te:43）；vendor_init 读得到它（sepolicy/vendor_init.te 的 get_prop(vendor_init, system_prop)），
-# 这条 vendor rc 里的触发器不会被当成 unexported 丢掉。
+# 禁用状态下重新插拔键盘时，内核新建的input设备默认inhibited=0；
+# Parts的KeyboardReplugWatcher检测到新设备后写入递增时间戳至sys.gaokun3.keyboard.replug
+# （system_prop，system_app可写、vendor_init经sepolicy/vendor_init.te可读），触发重新禁用。
 on property:sys.gaokun3.keyboard.replug=* && property:persist.sys.gaokun3.keyboard=0
     start gaokun3_kbd_off

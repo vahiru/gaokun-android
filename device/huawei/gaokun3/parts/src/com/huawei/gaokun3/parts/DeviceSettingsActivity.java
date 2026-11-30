@@ -1,18 +1,18 @@
 /*
- * 「MateBook E Go设置」页：注入到设置首页通知、提示音和振动所在的分组中，紧跟在「crDroid设置」后面，
- * 把本应用注入到设置各处的条目集中列出，便于发现（res/xml/device_settings_prefs.xml）。
+ * “MateBook E Go设置”页：注入到设置首页通知、提示音和振动所在的分组中，紧跟在“crDroid设置”后面，
+ * 将本应用注入到设置各处的条目集中列出，便于发现（res/xml/device_settings_prefs.xml）。
  *
- * 首页条目的位置由manifest里的meta-data决定：com.android.settings.group_key指向首页的
+ * 首页条目的位置由manifest中的meta-data决定：com.android.settings.group_key指向首页的
  * top_level_personalize_category分组，com.android.settings.order为-55，排在crDroid设置（-60）与
  * 通知（-50）之间。首页的注入项直接使用这个order（首页没有占位条目，不加偏移）。
  *
- * 原有的条目都保留在原处。页面类条目以intent打开原有的activity；磁吸键盘、防误触模式、性能模式
- * 与两个「为游戏自动…」开关在这里直接读写，与设置里的开关条目改同一个属性（各Provider的isEnabled()/setEnabled()），
- * 改完通知设置刷新对应的开关条目。控制中心的磁贴改动属性后也会发出同一通知，本页监听这些URI，
- * 下拉控制中心切换时开关随即更新。桌面模式开关只在本页和控制中心的磁贴中提供，读写
- * Settings.Secure中的一项（DesktopModeSetting），本页直接监听这项设置。
+ * 原有条目均保留在原处。页面类条目以intent打开原有的activity；磁吸键盘、防误触模式、性能模式
+ * 与两个“为游戏自动…”开关在此直接读写与对应设置条目相同的属性（各Provider的isEnabled()/setEnabled()），
+ * 修改后通知设置刷新对应开关条目。控制中心磁贴修改属性后也会发出同一通知，本页监听这些URI，
+ * 下拉控制中心切换时开关随即更新。桌面模式开关仅在本页和控制中心磁贴中提供，读写
+ * Settings.Secure中的一项（DesktopModeSetting），本页直接监听该设置。
  *
- * 启动选项与BootOptionsActivity一样，只在该activity已启用时显示（BootEntryNotifier按HAL导出的属性启用）。
+ * 启动选项与BootOptionsActivity一致，仅在该activity已启用时显示（BootEntryNotifier按HAL导出的属性启用）。
  */
 package com.huawei.gaokun3.parts;
 

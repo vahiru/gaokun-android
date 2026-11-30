@@ -1,6 +1,4 @@
-# 亮度 HAL。跑 system:system —— 它只需要写 /sys/class/backlight/*/brightness，
-# 那个节点由 init.gaokun3.rc 的 `on boot` chown 给 system。
-# ⚠️ 别跑 root：这个进程只做一件很小的事，没有理由拿全权限。
+# 亮度HAL：以system权限运行，仅写入由init.gaokun3.rc（on boot）授权给system的背光节点。
 service vendor.light-gaokun3 /vendor/bin/hw/android.hardware.light-service.gaokun3
     class hal
     user system

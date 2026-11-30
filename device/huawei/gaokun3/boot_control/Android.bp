@@ -17,9 +17,9 @@
 //   mirror the slot change into loader.conf whenever it happens. See
 //   EspSlot.cpp for the mirroring, and BootControl.cpp for where it hooks in.
 //
-// ★ 统一启动入口：另有一个开机完成线程（Gk3Boot.cpp）—— bless gk3boot 的条目、
-//   清 misc 里 GK3 记录的 boot_streak、导出事件给 Parts、按 persist.vendor.gaokun3.gk3boot 部署入口。
-//   设计见 tools/gk3boot/README.md。
+// Additional boot-completed and request workers (Gk3Boot.cpp) handle gk3boot
+// entry blessing, GK3 record maintenance in misc, event export, and entry
+// reconciliation (see tools/gk3boot/README.md).
 //
 
 cc_binary {
@@ -48,8 +48,7 @@ cc_binary {
         "android.hardware.boot-V1-ndk",
         "libbase",
         "libboot_control",
-        // 统一启动入口的决策核心（tools/gk3boot/core/Android.bp；构建前拷到
-        // device/huawei/gaokun3/gk3core/）。Gk3Boot.cpp 用它读写 misc 的 GK3 记录。
+        // gk3boot核心决策与misc记录读写库（来源tools/gk3boot/core，构建前同步至gk3core/）。
         "libgk3core",
     ],
 }

@@ -1,22 +1,18 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * gaokun3-lens-probe —— 后摄 VCM（dw9714）独立探针。
+ * gaokun3-lens-probe：后摄VCM（dw9714）独立探针工具，用于离线标定与位置验证。
  *
- * 为什么不塞进 HAL：HAL 只能"整包重编 + 重启 provider"才能改一行，
- * 而标定对焦需要反复试位置、复现"某个位置到底动没动"。这个工具单独编，
- * 秒级迭代，且不用动正在跑的相机服务。
+ * 用法（推送至/data/local/tmp以root运行）：
+ *   gaokun3-lens-probe info           # 查询节点、控件范围与当前缓存值（不移动马达）
+ *   gaokun3-lens-probe sweep          # 全行程9点扫描并打印每次写入后的控件值
+ *   gaokun3-lens-probe hold 512 4000  # 停留指定位置指定毫秒数后恢复原值
+ *   gaokun3-lens-probe goto 0         # 移动至指定位置（不恢复）
  *
- * 用法（push 到 /data/local/tmp，用 su 跑）：
- *   gaokun3-lens-probe info           # 节点 + 控件范围 + 控件当前值（不动马达）
- *   gaokun3-lens-probe sweep          # 全行程 9 点扫一遍，打印每次写入后的控件值
- *   gaokun3-lens-probe hold 512 4000  # 停在某个位置 4 秒（配合预览肉眼看），再恢复原值
- *   gaokun3-lens-probe goto 0         # 移到某位置（不恢复）
- *
- * ⚠️ 相机开着时 HAL 的自动对焦也在写同一个控件 —— 两边会互相覆盖。
- *    标定请用 HAL 的调试口 `setprop debug.gaokun3.camera.af.hold <pos>`，
- *    这个工具留给相机关着时验证马达本身。
- * ⚠️ "控件值"是驱动缓存的最后写入值（dw9714 没有 g_volatile_ctrl，VCM 也没有位置回读），
- *    它证明的是"写进了控件框架"，不是"马达真的到位"—— 要看到位与否只能看画面。
+ * 注意：
+ * 1. 相机开启期间HAL自动对焦同时写入该控件，会互相覆盖；预览标定请使用
+ *    debug.gaokun3.camera.af.hold属性，本工具仅在相机关闭时验证马达本身。
+ * 2. dw9714无g_volatile_ctrl且VCM不支持位置回读，控件值仅为驱动缓存的最后写入值，
+ *    实际到位情况需结合画面确认。
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -51,7 +47,7 @@ int main(int argc, char *argv[])
 		return usage();
 
 	Lens lens;
-	/* center=false：探针绝不在打开时自己挪马达。 */
+	/* center=false：打开时不移动马达。 */
 	if (!lens.open(/*center=*/false)) {
 		printf("打开 VCM 失败（没有 dw9714 子设备，或权限不够 —— 用 su 跑）\n");
 		return 1;
@@ -93,7 +89,7 @@ int main(int argc, char *argv[])
 		}
 	}
 
-	/* sweep / hold：恢复到打开前的控件值。 */
+	/* sweep/hold模式结束时恢复打开前的控件值。 */
 	if (original >= 0) {
 		lens.setPosition(original);
 		printf("已恢复到 %d\n", original);

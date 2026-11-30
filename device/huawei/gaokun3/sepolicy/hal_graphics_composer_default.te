@@ -1,36 +1,14 @@
-# drm_hwcomposer 的 uevent 监听线程（热插拔 / vblank 通知走 netlink uevent）。
-#
-# 证据：2026-09-18 实机 dmesg，10 条
-#   scontext=tcontext=u:r:hal_graphics_composer_default:s0
-#   tclass=netlink_kobject_uevent_socket { read }   path="socket:[21923]"
-#
-# ⚠️★★ 2026-09-18 装机复查，这条规则【写漏了】，而漏的原因值得单独记：
-#    第一版只写了 `read`，理由是"只写观测到的权限"—— 但那次观测用的 dmesg
-#    **早期启动已经滚掉了**（最早一条在 uptime 8154 秒），而 create/bind 恰恰
-#    只在开机那一瞬发生一次。换成完整启动历史之后，`read` 消失了（规则生效），
-#    露出来的正是 `create` 与 `bind`。
-#    ★ 教训：「只写观测到的」是对的，但**观测窗口必须覆盖整个生命周期** ——
-#      滚掉的日志会静默地把"只发生一次"的权限藏起来，而那恰恰是启动类权限。
-# ⬜ 仍然不给 setopt/write：没被拒过。
+# drm_hwcomposer权限扩展。
+
+# 监听热插拔与vblank事件的netlink uevent套接字（启动时create/bind，运行时read）。
 allow hal_graphics_composer_default self:netlink_kobject_uevent_socket { create bind read };
 
-# ── drm_hwcomposer 要找 allocator 与 mapper（2026-09-27，#126）──────────────────
-# 证据（完整开机日志，uptime 7.2 s）：
-#   hal_graphics_composer_default hal_graphics_allocator_service:service_manager find  IAllocator/default
-#   hal_graphics_composer_default hal_graphics_allocator_default:binder call
-#   hal_graphics_composer_default hal_graphics_mapper_service:service_manager find     mapper/minigbm
-# ⚠️ 这三条都只在 HWC 启动那一瞬发生 —— enforcing 下拿不到就是 HWC 起不来、没有屏幕。
-# 核心策略的 hal_graphics_composer_default 不是 allocator 的客户端（vendor/hal_graphics_composer_default.te），
-# 做成客户端一次覆盖三条：find allocator + binder call 来自 hal_client_domain，
-# find mapper_service 来自 private/hal_graphics_allocator.te:6。与 dragonboard 同一行。
+# 作为hal_graphics_allocator客户端查找IAllocator与mapper/minigbm；缺失会导致HWC启动失败且无显示输出。
 hal_client_domain(hal_graphics_composer_default, hal_graphics_allocator)
 
-# ── 背光归 HWC：HDR 提亮（2026-10-31）──────────────────────────────────────
-# drm_hwcomposer 开机扫 /sys/class/backlight（utils/SysfsBacklightController.cpp），找到就报告
-# DisplayCapability::BRIGHTNESS，框架随后把亮度从灯光 HAL 换到 HWC。提亮要这条路：SF 压暗 SDR 图层
-# 和抬高背光都由 DisplayCommand.brightness 带到同一帧。灯光 HAL 那条路框架不告诉 SF 尼特数，
-# hdrSdrRatio 恒为 NaN，也就没有提亮。
-# 迁移到 A17 时这里故意拦着（dontaudit），当时不想顺带改亮度链路；现在是有意的切换。
-# 写 brightness 靠 init.gaokun3.rc 的 chown，bl_power 是 root 的，HWC 写不了，只留一行警告。
+# 背光由HWC直接控制以支持HDR提亮：
+# drm_hwcomposer通过SysfsBacklightController扫描/sys/class/backlight并上报DisplayCapability::BRIGHTNESS，
+# 使SurfaceFlinger可在同一DisplayCommand中同步压暗SDR图层并抬高背光（通过灯光HAL无法向SF提供尼特数，导致hdrSdrRatio为NaN）。
+# brightness的写权限配合init.gaokun3.rc的chown生效；bl_power归属root无法写入，仅产生无害警告。
 allow hal_graphics_composer_default sysfs_leds:dir r_dir_perms;
 allow hal_graphics_composer_default sysfs_leds:file rw_file_perms;

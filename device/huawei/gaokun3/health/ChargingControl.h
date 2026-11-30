@@ -1,7 +1,6 @@
 /*
- * vendor.lineage.health IChargingControl for gaokun3（v1.0 PWR-14）。说明见 ChargingControl.cpp 顶部。
- * 接口签名照 hardware/lineage/interfaces/health/aidl/default/ChargingControl.h（crDroid 16.0 构建树）。
- * A17：V2 是冻结版本，接口不会变（refs/a17/hardware/lineage/interfaces/health/aidl/aidl_api/vendor.lineage.health/2）。
+ * vendor.lineage.health IChargingControl（gaokun3），说明见ChargingControl.cpp。
+ * 接口定义对应hardware/lineage/interfaces/health/aidl V2冻结版本。
  */
 #pragma once
 
@@ -26,7 +25,7 @@ struct ChargingControl : public BnChargingControl {
     binder_status_t dump(int fd, const char** args, uint32_t numArgs) override;
 
   private:
-    // 一次 set 是好几次 EC 事务，别让 dump / get 插在中间读到半截状态。
+    // 串行化多步EC节点写入，避免get/dump读取到中间状态。
     std::mutex mLock;
 };
 

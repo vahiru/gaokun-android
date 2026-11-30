@@ -1,11 +1,9 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * gaokun3 相机 HAL —— CameraCharacteristics 构造。
+ * gaokun3相机HAL：CameraCharacteristics与请求/结果元数据构造。
  *
- * ⚠️ 这里每一个"必填"的 tag 都不是凭记忆列的：清单来自 AOSP 自己的
- *    CameraCharacteristics 文档与 libcamera 的 src/android/camera_capabilities.cpp
- *    （它为 camera3 做的是同一件事）。缺 tag 的后果不是报错，而是
- *    **相机被框架静默丢弃** —— 所以宁可多填。
+ * 必填标签清单参照AOSP CameraCharacteristics规范及libcamera Android HAL
+ * （src/android/camera_capabilities.cpp），缺失必填项会导致框架静默丢弃相机设备。
  */
 #include "Metadata.h"
 
@@ -107,8 +105,7 @@ int32_t requestEntryInt(const std::vector<uint8_t> &requestSettings,
 	if (requestSettings.empty())
 		return def;
 
-	/* ★ CameraMetadata.aidl 原文：这就是 camera_metadata_t 的序列化 blob，
-	 *   可以就地当成 camera_metadata* 用（与 buildResult() 同一手法）。 */
+	/* AIDL CameraMetadata为camera_metadata_t序列化字节流，可直接按只读视图解析。 */
 	const camera_metadata_t *m =
 		reinterpret_cast<const camera_metadata_t *>(requestSettings.data());
 	camera_metadata_ro_entry_t e;
@@ -129,16 +126,14 @@ int32_t requestEntryInt(const std::vector<uint8_t> &requestSettings,
 
 namespace {
 
-/* 我们对外声明支持的像素格式。
- *
- * ★ libcamera 只出 NV12，Android 要的是 YUV_420_888 / JPEG / IMPLEMENTATION_DEFINED：
- *   裁剪、缩放由本 HAL 用 libyuv 做，JPEG 用 libjpeg 做。
- *   ⇒ 这里声明的是【我们能交付的】格式，不是 libcamera 直接产出的格式。
+/*
+ * 对外声明支持的像素格式：libcamera输出NV12，本HAL经libyuv裁剪缩放及libjpeg编码
+ * 交付以下Android格式。
  */
 constexpr int32_t kFormats[] = {
 	HAL_PIXEL_FORMAT_IMPLEMENTATION_DEFINED,
 	HAL_PIXEL_FORMAT_YCBCR_420_888,
-	HAL_PIXEL_FORMAT_BLOB,          /* = JPEG */
+	HAL_PIXEL_FORMAT_BLOB,          /* JPEG */
 };
 
 void addStreamConfigs(camera_metadata_t **m, const SensorFacts &f)
@@ -168,8 +163,7 @@ void addStreamConfigs(camera_metadata_t **m, const SensorFacts &f)
 			st.push_back(fmt);
 			st.push_back(s.first);
 			st.push_back(s.second);
-			/* ★ 只有 BLOB(JPEG) 有 stall —— 软件 JPEG 编码是阻塞的。
-			 *   其余格式必须是 0，否则框架会以为每帧都要停顿。 */
+			/* 仅BLOB（JPEG）存在阻塞编码停顿，其余流停顿时长必须为0。 */
 			st.push_back(fmt == HAL_PIXEL_FORMAT_BLOB ? 200000000LL : 0LL);
 		}
 	}
@@ -183,14 +177,14 @@ void addStreamConfigs(camera_metadata_t **m, const SensorFacts &f)
 
 std::vector<uint8_t> buildCharacteristics(const SensorFacts &f)
 {
-	/* 条目数与数据量给足，add_ 失败是静默的，宁可浪费几 KB。 */
+	/* 预留充足条目与数据空间：add_camera_metadata_entry空间不足时会静默失败。 */
 	camera_metadata_t *m = allocate_camera_metadata(128, 16384);
 	if (!m) {
 		ALOGE("allocate_camera_metadata 失败");
 		return {};
 	}
 
-	/* ── 传感器几何 ── */
+	/* 传感器几何 */
 	/*
 	 * The outputs' shared field of view (SensorFacts::fov*) is all Android
 	 * sees of the sensor: pixel array, pre-correction and active array alike,
@@ -220,16 +214,15 @@ std::vector<uint8_t> buildCharacteristics(const SensorFacts &f)
 					     : ANDROID_LENS_FACING_BACK;
 	add_camera_metadata_entry(m, ANDROID_LENS_FACING, &facing, 1);
 
-	/* [raw, processed(非stall), processedStall] —— 我们不提供 RAW。
-	 * ⚠️ 不用复合字面量：那是 GNU 扩展，-Werror 下会被拦。 */
+	/* [raw, processed(非停顿), processedStall]：不提供RAW；避免使用GNU复合字面量扩展。 */
 	const int32_t maxOutStreams[] = { 0, 2, 1 };
 	add_camera_metadata_entry(m, ANDROID_REQUEST_MAX_NUM_OUTPUT_STREAMS,
 				  maxOutStreams, 3);
 
-	/* ── 流配置 ── */
+	/* 流配置 */
 	addStreamConfigs(&m, f);
 
-	/* 每种配置下 libcamera 都允许的最长帧（探测过时） */
+	/* 所有探测配置共同支持的最大帧长 */
 	const int64_t maxFrameDuration = f.manualSensor ? f.maxFrameDurationNs : 1000000000LL;
 	add_camera_metadata_entry(m, ANDROID_SENSOR_INFO_MAX_FRAME_DURATION,
 				  &maxFrameDuration, 1);
@@ -238,14 +231,14 @@ std::vector<uint8_t> buildCharacteristics(const SensorFacts &f)
 		add_camera_metadata_entry(m, ANDROID_SENSOR_INFO_EXPOSURE_TIME_RANGE, expRange, 2);
 		const int32_t isoRange[] = { f.isoMin, f.isoMax };
 		add_camera_metadata_entry(m, ANDROID_SENSOR_INFO_SENSITIVITY_RANGE, isoRange, 2);
-		/* 全是模拟增益 */
+		/* 全部使用模拟增益 */
 		add_camera_metadata_entry(m, ANDROID_SENSOR_MAX_ANALOG_SENSITIVITY, &f.isoMax, 1);
 	}
 
-	/* ── 能力声明：只做 BACKWARD_COMPATIBLE，硬件等级 LIMITED ──
-	 * ⚠️ 不要声明 LEGACY：LEGACY 走的是框架里那条兼容路径，对 HAL 的
-	 *    行为假设更多更旧；LIMITED 才是"实现了 camera2 基本面"的正确说法。 */
-	/* MANUAL_SENSOR 总是带着 READ_SENSOR_SETTINGS（能力的定义）：结果里报实际的传感器与镜头设置 */
+	/*
+	 * 能力声明与硬件等级（LIMITED，不使用LEGACY以避开旧版兼容路径假设）。
+	 * 声明MANUAL_SENSOR时按规范同时声明READ_SENSOR_SETTINGS，每帧上报实际传感器与镜头参数。
+	 */
 	const uint8_t caps[] = { ANDROID_REQUEST_AVAILABLE_CAPABILITIES_BACKWARD_COMPATIBLE,
 				 ANDROID_REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR,
 				 ANDROID_REQUEST_AVAILABLE_CAPABILITIES_READ_SENSOR_SETTINGS };
@@ -259,15 +252,11 @@ std::vector<uint8_t> buildCharacteristics(const SensorFacts &f)
 	const uint8_t pipelineDepth = 4;
 	add_camera_metadata_entry(m, ANDROID_REQUEST_PIPELINE_MAX_DEPTH, &pipelineDepth, 1);
 
-	/* ── 3A：AE/AWB 由 IPA 做；AF 是【马达有才有】（后摄 dw9714，见 Lens.h） ──
-	 * ⚠️ AF 的两处声明必须同时成立，否则框架会陷入"等一个永不到来的对焦结果"：
-	 *    ① AF_AVAILABLE_MODES 里除了 OFF 还有别的值；
-	 *    ② LENS_INFO_MINIMUM_FOCUS_DISTANCE > 0。
-	 *    只做①不做② → 框架认为这是"定焦镜头"（min=0），但也可能把 AF 模式发下来，
-	 *    我们若没有马达就会一直报 INACTIVE；只做②不做① → 应用永远不会去设 AF 模式。
-	 *    CameraX（Aperture 用的就是它）判"能不能对焦"看的就是 min focus distance。 */
-	/* 有闪光灯的相机（后摄，#110）才声明两个闪光 AE 模式：框架规定 FLASH_INFO_AVAILABLE=true
-	 * 时 AE 模式必须含 ON_AUTO_FLASH / ON_ALWAYS_FLASH。 */
+	/*
+	 * 3A能力：AE/AWB由IPA实现，AF仅在探测到VCM（后摄dw9714）时启用。
+	 * AF_AVAILABLE_MODES非OFF条目与LENS_INFO_MINIMUM_FOCUS_DISTANCE > 0须成对声明，
+	 * 否则框架或CameraX会误判定焦能力。具备闪光灯时须同时声明ON_AUTO_FLASH与ON_ALWAYS_FLASH。
+	 */
 	const bool hasFlash = !f.flashLed.empty();
 	std::vector<uint8_t> aeModes = { ANDROID_CONTROL_AE_MODE_ON };
 	if (hasFlash)
@@ -286,17 +275,14 @@ std::vector<uint8_t> buildCharacteristics(const SensorFacts &f)
 						  ANDROID_CONTROL_AWB_MODE_CLOUDY_DAYLIGHT,
 						  ANDROID_CONTROL_AWB_MODE_SHADE });
 	/*
-	 * OFF：用应用给的白平衡增益（COLOR_CORRECTION_GAINS，见
-	 * Session::apply3aControls()）。COLOR_CORRECTION_MODE 为 TRANSFORM_MATRIX 时也用应用给的
-	 * 色彩矩阵，否则色彩矩阵取调优里的、按关掉 AWB 时的色温插值。
+	 * AWB_MODE_OFF使用应用指定的COLOR_CORRECTION_GAINS（见Session::apply3aControls()）；
+	 * COLOR_CORRECTION_MODE为TRANSFORM_MATRIX时同时应用色彩矩阵，否则沿用关AWB时色温对应的调优矩阵。
 	 */
 	if (f.awbLock)
 		awbModes.push_back(ANDROID_CONTROL_AWB_MODE_OFF);
 	add_camera_metadata_entry(m, ANDROID_CONTROL_AWB_AVAILABLE_MODES, awbModes.data(),
 				  awbModes.size());
-	/* 只声明我们真实现的四种：OFF / AUTO（单次）/ CONTINUOUS_PICTURE / CONTINUOUS_VIDEO。
-	 * ⚠️ 不声明 MACRO 和 EDOF：MACRO 在 AOSP 里是"近距单次对焦"，我们的 CDAF
-	 *    不区分行程区间，声明了就得额外实现一套近距优先逻辑，容易出假报。 */
+	/* 仅声明已实现的四种AF模式，不声明MACRO/EDOF。 */
 	const uint8_t afModesOn[] = { ANDROID_CONTROL_AF_MODE_OFF,
 				      ANDROID_CONTROL_AF_MODE_AUTO,
 				      ANDROID_CONTROL_AF_MODE_CONTINUOUS_PICTURE,
@@ -304,7 +290,7 @@ std::vector<uint8_t> buildCharacteristics(const SensorFacts &f)
 	const uint8_t afModesOff[] = { ANDROID_CONTROL_AF_MODE_OFF };
 	add_camera_metadata_entry(m, ANDROID_CONTROL_AF_AVAILABLE_MODES,
 				  f.hasAf ? afModesOn : afModesOff, f.hasAf ? 4 : 1);
-	/* OFF 配合手动曝光：AE、AF 关，AWB 保持（Session::apply3aControls()） */
+	/* CONTROL_MODE_OFF配合手动曝光关闭AE与AF，保持AWB（见Session::apply3aControls()） */
 	const uint8_t controlModes[] = { ANDROID_CONTROL_MODE_AUTO, ANDROID_CONTROL_MODE_OFF };
 	add_camera_metadata_entry(m, ANDROID_CONTROL_AVAILABLE_MODES, controlModes,
 				  f.manualSensor ? 2 : 1);
@@ -312,7 +298,7 @@ std::vector<uint8_t> buildCharacteristics(const SensorFacts &f)
 	add_camera_metadata_entry(m, ANDROID_CONTROL_AVAILABLE_SCENE_MODES, sceneModes, 1);
 	const uint8_t effects[] = { ANDROID_CONTROL_EFFECT_MODE_OFF };
 	add_camera_metadata_entry(m, ANDROID_CONTROL_AVAILABLE_EFFECTS, effects, 1);
-	/* 50HZ/60HZ/AUTO：libcamera 的 AE 把曝光取整到闪烁周期（Session::apply3aControls()） */
+	/* 防频闪50HZ/60HZ/AUTO：由libcamera AE将曝光取整至闪烁周期（见Session::apply3aControls()） */
 	const uint8_t antibanding[] = { ANDROID_CONTROL_AE_ANTIBANDING_MODE_OFF,
 					ANDROID_CONTROL_AE_ANTIBANDING_MODE_50HZ,
 					ANDROID_CONTROL_AE_ANTIBANDING_MODE_60HZ,
@@ -322,10 +308,7 @@ std::vector<uint8_t> buildCharacteristics(const SensorFacts &f)
 	const uint8_t vstabModes[] = { ANDROID_CONTROL_VIDEO_STABILIZATION_MODE_OFF };
 	add_camera_metadata_entry(m, ANDROID_CONTROL_AVAILABLE_VIDEO_STABILIZATION_MODES,
 				  vstabModes, 1);
-	/*
-	 * 曝光补偿按 1/3 档，±2 EV（libcamera 接受 ±8；camera2 要求支持补偿时
-	 * 至少 ±2）。
-	 */
+	/* 曝光补偿步进1/3档，范围±2EV（满足Camera2支持补偿时的最低范围要求）。 */
 	const int32_t aeCompRange[] = { f.evCompensation ? -kEvStepsPerStop * 2 : 0,
 					f.evCompensation ? kEvStepsPerStop * 2 : 0 };
 	add_camera_metadata_entry(m, ANDROID_CONTROL_AE_COMPENSATION_RANGE, aeCompRange, 2);
@@ -339,11 +322,8 @@ std::vector<uint8_t> buildCharacteristics(const SensorFacts &f)
 	add_camera_metadata_entry(m, ANDROID_CONTROL_AWB_LOCK_AVAILABLE, &awbLockAvail, 1);
 
 	/*
-	 * HAL 把请求的帧率范围作为 FrameDurationLimits 交给 libcamera（见
-	 * processCaptureRequest），由它据此设置传感器的帧长。HAL 要的模式最高
-	 * 60 fps（后摄的合并模式）或 30 fps（全尺寸模式与前摄的合并模式），所以
-	 * 30 fps 总能达到。只有某个尺寸能到 60 fps 时才声明 60 fps 的范围
-	 * （Device::init()），具体哪些尺寸由最短帧长告诉应用。
+	 * 目标帧率范围经FrameDurationLimits下发libcamera控制传感器帧长：后摄合并模式可达
+	 * 60fps，全尺寸模式与前摄合并模式最高30fps。仅当存在支持60fps的输出尺寸时声明60fps范围。
 	 */
 	std::vector<int32_t> fpsRanges = { 15, 30, 30, 30 };
 	const bool has60 = std::any_of(f.minFrameDurationsNs.begin(), f.minFrameDurationsNs.end(),
@@ -353,15 +333,15 @@ std::vector<uint8_t> buildCharacteristics(const SensorFacts &f)
 	add_camera_metadata_entry(m, ANDROID_CONTROL_AE_AVAILABLE_TARGET_FPS_RANGES,
 				  fpsRanges.data(), fpsRanges.size());
 
-	/* AE/AWB 不支持区域；AF 在有马达的后摄上支持一个区域（AutoFocus::setRegion）。 */
+	/* AE/AWB不支持测光区域；带VCM的后摄支持1个AF区域（AutoFocus::setRegion()）。 */
 	const int32_t maxRegions[] = { 0, 0, f.hasAf ? 1 : 0 };
 	add_camera_metadata_entry(m, ANDROID_CONTROL_MAX_REGIONS, maxRegions, 3);
 
-	/* ── 闪光灯 / 镜头 ── */
+	/* 闪光灯与镜头 */
 	const uint8_t flashAvailable = hasFlash ? ANDROID_FLASH_INFO_AVAILABLE_TRUE
 					       : ANDROID_FLASH_INFO_AVAILABLE_FALSE;
 	add_camera_metadata_entry(m, ANDROID_FLASH_INFO_AVAILABLE, &flashAvailable, 1);
-	/* 手电筒档位（Metadata.h）。最大档大于1时，SystemUI的手电筒磁贴才提供亮度滑块。 */
+	/* 手电筒亮度档位（见Metadata.h）；最大档位大于1时SystemUI手电筒磁贴才提供亮度滑块。 */
 	if (hasFlash) {
 		const int32_t torchMax = kTorchMaxLevel;
 		const int32_t torchDefault = kTorchDefaultLevel;
@@ -384,26 +364,25 @@ std::vector<uint8_t> buildCharacteristics(const SensorFacts &f)
 				  opticalStab, 1);
 	const float hyperfocal = 0.0f;
 	add_camera_metadata_entry(m, ANDROID_LENS_INFO_HYPERFOCAL_DISTANCE, &hyperfocal, 1);
-	const float minFocus = f.hasAf ? f.minFocusDiopters : 0.0f;   /* 0 = 定焦 */
+	const float minFocus = f.hasAf ? f.minFocusDiopters : 0.0f;   /* 0表示定焦 */
 	add_camera_metadata_entry(m, ANDROID_LENS_INFO_MINIMUM_FOCUS_DISTANCE, &minFocus, 1);
 	const uint8_t focusCalib = ANDROID_LENS_INFO_FOCUS_DISTANCE_CALIBRATION_UNCALIBRATED;
 	add_camera_metadata_entry(m, ANDROID_LENS_INFO_FOCUS_DISTANCE_CALIBRATION,
 				  &focusCalib, 1);
 
-	/* ── 缩放 / 裁剪 ── */
+	/* 缩放与裁剪 */
 	const float maxZoom = static_cast<float>(kMaxDigitalZoom);
 	add_camera_metadata_entry(m, ANDROID_SCALER_AVAILABLE_MAX_DIGITAL_ZOOM, &maxZoom, 1);
 	const uint8_t croppingType = ANDROID_SCALER_CROPPING_TYPE_CENTER_ONLY;
 	add_camera_metadata_entry(m, ANDROID_SCALER_CROPPING_TYPE, &croppingType, 1);
 
-	/* ── JPEG ── */
-	/* 16:9 与 4:3 两种 JPEG 的缩略图，放在 EXIF 里（Exif.h） */
+	/* JPEG：声明16:9与4:3缩略图尺寸，写入EXIF（见Exif.h） */
 	add_camera_metadata_entry(m, ANDROID_JPEG_AVAILABLE_THUMBNAIL_SIZES, kThumbnailSizes,
 				  std::size(kThumbnailSizes));
 	const int32_t maxJpegSize = f.fovW * f.fovH * 3 / 2 + 65536;
 	add_camera_metadata_entry(m, ANDROID_JPEG_MAX_SIZE, &maxJpegSize, 1);
 
-	/* ── 统计 ── */
+	/* 统计 */
 	const uint8_t faceModes[] = { ANDROID_STATISTICS_FACE_DETECT_MODE_OFF };
 	add_camera_metadata_entry(m, ANDROID_STATISTICS_INFO_AVAILABLE_FACE_DETECT_MODES,
 				  faceModes, 1);
@@ -416,20 +395,20 @@ std::vector<uint8_t> buildCharacteristics(const SensorFacts &f)
 	add_camera_metadata_entry(m, ANDROID_STATISTICS_INFO_AVAILABLE_LENS_SHADING_MAP_MODES,
 				  lensShadingMapModes, 1);
 
-	/* ── 时间戳 / 同步 ──
-	 * ⚠️ UNKNOWN 而不是 REALTIME：libcamera 给的是 CLOCK_MONOTONIC，
-	 *    而 REALTIME 在 Android 指的是 CLOCK_BOOTTIME（含休眠时间）。
-	 *    声明错了会让框架把时间戳与其它传感器错误对齐。 */
+	/*
+	 * 时间戳与同步：libcamera使用CLOCK_MONOTONIC而非Android REALTIME要求的CLOCK_BOOTTIME，
+	 * 故声明TIMESTAMP_SOURCE_UNKNOWN，避免框架与其他传感器时间戳错误对齐。
+	 */
 	const uint8_t timestampSource = ANDROID_SENSOR_INFO_TIMESTAMP_SOURCE_UNKNOWN;
 	add_camera_metadata_entry(m, ANDROID_SENSOR_INFO_TIMESTAMP_SOURCE, &timestampSource, 1);
 	const int32_t syncLatency = ANDROID_SYNC_MAX_LATENCY_UNKNOWN;
 	add_camera_metadata_entry(m, ANDROID_SYNC_MAX_LATENCY, &syncLatency, 1);
 
-	/* ── 其余必填 ── */
+	/* 其余必填项 */
 	const uint8_t noiseModes[] = { ANDROID_NOISE_REDUCTION_MODE_OFF };
 	add_camera_metadata_entry(m, ANDROID_NOISE_REDUCTION_AVAILABLE_NOISE_REDUCTION_MODES,
 				  noiseModes, 1);
-	/* 亮度锐化（Sharpen.h）：FAST 3×3，HIGH_QUALITY 5×5 */
+	/* 亮度锐化（见Sharpen.h）：FAST为3×3，HIGH_QUALITY为5×5 */
 	const uint8_t edgeModes[] = { ANDROID_EDGE_MODE_OFF, ANDROID_EDGE_MODE_FAST,
 				      ANDROID_EDGE_MODE_HIGH_QUALITY };
 	add_camera_metadata_entry(m, ANDROID_EDGE_AVAILABLE_EDGE_MODES, edgeModes, 3);
@@ -447,13 +426,8 @@ std::vector<uint8_t> buildCharacteristics(const SensorFacts &f)
 	add_camera_metadata_entry(m, ANDROID_SHADING_AVAILABLE_MODES, shadingModes, 1);
 
 	/*
-	 * ── 键清单（LIMITED 必填；PR #6 文档第 7 章的建议 2）──
-	 * 缺 AVAILABLE_CHARACTERISTICS_KEYS 时 cameraserver 每次枚举都报
-	 * "addDynamicDepthTags: Supported camera characteristics is empty!"；应用侧的
-	 * CaptureRequest/CaptureResult.getKeys() 与 CameraCharacteristics.getKeys() 也全靠这三张表。
-	 *   请求键 = HAL 真正会读的（Session.cpp 的 parseFlashControls / AF / JPEG / 结果回显）；
-	 *   结果键 = buildResult() 真正会写的，外加回显的请求键；
-	 *   特性键 = 上面已经写进 m 的全部条目 —— 枚举生成，不手抄，免得两边漂移。
+	 * 可用键清单（LIMITED必填）：缺失AVAILABLE_CHARACTERISTICS_KEYS会导致cameraserver报错
+	 * 且影响应用侧getKeys()。特性键由当前已写入m的条目枚举生成，避免与手动维护列表不一致。
 	 */
 	std::vector<int32_t> reqKeys = {
 		ANDROID_CONTROL_MODE,
@@ -491,7 +465,7 @@ std::vector<uint8_t> buildCharacteristics(const SensorFacts &f)
 		if (f.manualCcm)
 			reqKeys.push_back(ANDROID_COLOR_CORRECTION_TRANSFORM);
 	}
-	/* 手动对焦：AF_MODE_OFF 加对焦距离 */
+	/* 手动对焦：配合AF_MODE_OFF下发对焦距离 */
 	if (f.hasAf)
 		reqKeys.push_back(ANDROID_LENS_FOCUS_DISTANCE);
 	if (f.manualSensor) {
@@ -511,17 +485,17 @@ std::vector<uint8_t> buildCharacteristics(const SensorFacts &f)
 		resKeys.push_back(k);
 	if (f.manualSensor)
 		resKeys.push_back(ANDROID_BLACK_LEVEL_LOCK);
-	/* 声明了 COLOR_CORRECTION_MODE：结果里报实际的增益与色彩矩阵 */
+	/* 声明COLOR_CORRECTION_MODE时，结果上报实际增益与色彩矩阵 */
 	if (f.awbLock)
 		resKeys.push_back(ANDROID_COLOR_CORRECTION_TRANSFORM);
-	/* 没有闪烁检测：每帧报 NONE（声明了防频闪的设备 CTS 要求结果里有这一项） */
+	/* 无闪烁检测硬件，每帧上报NONE（防频闪CTS要求结果包含该键） */
 	resKeys.push_back(ANDROID_STATISTICS_SCENE_FLICKER);
-	/* 定焦相机声明了 READ_SENSOR_SETTINGS 也要报对焦距离（恒为 0） */
+	/* 声明READ_SENSOR_SETTINGS时定焦相机也须上报对焦距离（恒为0） */
 	if ((f.hasAf || f.manualSensor) &&
 	    std::find(resKeys.begin(), resKeys.end(), ANDROID_LENS_FOCUS_DISTANCE) ==
 			       resKeys.end())
 		resKeys.push_back(ANDROID_LENS_FOCUS_DISTANCE);
-	/* 请求键会回显；每个结果键只留一次 */
+	/* 请求键会在结果中回显，去重保留唯一结果键 */
 	std::sort(resKeys.begin(), resKeys.end());
 	resKeys.erase(std::unique(resKeys.begin(), resKeys.end()), resKeys.end());
 	add_camera_metadata_entry(m, ANDROID_REQUEST_AVAILABLE_REQUEST_KEYS, reqKeys.data(),
@@ -546,7 +520,7 @@ std::vector<uint8_t> buildCharacteristics(const SensorFacts &f)
 }
 
 namespace {
-/* 请求里已有这个键就改，没有就加 —— 结果要回显请求键，但值以会话实际状态为准。 */
+/* 更新已有键或新增条目：结果回显请求键并以会话实际状态覆盖。 */
 template <typename T>
 void setOrAdd(camera_metadata_t *m, uint32_t tag, const T *v, size_t n)
 {
@@ -563,9 +537,8 @@ std::vector<uint8_t> buildResult(const std::vector<uint8_t> &requestSettings,
 				 const FrameResultFacts &fr)
 {
 	/*
-	 * 以请求设置为底（框架要求结果里能回显请求的键），再补上结果专有的。
-	 * ⚠️ allocate 时要留出扩容余量：add_camera_metadata_entry 在空间不够时
-	 *    是【静默失败】的，不会报错，症状会变成"某个键莫名其妙不见了"。
+	 * 以请求设置为基础构建结果元数据（回显请求键）并补写结果专有字段；
+	 * 预留扩容余量，防止add_camera_metadata_entry因空间不足静默丢键。
 	 */
 	const camera_metadata_t *req =
 		reinterpret_cast<const camera_metadata_t *>(requestSettings.data());
@@ -583,8 +556,7 @@ std::vector<uint8_t> buildResult(const std::vector<uint8_t> &requestSettings,
 	add_camera_metadata_entry(m, ANDROID_SENSOR_TIMESTAMP, &timestampNs, 1);
 	add_camera_metadata_entry(m, ANDROID_REQUEST_PIPELINE_DEPTH, &pipelineDepth, 1);
 
-	/* 3A 状态：AE/AWB 由 IPA 在跑；AF 由本 HAL 自己搜索（见 AutoFocus.cpp）。
-	 * fr.afState/lensState/focusDistance 由会话每帧填。 */
+	/* 3A状态：AE/AWB由IPA维护，AF由AutoFocus状态机维护，均由会话每帧填充。 */
 	add_camera_metadata_entry(m, ANDROID_CONTROL_AE_STATE, &fr.aeState, 1);
 	setOrAdd(m, ANDROID_CONTROL_AE_MODE, &fr.aeMode, 1);
 	setOrAdd(m, ANDROID_FLASH_MODE, &fr.flashMode, 1);
@@ -598,22 +570,22 @@ std::vector<uint8_t> buildResult(const std::vector<uint8_t> &requestSettings,
 		setOrAdd(m, ANDROID_SENSOR_FRAME_DURATION, &fr.frameDurationNs, 1);
 	if (fr.cropRegion[2] > 0)
 		setOrAdd(m, ANDROID_SCALER_CROP_REGION, fr.cropRegion, 4);
-	/* 报实际做出的缩略图尺寸：随图像旋转（CaptureResult 文档） */
+	/* 上报实际生成的缩略图尺寸（随图像旋转，符合CaptureResult规范） */
 	if (fr.thumbnailSize[0] >= 0)
 		setOrAdd(m, ANDROID_JPEG_THUMBNAIL_SIZE, fr.thumbnailSize, 2);
 
 	add_camera_metadata_entry(m, ANDROID_CONTROL_AF_STATE, &fr.afState, 1);
 	add_camera_metadata_entry(m, ANDROID_LENS_STATE, &fr.lensState, 1);
-	/* LENS_FOCUS_DISTANCE 与 AF_STATE 是同一个"对焦结果组"：
-	 * 应用（CameraX 的 FocusMeteringControl）会在收到 FOCUSED_LOCKED 时读它。
-	 * 定焦相机只在声明了 READ_SENSOR_SETTINGS 时报（恒为 0，见特性的
-	 * LENS_INFO_MINIMUM_FOCUS_DISTANCE）。 */
+	/*
+	 * LENS_FOCUS_DISTANCE与AF_STATE构成对焦结果组，应用在FOCUSED_LOCKED时读取；
+	 * 定焦相机仅在声明READ_SENSOR_SETTINGS时上报0。
+	 */
 	if (fr.hasAf || fr.manualSensor) {
 		const float fd = fr.hasAf ? fr.focusDistance : 0.0f;
 		setOrAdd(m, ANDROID_LENS_FOCUS_DISTANCE, &fd, 1);
 	}
 
-	/* 镜头的固定参数，READ_SENSOR_SETTINGS 要求每帧报；景深没有标定，按对焦距离报 */
+	/* 固定镜头参数（READ_SENSOR_SETTINGS要求每帧上报）；未标定景深时以对焦距离上报 */
 	setOrAdd(m, ANDROID_LENS_APERTURE, &fr.lens.fNumber, 1);
 	setOrAdd(m, ANDROID_LENS_FOCAL_LENGTH, &fr.lens.focalLengthMm, 1);
 	const float filterDensity = 0.0f;
@@ -637,7 +609,7 @@ std::vector<uint8_t> buildResult(const std::vector<uint8_t> &requestSettings,
 			t[i] = { static_cast<int32_t>(std::lround(fr.ccTransform[i] * 10000.0f)), 10000 };
 		setOrAdd(m, ANDROID_COLOR_CORRECTION_TRANSFORM, t, 9);
 	}
-	/* 黑电平由 libcamera 的调优固定，本来就不变：回显请求，没有时报 OFF */
+	/* 黑电平由libcamera调优固定不变：回显请求值，缺省上报OFF */
 	if (fr.manualSensor) {
 		camera_metadata_entry_t e;
 		if (find_camera_metadata_entry(m, ANDROID_BLACK_LEVEL_LOCK, &e) != 0) {
@@ -700,11 +672,11 @@ std::vector<uint8_t> stripTriggers(const std::vector<uint8_t> &settings)
 	std::vector<uint8_t> out(get_camera_metadata_size(src));
 	camera_metadata_t *m = copy_camera_metadata(out.data(), out.size(), src);
 	if (!m)
-		return settings;   /* 拷不出来就原样用 —— 最坏是多触发一次，不会丢设置 */
+		return settings;   /* 拷贝失败时原样回退，避免丢失请求设置 */
 	const uint8_t afIdle = ANDROID_CONTROL_AF_TRIGGER_IDLE;
 	const uint8_t aeIdle = ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER_IDLE;
 	camera_metadata_entry_t e;
-	/* 同类型同长度的原地更新不需要额外空间，所以不会因容量失败。 */
+	/* 同类型同长度原地更新不消耗额外缓冲区空间，不会因容量失败。 */
 	if (find_camera_metadata_entry(m, ANDROID_CONTROL_AF_TRIGGER, &e) == 0)
 		update_camera_metadata_entry(m, e.index, &afIdle, 1, nullptr);
 	if (find_camera_metadata_entry(m, ANDROID_CONTROL_AE_PRECAPTURE_TRIGGER, &e) == 0)
@@ -716,7 +688,7 @@ bool templateSupported(int templateId, const SensorFacts &f)
 {
 	const auto tmpl = static_cast<RequestTemplate>(templateId);
 
-	/* MANUAL 随 MANUAL_SENSOR 能力提供 */
+	/* MANUAL模板随MANUAL_SENSOR能力一并提供 */
 	return tmpl != RequestTemplate::ZERO_SHUTTER_LAG &&
 	       (tmpl != RequestTemplate::MANUAL || f.manualSensor);
 }
@@ -732,12 +704,11 @@ std::vector<uint8_t> buildDefaultRequest(int templateId, const SensorFacts &f)
 	const uint8_t controlMode = manual ? ANDROID_CONTROL_MODE_OFF : ANDROID_CONTROL_MODE_AUTO;
 	add_camera_metadata_entry(m, ANDROID_CONTROL_MODE, &controlMode, 1);
 	/*
-	 * 声明了 MANUAL_SENSOR 时，每个模板都要带这几项手动传感器设置（CTS
-	 * CameraDeviceTest 逐模板检查）；只有 MANUAL 模板关掉 AE 用它们，
-	 * 其余模板里它们不起作用。
+	 * 声明MANUAL_SENSOR时所有模板均须携带手动传感器默认值（CTS CameraDeviceTest逐模板校验），
+	 * 仅MANUAL模板关闭AE以启用这些值。
 	 */
 	if (f.manualSensor) {
-		/* 30 fps 的帧里 10 ms、ISO 100，限在范围内 */
+		/* 30fps默认10ms曝光、ISO 100，钳位至支持范围 */
 		const int64_t exposure = std::clamp<int64_t>(10000000, f.exposureMinNs, f.exposureMaxNs);
 		add_camera_metadata_entry(m, ANDROID_SENSOR_EXPOSURE_TIME, &exposure, 1);
 		const int32_t iso = std::clamp(100, f.isoMin, f.isoMax);
@@ -751,9 +722,7 @@ std::vector<uint8_t> buildDefaultRequest(int templateId, const SensorFacts &f)
 			add_camera_metadata_entry(m, ANDROID_LENS_FOCUS_DISTANCE, &focus, 1);
 		}
 	}
-	/* ★ 模板一律按 AIDL 的枚举名比较，不写数字：PR #6 的初版把 ZSL/MANUAL 的编号记错了
-	 *   （RequestTemplate.aidl：PREVIEW=1 STILL_CAPTURE=2 VIDEO_RECORD=3 VIDEO_SNAPSHOT=4
-	 *    ZERO_SHUTTER_LAG=5 MANUAL=6）。 */
+	/* 按AIDL RequestTemplate枚举名分发，避免硬编码序号错误。 */
 	const auto tmpl = static_cast<RequestTemplate>(templateId);
 	/*
 	 * Every template carries the capture intent that matches it (CameraDevice
@@ -776,29 +745,28 @@ std::vector<uint8_t> buildDefaultRequest(int templateId, const SensorFacts &f)
 	case RequestTemplate::MANUAL:
 		intent = ANDROID_CONTROL_CAPTURE_INTENT_MANUAL;
 		break;
-	default:   /* PREVIEW；ZERO_SHUTTER_LAG 不提供 */
+	default:   /* PREVIEW；不支持ZERO_SHUTTER_LAG */
 		break;
 	}
 	add_camera_metadata_entry(m, ANDROID_CONTROL_CAPTURE_INTENT, &intent, 1);
-	/* 有闪光灯时，静态拍照模板默认 ON_AUTO_FLASH，与 CameraCharacteristics 文档对模板的
-	 * 约定一致；其余模板不闪。 */
+	/* 具备闪光灯时STILL_CAPTURE模板默认ON_AUTO_FLASH，其余模板关闭闪光。 */
 	const uint8_t aeMode = manual ? ANDROID_CONTROL_AE_MODE_OFF
 			       : (!f.flashLed.empty() && tmpl == RequestTemplate::STILL_CAPTURE)
 				       ? ANDROID_CONTROL_AE_MODE_ON_AUTO_FLASH
 				       : ANDROID_CONTROL_AE_MODE_ON;
 	add_camera_metadata_entry(m, ANDROID_CONTROL_AE_MODE, &aeMode, 1);
-	/* MANUAL 模板关掉 AWB：没给增益时沿用当时 AWB 的增益（Session::apply3aControls()） */
+	/* MANUAL模板关闭AWB，未指定增益时沿用当前AWB增益（见Session::apply3aControls()） */
 	const uint8_t awbMode = manual && f.awbLock ? ANDROID_CONTROL_AWB_MODE_OFF
 						    : ANDROID_CONTROL_AWB_MODE_AUTO;
 	add_camera_metadata_entry(m, ANDROID_CONTROL_AWB_MODE, &awbMode, 1);
 	if (f.awbLock) {
-		/* 各模板都用调优的色彩矩阵（FAST）；应用要自己的矩阵时设 TRANSFORM_MATRIX 并关 AWB */
+		/* 各模板默认使用调优色彩矩阵（FAST）；需要自定义矩阵时由请求设TRANSFORM_MATRIX并关闭AWB */
 		const uint8_t ccMode = ANDROID_COLOR_CORRECTION_MODE_FAST;
 		add_camera_metadata_entry(m, ANDROID_COLOR_CORRECTION_MODE, &ccMode, 1);
 	}
 	const int32_t evComp = 0;
 	add_camera_metadata_entry(m, ANDROID_CONTROL_AE_EXPOSURE_COMPENSATION, &evComp, 1);
-	/* 有 AUTO 时模板都用 AUTO（CTS 的模板检查） */
+	/* 支持AUTO时所有模板默认设为AUTO（符合CTS模板校验） */
 	if (f.antibanding) {
 		const uint8_t ab = ANDROID_CONTROL_AE_ANTIBANDING_MODE_AUTO;
 		add_camera_metadata_entry(m, ANDROID_CONTROL_AE_ANTIBANDING_MODE, &ab, 1);
@@ -808,13 +776,8 @@ std::vector<uint8_t> buildDefaultRequest(int templateId, const SensorFacts &f)
 	const uint8_t awbLock = ANDROID_CONTROL_AWB_LOCK_OFF;
 	add_camera_metadata_entry(m, ANDROID_CONTROL_AWB_LOCK, &awbLock, 1);
 	/*
-	 * AF 模式按模板给（AOSP 对模板的约定）：
-	 *   PREVIEW / STILL_CAPTURE / ZERO_SHUTTER_LAG → CONTINUOUS_PICTURE
-	 *   VIDEO_RECORD / VIDEO_SNAPSHOT → CONTINUOUS_VIDEO（录像中抓拍不能让镜头去扫）
-	 *   MANUAL → OFF；定焦相机一律 OFF
-	 * ★ 为什么要给 CONTINUOUS 而不是 AUTO：应用（CameraX）默认只把模板设下来的
-	 *   模式原样用；给 AUTO 的话要等应用发 AF_TRIGGER=START 才会动，而很多应用
-	 *   在预览里根本不发。CONTINUOUS_PICTURE 才是"预览就该一直对焦"的语义。
+	 * 按AOSP模板约定设置AF模式：PREVIEW/STILL_CAPTURE用CONTINUOUS_PICTURE（确保预览持续
+	 * 自动对焦），VIDEO_RECORD/VIDEO_SNAPSHOT用CONTINUOUS_VIDEO，MANUAL及定焦相机用OFF。
 	 */
 	uint8_t afMode = ANDROID_CONTROL_AF_MODE_OFF;
 	if (f.hasAf) {
@@ -826,17 +789,16 @@ std::vector<uint8_t> buildDefaultRequest(int templateId, const SensorFacts &f)
 		case RequestTemplate::MANUAL:
 			afMode = ANDROID_CONTROL_AF_MODE_OFF;
 			break;
-		default:   /* PREVIEW / STILL_CAPTURE / ZERO_SHUTTER_LAG */
+		default:   /* PREVIEW/STILL_CAPTURE */
 			afMode = ANDROID_CONTROL_AF_MODE_CONTINUOUS_PICTURE;
 			break;
 		}
 	}
 	add_camera_metadata_entry(m, ANDROID_CONTROL_AF_MODE, &afMode, 1);
-	/* 触发器必须显式给 IDLE：框架要求默认请求里出现这个键，且 START 只在
-	 * 应用真的要单次对焦时才由它发。 */
+	/* 默认请求须显式包含AF_TRIGGER=IDLE。 */
 	const uint8_t afTrigger = ANDROID_CONTROL_AF_TRIGGER_IDLE;
 	add_camera_metadata_entry(m, ANDROID_CONTROL_AF_TRIGGER, &afTrigger, 1);
-	/* 拍照用 HIGH_QUALITY（5×5，照片细节），其余用 FAST */
+	/* 静态拍照使用HIGH_QUALITY（5×5），其余使用FAST */
 	const uint8_t edgeMode = tmpl == RequestTemplate::STILL_CAPTURE
 					 ? ANDROID_EDGE_MODE_HIGH_QUALITY
 					 : ANDROID_EDGE_MODE_FAST;

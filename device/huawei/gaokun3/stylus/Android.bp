@@ -1,12 +1,7 @@
-//
-// 手写笔（M-Pencil）守护进程，说明见 docs/dev/stylus.md。
-//
-// 读触摸从片驱动（patches/kernel/input/0011，/dev/gk3_pen）交上来的帧，解算位置、悬停和倾斜；
-// 压感、侧边双击和电量来自笔 MCU（USB 12d1:10b8：接口 0 的 hidraw 报文 0x55，
-// 接口 1 的厂商 bulk 事件）。合成一支 uinput 触控笔交给 Android。
-//
-// 源码也能用内核的 nolibc 静态编译（定义 NOLIBC 时不包含 libc 头文件）。
-//
+// 手写笔（M-Pencil）守护进程（说明见docs/dev/stylus.md）。
+// 读取触摸从片驱动（/dev/gk3_pen）帧解算位置、悬停与倾斜，结合笔MCU（USB 12d1:10b8，
+// 接口0 hidraw报文0x55压感与接口1厂商bulk事件）合成uinput触控笔。
+// 定义NOLIBC时可使用内核nolibc静态编译。
 cc_binary {
     name: "gk3pend",
     vendor: true,

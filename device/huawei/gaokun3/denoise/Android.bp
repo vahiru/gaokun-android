@@ -7,8 +7,8 @@
 // are in this repository: scripts/fetch-denoise-blobs.py puts them into prebuilt/ (git-ignored)
 // before every build, together with the QNN runtime and the CDSP files device.mk copies.
 //
-// ⬜ Not built in a ROM tree yet: the same sources build with the NDK
-// (gaokun-workspace audio/denoise/build.sh) and ran on the tablet as a KernelSU module.
+// Not yet verified in a full ROM build; previously built with the NDK and tested on-device
+// as a KernelSU module.
 
 cc_binary {
     name: "gk3denoised",

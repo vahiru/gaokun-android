@@ -81,7 +81,7 @@ authenticatorId在录入新手指和`invalidateAuthenticatorId`时更换，删�
 匹配器不再写死尺寸，帧结构自带宽高（最大40×196），两种尺寸的合成回归都在`test_matcher.cpp`里。
 
 - FocalTech：40×196，TA返回AES加密的LE16样本，HAL解密后按百分位归一化，与原来相同。
-  内核默认就是FocalTech，HAL不调用`SET_SENSOR`，旧内核也能用。
+  内核默认就是FocalTech，HAL不调用`SET_SENSOR`，旧内核亦可正常工作。
   GET_FINGER_STATUS在FocalTech上表示传感器里有一帧待读，读出之前始终为1，手指抬起也不会复位。
   认证读到1就取图；录入和检测要等手指抬起，这期间读到1时HAL读出并丢弃这一帧，否则状态位
   不会变回0，此后的按压均无响应。
@@ -98,8 +98,8 @@ authenticatorId在录入新手指和`invalidateAuthenticatorId`时更换，删�
   原底图做同样的高通相减，只差噪声就直接替换（底图跟着温度慢慢漂移）；否则其中一帧带着
   手指，而手指会让读数变低，所以较亮的那帧留下。内核在INIT时取手指检测的参照，手指当时
   若按在键上，之后手指状态一直读0，HAL的第一帧底图就会带着手指，因此会话的第一帧底图
-  5秒后重取；这期间的一次按压可能认不出。新帧连续被拒3次、跨度
-  达到10秒时也直接替换，以免温度变化后底图一直换不掉。
+  5秒后重取；这期间的一次按压可能无法识别。新帧连续被拒3次、跨度
+  达到10秒时也直接替换，以免温度变化后底图无法更新。
 
 匹配器的尺寸是按Goodix的图像定的，那里相邻脊线相距约7.5个样本。像素间距不同的传感器，
 帧在提取特征前先按profile的`matchScale`重采样到这个比例（缩小时先做高斯预滤波）；模板仍存
@@ -114,16 +114,16 @@ OTP修补DAC等寄存器。模板和TA来自同一个Windows驱动包（uup-driv
 
 ## 内核
 
-沿用 Android 自己的内核基线、配置、DTB 和补丁链，不使用 NixOS/HyperOS 内核替代。
+沿用Android自身的内核基线、配置、DTB和补丁链，不使用NixOS/HyperOS内核替代。
 [`patches/kernel/fingerprint/`](../../../../patches/kernel/fingerprint/)下的3个补丁（`0001` QSEECOM、`0002`常驻驱动、`0003` Goodix分支）随`kernel-apply-patches.sh`一并打入。`CONFIG_GAOKUN3_FPCMD`在Kconfig中默认关闭，由[`kernel-config-android.sh`](../../../../scripts/kernel-config-android.sh)连同`QCOM_QSEECOM`和`GPIO_CDEV`一起打开，并断言为`=y`；按[`prebuilt-boot/README.md`](../prebuilt-boot/README.md)的常规流程编译即可，不需要单独的指纹内核。内核缺`0003`时，Goodix机器上的HAL会在日志里报`Fingerprint kernel driver has no Goodix support`。
 
-`0002` 与原交付版本的差异：TA 默认路径 `/vendor/firmware/fingerpr.mbn`；
-驱动编为 built-in；同一时刻只允许一个 open；HAL 崩溃后 release 请求 shutdown；
-shutdown 一旦失败，保留 DMA 缓冲且拒绝重试和重新 open，重启后才能恢复。
-单次 secure call 仍可能不返回，取消只在两次 ioctl 之间生效，不会异步复位传感器。
-没有 debugfs 和任意 QSEE 命令入口，正常构建不输出图像缓冲。
+`0002`与原交付版本的差异：TA默认路径`/vendor/firmware/fingerpr.mbn`；
+驱动编为built-in；同一时刻只允许一个open；HAL崩溃后release请求shutdown；
+shutdown一旦失败，保留DMA缓冲且拒绝重试和重新open，重启后才能恢复。
+单次secure call仍可能不返回，取消只在两次ioctl之间生效，不会异步复位传感器。
+没有debugfs和任意QSEE命令入口，正常构建不输出图像缓冲。
 
-## 本地输入和 Android 构建
+## 本地输入和Android构建
 
 TA和Goodix模板是专有二进制，不入库，放在设备树的`firmware/`（git忽略）中，来源见
 [`firmware/README.md`](../firmware/README.md)第三、四节。下面的准备脚本只离线写本地目录，不连接构建机或真机：
@@ -155,11 +155,11 @@ m android.hardware.biometrics.fingerprint-service.gaokun3 selinux_policy
 TA或Goodix模板缺失、哈希不符时，fingerprint.mk直接报错。内核不带驱动时Android构建本身不会失败，
 由上面的同步检查和`scripts/release.sh`对`boot.img`的检查拦下。
 不经`sync-device-tree.sh`直接同步设备树时，也要带上这两个不入库的文件。
-新增节点标签和 ueventd 权限为 system:system 0600；SELinux 仅给指纹 HAL 访问。
-GPIO chip 固定核对 `f100000.pinctrl` / 230 lines，使用 line 185，输出加上拉，
-读回确认高 10ms→低后等待 400ms，并在 TA 使用期间持有 GPIO。成功 shutdown 后
+新增节点标签和ueventd权限为system:system 0600；SELinux仅允许指纹HAL访问。
+GPIO chip固定核对`f100000.pinctrl`/230 lines，使用line 185，输出加上拉，
+读回确认高10ms→低后等待400ms，并在TA使用期间持有GPIO。成功shutdown后
 恢复输入/下拉再释放；关闭失败则保留所有权。
-GPIO line FD 使用内核的 [gpiolib cdev 接口](https://github.com/torvalds/linux/blob/master/drivers/gpio/gpiolib-cdev.c)。
+GPIO line FD使用内核的[gpiolib cdev接口](https://github.com/torvalds/linux/blob/master/drivers/gpio/gpiolib-cdev.c)。
 
 ## 匹配
 
@@ -196,9 +196,9 @@ GPIO line FD 使用内核的 [gpiolib cdev 接口](https://github.com/torvalds/l
 
 ## 模板
 
-每用户 `/data/vendor_de/<user>/fpdata/gaokun3-templates.db`，目录 0700、文件 0600，
-跟随 Android 用户数据删除。vold 需先准备对应用户的 vendor_de 父目录。
-HAL 的命名 type_transition 为新 fpdata 目录赋予 fingerprint_vendor_data_file。
+每用户`/data/vendor_de/<user>/fpdata/gaokun3-templates.db`，目录0700、文件0600，
+跟随Android用户数据删除。vold需先准备对应用户的vendor_de父目录。
+HAL的命名type_transition为新fpdata目录赋予fingerprint_vendor_data_file。
 存储`GK3A` v4数据库：头部记录传感器型号和帧尺寸，与本机不符时拒绝加载；每根手指记录
 自己的帧数。v3库（每指固定16帧）和FocalTech的v2库仍可读取，下次保存时写成v4。最多5个
 有唯一正ID的录入、随机authenticatorId、SHA256损坏校验、临时文件fsync→rename→目录fsync。
@@ -220,8 +220,8 @@ HAL 的命名 type_transition 为新 fpdata 目录赋予 fingerprint_vendor_data
 那是重复的一帧（同一次按压的帧之间三分之一达到60，不同按压之间只有0.3%），两帧几乎
 一样时，一次偶然的对上会在两帧相加时算两次。
 
-它不兼容 NixOS 的 `GK3F` 容器，需重新录入。FBE 保护存储的文件，数据库本身没有
-TEE MAC、独立模板加密或防回滚；SHA256 不能防止有写权限者篡改。
+它不兼容NixOS的`GK3F`容器，需重新录入。FBE保护存储的文件，数据库本身没有
+TEE MAC、独立模板加密或防回滚；SHA256不能防止有写权限者篡改。
 不记录原始图像或模板日志。
 
 ## 验证

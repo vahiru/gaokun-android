@@ -1,54 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  gaokun3（华为 MateBook E Go，sc8280xp）的 power_profile —— v1.0 LIVE-5。
+  gaokun3（Huawei MateBook E Go，SC8280XP）功耗配置文件，通过DEVICE_PACKAGE_OVERLAYS静态编入
+  framework-res，由core/java/com/android/internal/os/PowerProfile.java读取。
 
-  ★ 为什么要有：AOSP 默认那份（frameworks/base/core/res/res/xml/power_profile.xml，crDroid 16.0）
-    "deliberately incorrect"，单核、一个频点、电池 1000 mAh ⇒ 「电池用量」页统计不了 / 全错。
-    这里给一份【保守的估计值】：结构（簇、频点、电池容量）按实测填，各部件的电流是量级估计，
-    【没有用电表测过】—— 只为让用量页按大致合理的比例分摊。批 4（B7 / LIVE-7）用 current_now 实测后整份替换。
-
-  ★ 怎么装上的：DEVICE_PACKAGE_OVERLAYS（device.mk）是【静态】overlay，直接编进 framework-res
-    （构建机实查：framework-res.apk 里 config_defaultRefreshRate = 120、config_ntpRetry = -1，正是本目录
-    values/config.xml 的值；vendor/overlay 里没有 framework-res 的自动 RRO）。PowerProfile 用
-    Resources.getXml(R.xml.power_profile) 读（core/java/com/android/internal/os/PowerProfile.java:345-346、384-391）。
-
-  ★ 单位：mA，按电池标称电压折算（文件头注释的约定）。本机是两串电池：healthd 开机日志
-    `battery l=91 v=8178 … fc=4483000 cc=151` / `l=95 v=7881`（1.0.0-dev.1 / dev.3 的验收 dmesg、logcat，
-    本机 out/accept/ 下）⇒ 标称按 7.7 V（2 × 3.85 V）折算：1 W ≈ 130 mA。同样的功率，数值约是单串手机的一半。
-
-  ★ 键名只用当前解析器认的（PowerProfile.java:495-499、524-525、77-261）。注意 AOSP 默认文件里的
-    cpu.speeds.clusterN / cpu.active.clusterN 已经【不被读取】（解析器没有别名），这里用 cpu.core_speeds / cpu.core_power。
-    用的是"按簇"的老格式（AOSP 自己的 power_profile_test.xml 也是这个格式）：解析器把簇映射成 cpufreq policy 时取
-    每簇第一个 CPU 的编号（PowerProfile.java initCpuScalingPolicies 的 Legacy 分支）⇒ 簇 0 → policy0、簇 1 → policy4，
-    正好对上本机。不写 cpu.power_brackets.*（要么全写要么全不写，否则 initCpuPowerBrackets 抛异常）。
-    步数按下标对应内核的频点表；多了少了框架都只是按 0 处理（getAveragePowerForCpuScalingStep 越界返回 0），不会崩。
+  说明：
+  - 拓扑、频点与电池容量取自实机数据，各部件电流为保守量级估计，尚未通过电流表实测校准。
+  - 电流单位为mA，按双串（2S）电池标称电压7.7V（2x3.85V）折算：1W约等于130mA，同功率数值约为单串手机的一半。
+  - 采用PowerProfile.initCpuScalingPolicies支持的按簇格式（cpu.core_speeds.clusterN/cpu.core_power.clusterN，
+    自动映射簇0->policy0、簇1->policy4；旧键名cpu.speeds/cpu.active已不再解析）。
+    不声明cpu.power_brackets.*以避免部分配置导致initCpuPowerBrackets抛出异常。
 -->
 <device name="Android">
-  <!-- 电池：healthd 的 fc（charge_full，当前满充容量，循环 151 次）= 4483000 µAh。设计容量没读过（EC 0xA2，
-       /sys/class/power_supply/gaokun-ec-battery/charge_full_design），⬜ 上机读一次；用当前满充容量偏保守。 -->
+  <!-- 电池容量：保守采用实机满充容量4483mAh（设计容量见/sys/class/power_supply/gaokun-ec-battery/charge_full_design）。 -->
   <item name="battery.capacity">4483</item>
 
-  <!-- ── CPU ───────────────────────────────────────────────────────────────
-       拓扑：cpu0-3 = Cortex-A78C（capacity-dmips-mhz 981）、cpu4-7 = Cortex-X1C（1024），两个 cpufreq 域
-       （refs/linux-v7.2-rc2/arch/arm64/boot/dts/qcom/sc8280xp.dtsi:49-226，qcom,freq-domain <&cpufreq_hw 0/1>）。
-       频点：实机 /sys/devices/system/cpu/cpufreq/policy{0,4}/stats/time_in_state（1.0.0-dev.3 验收的
-       freq-before.txt）—— policy0 21 档 300.0–2438.4 MHz、policy4 18 档 825.6–2688.0 MHz（max 2.44 / 2.69 GHz，
-       cpufreq-cpu0 max_state 20、cpu4 17，见 docs/dev/hardware.md）。
-       每核电流（估计，未实测）：满频 A78C ≈ 1.0 W、X1C ≈ 2.0 W；其余档位按 P = Pmax·(f/fmax)·(V/Vmax)²、
-       电压从最低档的 0.55·Vmax 线性升到满频 Vmax 推算，再按 7.7 V 折成 mA。 -->
+  <!-- CPU拓扑（arch/arm64/boot/dts/qcom/sc8280xp.dtsi）：
+       cpu0-3为Cortex-A78C（policy0，21档300.0–2438.4MHz），cpu4-7为Cortex-X1C（policy4，18档825.6–2688.0MHz）。
+       每核电流按满频A78C约1.0W、X1C约2.0W与P=Pmax*(f/fmax)*(V/Vmax)^2（电压0.55..1.0线性插值）在7.7V下估算。 -->
   <array name="cpu.clusters.cores">
-    <value>4</value> <!-- 簇 0：cpu0-3（A78C，policy0） -->
-    <value>4</value> <!-- 簇 1：cpu4-7（X1C，policy4） -->
+    <value>4</value> <!-- 簇0：cpu0-3（A78C，policy0） -->
+    <value>4</value> <!-- 簇1：cpu4-7（X1C，policy4） -->
   </array>
-  <!-- 整机醒着但 CPU 空闲 / s2idle 挂起时的底电流：没量过（批 4 的 C2 拔线待机会量），先给小值。 -->
+  <!-- s2idle挂起与CPU空闲底电流（估计值）。 -->
   <item name="cpu.suspend">10</item>
   <item name="cpu.idle">20</item>
-  <!-- 任一核在跑时的额外开销（互联、DDR 投票等），估计。 -->
+  <!-- 任一核心活跃时的公共开销（互联、DDR投票等，估计值）。 -->
   <item name="cpu.active">20</item>
-  <!-- 簇里有核在跑时簇本身（L3 / 簇电源域）的开销，估计。 -->
+  <!-- 簇内有核心活跃时的L3与簇电源域开销（估计值）。 -->
   <item name="cpu.cluster_power.cluster0">10</item>
   <item name="cpu.cluster_power.cluster1">15</item>
-  <!-- policy0 的 21 个频点（kHz），顺序同 time_in_state。 -->
+  <!-- policy0的21个频点（kHz），顺序与time_in_state一致。 -->
   <array name="cpu.core_speeds.cluster0">
     <value>300000</value>
     <value>403200</value>
@@ -72,7 +53,7 @@
     <value>2342400</value>
     <value>2438400</value>
   </array>
-  <!-- policy4 的 18 个频点（kHz）。 -->
+  <!-- policy4的18个频点（kHz）。 -->
   <array name="cpu.core_speeds.cluster1">
     <value>825600</value>
     <value>940800</value>
@@ -93,7 +74,7 @@
     <value>2592000</value>
     <value>2688000</value>
   </array>
-  <!-- 每核电流（mA），与上面逐档对应：满频 1.0 W / 7.7 V ≈ 130 mA。 -->
+  <!-- policy0每核电流（mA），满频约1.0W/7.7V≈130mA。 -->
   <array name="cpu.core_power.cluster0">
     <value>4.8</value>
     <value>7.0</value>
@@ -117,7 +98,7 @@
     <value>119.8</value>
     <value>129.9</value>
   </array>
-  <!-- 每核电流（mA）：满频 2.0 W / 7.7 V ≈ 260 mA。 -->
+  <!-- policy4每核电流（mA），满频约2.0W/7.7V≈260mA。 -->
   <array name="cpu.core_power.cluster1">
     <value>24.1</value>
     <value>30.4</value>
@@ -139,16 +120,13 @@
     <value>259.7</value>
   </array>
 
-  <!-- ── 屏幕（11 英寸 2560×1600 LCD，HX83121A，120 Hz）：估计，未实测 ──────────────
-       screen.on = 面板 + DSI 不含背光 ≈ 0.5 W；screen.full = 背光满亮额外 ≈ 2.0 W（框架按亮度线性插值）。
-       没有息屏显示（AOD），ambient 给 0。显示器编号 0 = 内屏（PowerProfile.java:251-261 的 *.displayN）。 -->
+  <!-- 屏幕（11英寸2560x1600 LCD，HX83121A，120Hz；估计值）：
+       screen.on为面板+DSI不含背光（约0.5W），screen.full为满亮背光增量（约2.0W）；无AOD故ambient为0。 -->
   <item name="ambient.on.display0">0</item>
   <item name="screen.on.display0">65</item>
   <item name="screen.full.display0">260</item>
 
-  <!-- ── 无线（WCN6855，ath11k）：估计 ──────────────────────────────────────
-       wifi.controller.* 全给 0 ⇒ 框架不走"控制器能耗"那条路，按下面的 wifi.on / scan / active 估。
-       ⬜ ath11k 在本机报不报 link layer stats / 控制器活动时间没核实。 -->
+  <!-- 无线（WCN6855/ath11k，估计值）：wifi.controller.*置0，使框架按wifi.on/scan/active模型估算。 -->
   <item name="wifi.on">2</item>
   <item name="wifi.scan">50</item>
   <item name="wifi.active">100</item>
@@ -165,19 +143,17 @@
     <value>.2</value>
     <value>2</value>
   </array>
-  <!-- 蓝牙控制器的 idle / rx / tx / 电压留给 config.xml 的 config_bluetooth_*（PowerProfile.java getDefaultValuesFromConfig）。 -->
+  <!-- 蓝牙控制器idle/rx/tx/电压沿用config.xml中的config_bluetooth_*默认值（PowerProfile.getDefaultValuesFromConfig）。 -->
   <item name="bluetooth.on">0.1</item>
   <item name="bluetooth.active">5</item>
 
-  <!-- ── 多媒体：估计 ──────────────────────────────────────────────────────
-       audio：扬声器功放播放 ≈ 0.25 W；video：iris 硬解 ≈ 0.5 W（CPU / GPU 另算）；
-       camera.avg：传感器 + camss ≈ 1.2 W（libcamera 软件 ISP 的 CPU 另算）；flashlight：后摄闪光灯 LED 常亮 ≈ 0.6 W。 -->
+  <!-- 多媒体（估计值）：audio约0.25W、video（iris硬解）约0.5W、camera.avg（传感器+CAMSS）约1.2W、flashlight约0.6W。 -->
   <item name="audio">30</item>
   <item name="video">60</item>
   <item name="camera.avg">150</item>
   <item name="camera.flashlight">80</item>
 
-  <!-- ── 没有的硬件：GPS、蜂窝基带（本机无 modem，见 docs/dev/hardware.md）—— 全 0 ──── -->
+  <!-- 本机无GPS与蜂窝基带（见docs/dev/hardware.md），相关项均置0。 -->
   <item name="gps.on">0</item>
   <array name="gps.signalqualitybased">
     <value>0</value>
@@ -204,7 +180,7 @@
   </modem>
   <item name="modem.controller.voltage">0</item>
 
-  <!-- 内存带宽：照 AOSP 默认（一个桶）。 -->
+  <!-- 内存带宽沿用AOSP默认值。 -->
   <array name="memory.bandwidths">
     <value>22.7</value>
   </array>

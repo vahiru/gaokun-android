@@ -270,7 +270,7 @@ static int map_pressure(int x)
  * Full-tilt TX1-TX2 offsets per sensor axis, 1/UNIT cells (GetTiltAxisLength).
  * EGoTouchRev's constants (250 * 5 * 1024 / 0x102C = 309 cols, 387 rows) are
  * from its author's unit; this pen's ring electrode sits much higher (~6 mm
- * above the tip).  Measured here (BOE panel, 2026-10-08, solve_tx2 below):
+ * above the tip).  Measured on a BOE panel (solve_tx2 below):
  * ~90 upright, 975-1245 at "45 degrees", 1190-1335 held as flat as still
  * draws.  Flat strokes read ~6% more on rows than on cols, the cell pitch
  * ratio (4.43 / 4.16 mm), so rows scale by it.  1330 puts the "45 degree"
@@ -510,11 +510,11 @@ static void tilt_update(struct tilt_state *s, int t1c, int t1r, int t2c, int t2r
  * CoorReviseProcess: move the tip position a per-axis factor (units of 1/UNIT
  * cell per degree of tilt); while pressing, at most 15 per frame and a 5-frame
  * average.  The factors are flash parameters; EGoTouchRev uses 5 for both.
- * Measured here by tapping one target at different tilts (2026-10-08, two
- * rounds of 10): along cols the tip moves only 1.2 +- 0.8 units/degree, and 5
- * spread the taps further in both rounds (e.g. 0.48 -> 0.81 mm rms), so cols
- * use 1.  Rows came out 4.3-5.3 +- 1.4 (rows taps are hard to aim: the pen
- * body hides the tip), consistent with the original 5.
+ * Measured here by tapping one target at different tilts (two rounds of 10):
+ * along cols the tip moves only 1.2 +- 0.8 units/degree, and 5 spread the taps
+ * further in both rounds (e.g. 0.48 -> 0.81 mm rms), so cols use 1.  Rows came
+ * out 4.3-5.3 +- 1.4 (rows taps are hard to aim: the pen body hides the tip),
+ * consistent with the original 5.
  */
 #define REVISE_COLS	1
 #define REVISE_ROWS	5

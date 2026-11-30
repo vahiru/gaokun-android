@@ -1,16 +1,11 @@
 /*
- * 开机后拉起两个后台服务：
- *   · UsbPortNotifier（v1.0 PWR-4 / USB-1）：USB-C 口的提示；
- *   · BootEntryNotifier（2026-10-05，统一启动入口 S9）：入口回落 / 绕过等通知；
- *   · KeyboardReplugWatcher（2026-10-05，v1.0 DISP-15）：键盘开关关着时，拔插键盘盖后再关一次。
+ * 开机广播接收器：应用初始设置迁移并启动后台监听服务（UsbPortNotifier、StylusNotifier、
+ * BootEntryNotifier与KeyboardReplugWatcher）。
  *
- * ★ 2026-10-05：改成 directBootAware + 同时收 LOCKED_BOOT_COMPLETED（TODO 里记过的小改进）。
- *   BOOT_COMPLETED 要等用户第一次解锁才发；有锁屏密码时，开机到解锁之间 Parts 什么都看不到
- *   （1.0.0-dev 验收时 UsbPortNotifier 就是这么"没起来"的）。LOCKED_BOOT_COMPLETED 在用户启动、
- *   还没解锁时就发；UsbPortNotifier、BootEntryNotifier与StylusNotifier都只读属性、只发通知、只用设备加密存储，解锁前跑没有问题。
- *   解锁后的 BOOT_COMPLETED 照样会来：startService 对已在跑的服务只是多一次 onStartCommand，
- *   BootEntryNotifier 另有按开机令牌去重，不会重复弹。
- * 本应用是 android.uid.system，后台 startService 不受限（见 UsbPortNotifier 顶部的注释）。
+ * 声明directBootAware并同时监听LOCKED_BOOT_COMPLETED与BOOT_COMPLETED：设锁屏密码时，
+ * BOOT_COMPLETED在首次解锁后才发送；上述服务仅访问系统属性、通知与设备加密存储，可在解锁前启动。
+ * 解锁后BOOT_COMPLETED再次调用startService仅触发onStartCommand（BootEntryNotifier另以开机令牌去重）。
+ * 本应用以android.uid.system运行，后台startService不受限制（参见UsbPortNotifier）。
  */
 package com.huawei.gaokun3.parts;
 

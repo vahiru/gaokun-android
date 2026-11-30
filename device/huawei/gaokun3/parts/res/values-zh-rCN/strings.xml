@@ -70,7 +70,7 @@
     <string name="gl_driver_version_apps_title">应用</string>
     <string name="gl_driver_version_no_apps">未找到已安装的应用</string>
 
-    <!-- 手写笔设置，注入到「设置 → 已连接的设备」 -->
+    <!-- 手写笔设置，注入到“设置→已连接的设备” -->
     <string name="stylus_title">手写笔设置</string>
     <string name="stylus_summary">笔迹平滑和双击笔身</string>
     <string name="stylus_smooth_title">笔迹平滑</string>

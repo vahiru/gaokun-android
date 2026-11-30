@@ -1,13 +1,12 @@
 /*
- * 笔吸附到充电区域、或配对完成时，在屏幕顶部正中弹出的电量小窗：第一行是笔的型号，第二行是电池图标与电量，
- * 约 3 秒后自动消失。样式参照华为设备吸附手写笔时弹出的电量窗口（笔 MCU 吸附时发出的 0x28，在华为电脑管家中
- * 就是“显示电量窗口”）。
+ * 手写笔吸附充电区或配对完成时，在屏幕顶部居中弹出的电量小窗（约3秒后自动隐藏），
+ * 对应笔MCU吸附时上报的0x28事件。
  *
- * 不用 Toast：Toast 的自定义视图（setView）自 Android 11 起已弃用，文字 Toast 只有系统样式。Parts 以 system UID
- * 运行，可以添加 TYPE_SECURE_SYSTEM_OVERLAY 窗口：它在锁屏之上，锁屏时也照常显示（TYPE_APPLICATION_OVERLAY
- * 在锁屏之下，锁屏时会被隐藏，这次吸附也就看不到了）。窗口不可聚焦、不接收触摸，点按会落到下面的应用。
- * 电量取自触控笔输入设备的电池（gk3pend 写给驱动、驱动注册为 m-pencil 的 power_supply，由 EventHub 关联到
- * 触控笔）；驱动尚无电量时系统给出 -1%，此时只显示型号。颜色随主题（深浅色、动态取色）。
+ * 不使用Toast（Toast.setView自Android 11起已弃用）：本应用以system UID运行，可创建
+ * TYPE_SECURE_SYSTEM_OVERLAY窗口，使其在锁屏之上正常显示（TYPE_APPLICATION_OVERLAY会被锁屏遮挡）；
+ * 窗口不可聚焦且不拦截触摸事件。
+ * 电量取自触控笔输入设备关联的power_supply（m-pencil，由EventHub绑定）；电量未知时系统返回-1%，
+ * 此时仅显示型号。配色随系统深浅色与动态取色自动更新。
  */
 package com.huawei.gaokun3.parts;
 
@@ -47,11 +46,11 @@ final class StylusBatteryPopup {
                 .createWindowContext(WindowManager.LayoutParams.TYPE_SECURE_SYSTEM_OVERLAY, null);
     }
 
-    /** 弹出（已在显示时先移除再重新弹出）。model 为“M-Pencil 2”之类的名称。 */
+    /** 弹出电量窗口（若已显示则先移除再重建）。model为“M-Pencil 2”等型号名称。 */
     void show(String model) {
         WindowManager wm = mContext.getSystemService(WindowManager.class);
         hide();
-        // 每次重新加载布局，深浅色切换后也用当时的主题
+        // 每次重新加载布局，确保深浅色切换后应用最新主题。
         Context themed = new ContextThemeWrapper(mContext, R.style.Theme_Material3_DynamicColors_DayNight);
         View v = LayoutInflater.from(themed).inflate(R.layout.stylus_battery_popup, null);
         ((TextView) v.findViewById(R.id.stylus_popup_model)).setText(model);
@@ -90,7 +89,7 @@ final class StylusBatteryPopup {
         }
     }
 
-    /** 触控笔的电量（0 到 1），无法读取时为 NaN。 */
+    /** 返回触控笔电量（0到1），无法读取时返回NaN。 */
     private float stylusBattery() {
         InputManager im = mContext.getSystemService(InputManager.class);
         for (int id : im.getInputDeviceIds()) {
@@ -100,7 +99,7 @@ final class StylusBatteryPopup {
             }
             BatteryState b = d.getBatteryState();
             float c = b.getCapacity();
-            if (b.isPresent() && c >= 0f && c <= 1f) {     // 未知时为 -0.01（-1%）或 NaN
+            if (b.isPresent() && c >= 0f && c <= 1f) {     // 未知时为-0.01（-1%）或NaN
                 return c;
             }
         }

@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * gaokun3 相机 HAL —— JPEG 输出的 EXIF（APP1），见 Exif.h。
+ * gaokun3相机HAL：JPEG输出的EXIF（APP1）生成，接口见Exif.h。
  */
 #include "Exif.h"
 
@@ -34,7 +34,7 @@ void put32(std::vector<uint8_t> &v, uint32_t x)
 		v.push_back((x >> (8 * i)) & 0xff);
 }
 
-/* 一个 IFD，小端；放不进条目的值紧跟在条目后面 */
+/* 小端IFD；长度超过4字节的值紧随条目表之后存放 */
 class Ifd
 {
 public:
@@ -42,7 +42,7 @@ public:
 	{
 		std::vector<uint8_t> v(s.begin(), s.end());
 		v.push_back(0);
-		/* 先算个数：被移走的实参可能先构造 */
+		/* 先记录长度，避免实参移动后求值顺序问题 */
 		const uint32_t n = v.size();
 		add(tag, kAscii, n, std::move(v));
 	}
@@ -72,7 +72,7 @@ public:
 		}
 		add(tag, kRational, r.size(), std::move(v));
 	}
-	/* 改一个先前设的 LONG（排版之后才知道的偏移） */
+	/* 回填先前预留的LONG偏移字段（布局计算完成后调用） */
 	void setU32(uint16_t tag, uint32_t x)
 	{
 		for (Entry &e : entries_)
@@ -91,7 +91,7 @@ public:
 		return n;
 	}
 
-	/* 放在 TIFF 数据的 base 偏移处，下一个 IFD 在 next（0：没有） */
+	/* 写入TIFF数据偏移base处，下一IFD偏移为next（0表示无） */
 	void write(std::vector<uint8_t> &out, uint32_t base, uint32_t next) const
 	{
 		std::vector<Entry> sorted = entries_;
@@ -155,12 +155,12 @@ std::string formatOffset(long gmtoff)
 }
 
 /*
- * 度换成度、分、秒（秒精确到 1/10000）。先整体换成 1/10000 秒再拆：分别取整时，151.2 这类
- * 二进制里略小于整数分的值会写成 11'60"。
+ * 角度转换为度、分、秒（秒精度1/10000）。先整体换算为1/10000秒再拆分，
+ * 避免分别取整时因浮点表示略小于整分而产生60秒进位错误（如151.2度）。
  */
 std::vector<std::pair<uint32_t, uint32_t>> dms(double deg)
 {
-	/* 应用给的值只保证有限：夹到 180 度，换算不会溢出 */
+	/* 限制在180度以内，防止换算溢出 */
 	const long long t = std::llround(std::min(std::fabs(deg), 180.0) * 3600.0 * 10000.0);
 	const uint32_t d = static_cast<uint32_t>(t / 36000000);
 	const uint32_t m = static_cast<uint32_t>(t / 600000 % 60);
@@ -168,7 +168,7 @@ std::vector<std::pair<uint32_t, uint32_t>> dms(double deg)
 	return { { d, 1 }, { m, 1 }, { s, 10000 } };
 }
 
-/* 曝光时间：以微秒为单位的有理数，约分 */
+/* 曝光时间：以微秒为单位的有理数并约分 */
 std::pair<uint32_t, uint32_t> exposureRational(int64_t ns)
 {
 	uint32_t num = static_cast<uint32_t>(std::max<int64_t>(ns / 1000, 1));
@@ -189,15 +189,15 @@ std::vector<uint8_t> buildExifApp1(const ExifInfo &info, bool *withThumbnail)
 	Ifd ifd0, exif, gps, ifd1;
 	ifd0.ascii(0x010f, info.make);
 	ifd0.ascii(0x0110, info.model);
-	ifd0.u16(0x0112, info.rotated ? 0 : 1);       /* 0：HAL 转过像素（见 Exif.h） */
+	ifd0.u16(0x0112, info.rotated ? 0 : 1);       /* 0：HAL已旋转像素（见Exif.h） */
 	ifd0.rationals(0x011a, { { 72, 1 } });
 	ifd0.rationals(0x011b, { { 72, 1 } });
 	ifd0.u16(0x0128, 2);                          /* inches */
 	ifd0.ascii(0x0132, date);
-	ifd0.u16(0x0213, 1);                          /* YCbCr 居中 */
-	ifd0.u32(0x8769, 0);                          /* EXIF IFD，下面再填 */
+	ifd0.u16(0x0213, 1);                          /* YCbCr居中 */
+	ifd0.u32(0x8769, 0);                          /* EXIF IFD偏移，布局后回填 */
 	if (info.gps)
-		ifd0.u32(0x8825, 0);                  /* GPS IFD，下面再填 */
+		ifd0.u32(0x8825, 0);                  /* GPS IFD偏移，布局后回填 */
 
 	if (info.exposureNs > 0)
 		exif.rationals(0x829a, { exposureRational(info.exposureNs) });
@@ -222,7 +222,7 @@ std::vector<uint8_t> buildExifApp1(const ExifInfo &info, bool *withThumbnail)
 		exif.rationals(0x920a, { { static_cast<uint32_t>(std::lround(info.focalLengthMm * 100)),
 					  100 } });
 	exif.bytes(0x9101, kUndefined, { 1, 2, 3, 0 });  /* Y Cb Cr */
-	/* 闪光：位 0 闪了，位 3-4 模式，位 5 没有闪光灯 */
+	/* 闪光字段：位0表示已闪光，位3-4为模式，位5表示无闪光灯 */
 	exif.u16(0x9209, info.hasFlash ? (info.flashFired ? 1 : 0) | (info.flashMode & 3) << 3
 				       : 0x20);
 	exif.bytes(0xa000, kUndefined, { '0', '1', '0', '0' });
@@ -261,7 +261,7 @@ std::vector<uint8_t> buildExifApp1(const ExifInfo &info, bool *withThumbnail)
 		gps.ascii(0x001d, ds);
 	}
 
-	/* APP1 的内容最多 65533 字节，含 "Exif\0\0" */
+	/* APP1载荷上限65533字节（含"Exif\0\0"） */
 	constexpr size_t kMaxTiff = 65533 - 6;
 	bool thumb = !info.thumbnail.empty();
 	for (;;) {
@@ -270,11 +270,11 @@ std::vector<uint8_t> buildExifApp1(const ExifInfo &info, bool *withThumbnail)
 			ifd1.rationals(0x011a, { { 72, 1 } });
 			ifd1.rationals(0x011b, { { 72, 1 } });
 			ifd1.u16(0x0128, 2);
-			ifd1.u32(0x0201, 0);                  /* 缩略图偏移，下面再填 */
+			ifd1.u32(0x0201, 0);                  /* 缩略图偏移，布局后回填 */
 			ifd1.u32(0x0202, info.thumbnail.size());
 		}
 
-		/* 排列：文件头、IFD0、EXIF IFD、GPS IFD、IFD1、缩略图 */
+		/* 布局顺序：TIFF头、IFD0、EXIF IFD、GPS IFD、IFD1、缩略图 */
 		const uint32_t ifd0Off = 8;
 		const uint32_t exifOff = ifd0Off + ifd0.size();
 		const uint32_t gpsOff = exifOff + exif.size();
@@ -293,7 +293,7 @@ std::vector<uint8_t> buildExifApp1(const ExifInfo &info, bool *withThumbnail)
 
 		std::vector<uint8_t> out = { 'E', 'x', 'i', 'f', 0, 0, 'I', 'I', 0x2a, 0 };
 		put32(out, ifd0Off);
-		/* 偏移从 TIFF 头算起，即内容的第 6 字节 */
+		/* 偏移从TIFF头起算（APP1载荷第6字节） */
 		std::vector<uint8_t> tiff;
 		ifd0.write(tiff, ifd0Off, thumb ? ifd1Off : 0);
 		exif.write(tiff, exifOff, 0);

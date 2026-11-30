@@ -1,7 +1,7 @@
 # Copyright 2026 The Magma GPU Project
 # SPDX-License-Identifier: MIT
-# gaokun：原样取自 mesa main 的 src/gfxstream/hermetic/android/platforms.toml（NDK r29 / clang 21
-# 的编译器探测结果），未改动。生成器不调用编译器，has_function / check_header 等全按本表回答。
+# gaokun：源自Mesa上游src/gfxstream/hermetic/android/platforms.toml（NDK r29/clang 21探测结果），未修改。
+# 生成器离线读取本表应答has_function/check_header等探测项。
 
 # Generated via meson check-platforms --config=${PROJECT_DIR}/src/gfxstream/hermetic/android/aosp_mesa3d.toml --platforms=${PROJECT_DIR}/src/gfxstream/hermetic/android/platforms.toml --dependencies=${PROJECT_DIR}/src/gfxstream/hermetic/android/dependencies.toml --project-dir=${PROJECT_DIR}
 

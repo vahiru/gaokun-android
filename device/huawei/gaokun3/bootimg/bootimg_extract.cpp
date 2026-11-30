@@ -1,22 +1,13 @@
 /*
- * gaokun3-bootimg-extract —— 从 Android boot 镜像里取出 kernel / ramdisk / dtb
+ * gaokun3-bootimg-extract：从Android boot镜像中提取kernel、ramdisk与dtb。
  * SPDX-License-Identifier: GPL-3.0-or-later
  *
- * 为什么需要它：本机【没有能读 Android boot 镜像的 bootloader】。
- * 引导链是 UEFI + systemd-boot，后者只会从 ESP 上按 BLS 条目加载文件。
+ * 本设备引导链为UEFI+systemd-boot，无法直接解析Android boot分区；
+ * OTA的postinstall钩子使用本程序将update_engine写入boot_<槽>的内容解包至ESP对应目录，
+ * 以boot分区作为唯一数据源。头结构直接使用树内<bootimg.h>（bootimg_headers），避免手写偏移。
  *
- * 所以在自研 EFI 加载器就位之前，走一条过渡路线：
- *   update_engine 按规范把 boot_a/boot_b 刷好（boot 已进 AB_OTA_PARTITIONS）
- *   → OTA 的 postinstall 钩子用本程序把内核从【刚刷好的那个槽】解出来
- *   → 放到 ESP 上该槽专属的目录，systemd-boot 照旧启动
- * boot 分区因此是唯一真相源，ESP 上的文件只是派生物。
- *
- * ★ 头结构直接 include 树内的 <bootimg.h>（header_libs: bootimg_headers），
- *   不手抄偏移 —— 偏移抄错的后果是解出一个能通过 magic 校验但内容错位的内核。
- *
- * 用法： gaokun3-bootimg-extract <boot 分区或镜像文件> <输出目录>
- * 产出： <输出目录>/{Image,ramdisk.img,gaokun3.dtb,cmdline.txt}
- *        （固定名，好让 BLS 条目里的路径保持稳定）
+ * 用法：gaokun3-bootimg-extract <boot分区或镜像文件> <输出目录>
+ * 输出：<输出目录>/{Image,ramdisk.img,gaokun3.dtb,cmdline.txt}
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -49,7 +40,7 @@ bool ReadExact(int fd, off_t off, void* buf, size_t len) {
     return true;
 }
 
-// 从 fd 的 off 处拷 len 字节到 path。先写 .new 再改名。
+// 将fd中偏移off起的len字节写入目标目录，采用临时文件fsync后rename的方式。
 bool ExtractTo(int fd, off_t off, uint32_t len, const char* dir, const char* name) {
     if (len == 0) {
         fprintf(stderr, "警告: %s 长度为 0，跳过\n", name);
@@ -104,7 +95,7 @@ bool ExtractTo(int fd, off_t off, uint32_t len, const char* dir, const char* nam
     return true;
 }
 
-// 按 page_size 向上取整
+// 按page_size向上对齐。
 uint64_t PageAlign(uint64_t x, uint32_t page) {
     return (x + page - 1) / page * page;
 }
@@ -140,8 +131,7 @@ int main(int argc, char** argv) {
     }
     printf("boot 镜像: header_version=%u page_size=%u\n", hdr.header_version,
            hdr.page_size);
-    // ★ 只认 v2：v0/v1 没有 dtb 字段，v3+ 的 dtb 在 vendor_boot 里而不在这。
-    //   本机刻意用 v2 —— 一个分区装齐 kernel+ramdisk+dtb，不需要 vendor_boot。
+    // 仅支持v2头：v0/v1无dtb字段，v3+的dtb位于vendor_boot；本设备使用v2以在单分区容纳kernel+ramdisk+dtb。
     if (hdr.header_version != 2) {
         fprintf(stderr, "只支持 header_version=2，实际是 %u\n", hdr.header_version);
         close(fd);
@@ -149,8 +139,7 @@ int main(int argc, char** argv) {
     }
 
     const uint32_t page = hdr.page_size;
-    // 磁盘布局：每段都按 page_size 对齐依次排列
-    //   header | kernel | ramdisk | second | recovery_dtbo | dtb
+    // 分区布局（各段按page_size对齐）：header | kernel | ramdisk | second | recovery_dtbo | dtb
     uint64_t off = page;
     const uint64_t kernel_off = off;
     off += PageAlign(hdr.kernel_size, page);
@@ -165,8 +154,7 @@ int main(int argc, char** argv) {
     ok = ExtractTo(fd, ramdisk_off, hdr.ramdisk_size, dir, "ramdisk.img") && ok;
     ok = ExtractTo(fd, dtb_off, hdr.dtb_size, dir, "gaokun3.dtb") && ok;
 
-    // cmdline 一并写出来：将来自研的 EFI 加载器要用它，
-    // 而现在也方便核对 BLS 条目里的 options 有没有跟镜像里的走偏。
+    // 同步导出cmdline，便于核对BLS条目options与镜像内参数的一致性。
     char cmd[BOOT_ARGS_SIZE + BOOT_EXTRA_ARGS_SIZE + 2];
     snprintf(cmd, sizeof(cmd), "%.*s%.*s", BOOT_ARGS_SIZE,
              reinterpret_cast<const char*>(hdr.cmdline), BOOT_EXTRA_ARGS_SIZE,

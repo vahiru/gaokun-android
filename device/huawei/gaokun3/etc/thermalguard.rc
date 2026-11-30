@@ -1,4 +1,4 @@
-# 用户态 CPU 温控（主线 DTS 的 CPU thermal zone 没有 cooling-map，见脚本注释）
+# 已退役（不再随镜像安装）：旧用户态CPU温控服务（详见bin/thermal-guard.sh）。
 service thermalguard /vendor/bin/thermal-guard.sh
     class core
     user root

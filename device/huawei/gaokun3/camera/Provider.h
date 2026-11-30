@@ -14,14 +14,11 @@
 namespace gaokun3 {
 
 /*
- * ★ 命名与注册约定都是从 AOSP 源码核出来的，不是猜的：
- *   设备名   "device@<major>.<minor>/<type>/<id>"
- *            —— CameraProviderManager.cpp:3400 的 parseDeviceName()
- *   版本     "1.1"
- *            —— hardware/interfaces/camera/device/default/ExternalCameraDevice.cpp:51
- *   服务名   <ICameraProvider::descriptor> + "/" + <实例名>
- *            —— camera/provider/default/external-service.cpp 的 main()
- *   类型段   我们用 "internal"（内置相机），外接相机才用 "external"。
+ * 命名与注册约定（对应AOSP框架CameraProviderManager的parseDeviceName()、
+ * ExternalCameraDevice及external-service实现）：
+ *   设备名："device@<major>.<minor>/<type>/<id>"（内置相机type为"internal"）
+ *   版本："1.1"
+ *   服务名：<ICameraProvider::descriptor> + "/" + <实例名>
  */
 inline constexpr char kDeviceVersion[] = "1.1";
 inline constexpr char kInstance[] = "internal/0";
@@ -31,7 +28,7 @@ public:
 	Provider();
 	~Provider() override;
 
-	/* 初始化 libcamera 并枚举。失败返回 false（此时服务不该注册）。 */
+	/* 初始化libcamera并枚举相机；失败返回false，此时不应注册服务。 */
 	bool init();
 
 	::ndk::ScopedAStatus setCallback(
@@ -54,7 +51,7 @@ public:
 					  CameraIdAndStreamCombination> &in_configs,
 		bool *_aidl_return) override;
 
-	/* 手电筒状态变化 → 框架（Device 在 setTorchMode / open / close 时调）。 */
+	/* 将手电筒状态变化上报框架（由Device在setTorchMode/open/close时调用）。 */
 	void notifyTorch(const std::string &deviceName,
 			 aidl::android::hardware::camera::common::TorchModeStatus status);
 
@@ -62,7 +59,7 @@ private:
 	std::mutex mutex_;
 	std::unique_ptr<libcamera::CameraManager> cm_;
 	std::shared_ptr<aidl::android::hardware::camera::provider::ICameraProviderCallback> cb_;
-	/* AIDL 设备名 → (libcamera 相机, 已建好的 ICameraDevice) */
+	/* AIDL设备名到libcamera相机及已创建ICameraDevice的映射 */
 	std::map<std::string, std::shared_ptr<libcamera::Camera>> cameras_;
 	std::map<std::string,
 		 std::shared_ptr<aidl::android::hardware::camera::device::ICameraDevice>> devices_;

@@ -47,16 +47,10 @@ class Sensors : public BnSensors, public ISensorsEventCallback {
           mReadWakeLockQueueRun(false),
           mAutoReleaseWakeLockTime(0),
           mHasWakeLock(false) {
-        // ★ 本机实际存在且可用的只有这三个（SSC 亲口回答，见
-        //   docs/dev/sensors-ssc-protocol.md）：
-        //     accel / gyro     ✅ 同一颗 sh3001 六轴
-        //     mag              ❌ 本机没有磁力计硬件 → 没有指南针
-        //     rotv             ❌ 未注册（融合旋转矢量多半需要磁力计）
-        //     ambient_light    ✅ only the streaming provider: enabling the
-        //                        default (on-change) one crashes the SLPI
-        //                        (see SscHub.cpp, FindStreamingLight)
-        //   AOSP 默认实现里那 7 个是【假数据】示例，报上去会让框架以为
-        //   本机有气压计/湿度计，所以必须删掉，不能留着。
+        // 仅注册本设备实际可用的三类硬件传感器，移除AOSP默认实现中的模拟示例传感器：
+        //   accel/gyro：sh3001六轴传感器
+        //   ambient_light：仅使用流式提供者（使能默认on-change提供者会导致SLPI崩溃，见FindStreamingLight）
+        //   设备无磁力计（mag）硬件，且SLPI未注册rotv。
         AddSensor<AccelSensor>();
         AddSensor<GyroSensor>();
         AddSensor<LightSensor>();

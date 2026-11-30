@@ -71,7 +71,7 @@ bool Lens::open(bool center)
 		return false;
 	}
 
-	/* 控件范围：优先 QUERY_EXT_CTRL（给全 min/max/step），退回老的 QUERYCTRL。 */
+	/* 优先用QUERY_EXT_CTRL获取完整min/max/step，不支持时回退到QUERYCTRL。 */
 	bool got = false;
 	{
 		struct v4l2_query_ext_ctrl qc {};
@@ -107,7 +107,7 @@ bool Lens::open(bool center)
 		return false;
 	}
 
-	/* 上电已经随 open() 完成（见 Lens.h）。取控件的当前值作为起点。 */
+	/* 上电已随open()完成（见Lens.h），取控件当前值作为起点。 */
 	const int cur = readControl();
 	pos_ = cur >= 0 ? cur : min_;
 	ALOGI("VCM 就绪：%s 范围 [%d, %d] step=%d 控件当前值 %d",
@@ -133,7 +133,7 @@ void Lens::close()
 {
 	if (fd_ < 0)
 		return;
-	::close(fd_);   /* = 断电（dw9714_close → pm_runtime_put） */
+	::close(fd_);   /* 断电（dw9714_close调用pm_runtime_put） */
 	fd_ = -1;
 }
 

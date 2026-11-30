@@ -2,89 +2,51 @@
  * histen_chain.h -- drive the Huawei Histen core library from inside the AIDL
  * audio effect.
  *
- * The contract below is not guessed.  It was reverse engineered and then
- * verified on this exact device on 2026-09-18
- * (docs/meta/Histen-Android闸门实验结果-2026-09-18.md): after the library was
- * patched for bionic, GetSize / Init / SetParams / Apply all returned 0 and
- * GetSize's magic came back bit-for-bit identical to the Ubuntu run.
- *
  * THE FOUR FUNCTIONS
- *   int ImediaHistenGetSize(void *out8)                       // 8-byte out!
+ *   int ImediaHistenGetSize(void *out8)                       // 8-byte out
  *   int ImediaHistenInit(unsigned long *handle, void *p2, int sz, void *p3, void *ext)
  *   int ImediaHistenSetParams(void *inner,  void *p2, int sz, void *p3, void *ext)
  *   int ImediaHistenApply(unsigned long *handle, void *p2, int sz, void *cfg)
  *
- * Note the pointer types on Init/Apply versus the value on SetParams -- that
- * asymmetry is real, it is what the two verified call sequences do, and bug 2b
- * below is the whole story of what happens when it is ignored.
+ * ABI constraints:
  *
- * Three things that are easy to get wrong and cost hours each:
+ *  1. GetSize's out parameter is 8 bytes (a 64-bit magic, not a u32), 8-byte
+ *     aligned. The high half is the minimum p2 size (82024), the low half is
+ *     the working buffer size (410272).
  *
- *  1. GetSize's out parameter is **8 bytes** (a 64-bit magic, not a u32).
- *     Declaring it as `unsigned int *` smashes the neighbouring stack variable.
- *     The high half is the minimum p2 size (82024), the low half is a buffer
- *     size (410272).
+ *  2. `*handle` must be pre-set to the work-buffer pointer before Init;
+ *     passing 0 causes Init to fail.
  *
- *  2. `*handle` must be pre-set to the work-buffer pointer before Init.
- *     Passing 0 makes Init fail.  So the handle is really "work buffer address"
- *     carried by value through a pointer.
+ *  2b. Init AND Apply both take the address of the handle slot
+ *      (`unsigned long *`), while SetParams takes the dereferenced value:
  *
- *  2b. ★★★ Init AND Apply both take the **address of the handle slot**
- *      (`unsigned long *`), while SetParams takes the **dereferenced value**.
- *      Getting this wrong is the single most expensive bug in this port --
- *      it cost a full day and two audioserver crash loops:
+ *        ImediaHistenInit     (&hdl, bufB, 82024, p3, ext)        <- address
+ *        ImediaHistenSetParams((void *)hdl, bufB, 82024, p3, ext) <- value
+ *        ImediaHistenApply    (&hdl, bufB, 82024, &cfg)           <- address
  *
- *        ImediaHistenInit     (&hdl, bufB, 82024, p3, ext)   <- address
- *        ImediaHistenSetParams((void *)hdl, bufB, 82024, p3, ext)  <- value
- *        ImediaHistenApply    (&hdl, bufB, 82024, &cfg)      <- address
+ *      Apply loads `ctx = *(void **)handle` and accesses `ctx + 0x240`.
+ *      Passing the handle value directly causes the library to dereference an
+ *      internal tag word at the start of the work buffer and SIGSEGV at
+ *      ImediaHistenApply+96.
  *
- *      Apply does `ctx = *(void **)handle` and then loads at `ctx + 0x240`.
- *      Pass the *value* instead and the library reads the first 8 bytes of the
- *      work buffer -- which is NOT a pointer, it is an internal tag/offset
- *      written by Init -- and dereferences it.  Reproduced on this device on
- *      2026-09-24 with an A/B bare-.so probe (scripts/audio/caller_histen_probe2.c,
- *      same library, same buffers, one macro apart):
- *
- *        by address : Apply #1 ret=0, Apply #2 ret=0, output energy 1684228155
- *        by value   : exit=139 (SIGSEGV), fault addr 0x2000012800420,
- *                     pc = ImediaHistenApply+96,
- *                     x19 = handle value, x2 = *(u64 *)work = 0x20000128001e0,
- *                     fault addr == x2 + 0x240
- *
- *      The `x2 + 0x240` relation is the proof: the library loaded the work
- *      buffer's tag word and used it as a context pointer.  Backtracing the
- *      real effect HAL crash to the same offset (ImediaHistenApply+96) and the
- *      same fault address is what closed the case.
- *
- *  3. The cfg struct's frame-length field (offset 16) MUST be 480.  48000 or 0
- *     make Apply return -35, and `fl` must carry the *real* frame count each
- *     call or AlgFade takes the parameter-change path and you hear fades.
+ *  3. The cfg struct's frame-length field (offset 16, `sr`) MUST be 480;
+ *     48000 or 0 makes Apply return -35. `fl` must carry the real frame count
+ *     each call to avoid unintended AlgFade transitions.
  *
  * SAMPLE FORMAT
- *   The core library takes int32 samples whose audio lives in the HIGH
- *   half-word:
+ *   The core library expects int32 samples with audio in the HIGH half-word:
  *       in  : ((int32)(clamp(f, -1, 1) * 32767)) << 16
  *       out :  (float)(v >> 16) / 32768
- *   Feeding plain int16 buffers (as the first offline test did) halves the
- *   sample stream and comes out as white noise.  This is the single most
- *   confusing failure mode in the whole port.
+ *   Feeding packed int16 halves the sample stream and outputs white noise.
  *
  * RE-BLOCKING
- *   Histen only accepts whole 480-frame blocks; AudioFlinger hands us whatever
- *   the mixer produced.  Two ring buffers sit between them.  Same shape as the
- *   verified Ubuntu LADSPA plugin (scripts/audio/histen_ladspa.c), so a bug
- *   here is a bug we have already seen fixed.
+ *   Histen only accepts whole 480-frame blocks; AudioFlinger hands us variable
+ *   mixer blocks. Two ring buffers bridge them.
  *
  * FAILURE POLICY
- *   Anything that goes wrong makes the chain fall back to bit-exact
- *   passthrough for that buffer.  An audio effect that mangles the speaker or
- *   crashes audioserver is much worse than one that does nothing.
- *
- * ⚠ PROVENANCE OF THE REFERENCES BELOW (maintainer, 2026-09-26)
- *   docs/meta/…, android/docs/…, scripts/audio/… and _histen_re/… are the PR #7
- *   author's working tree.  None of them is in this repository; they are kept
- *   as the author's record of where each fact came from.  The engine binary is
- *   not in the repository either -- see effects/prebuilt/README.md.
+ *   On any error the chain falls back to bit-exact passthrough so a library
+ *   fault never silences output or crashes audioserver. The proprietary engine
+ *   binary is not tracked in git -- see effects/prebuilt/README.md.
  */
 #ifndef GAOKUN_HISTEN_CHAIN_H
 #define GAOKUN_HISTEN_CHAIN_H
@@ -102,34 +64,21 @@
 
 #include "histen_scenes.h"
 
-/* Every tuning knob lives under this prefix -- vendor_gaokun3_prop
+/* Tuning knobs live under this prefix -- vendor_gaokun3_prop
  * (sepolicy/property_contexts), readable by the effect HAL
- * (sepolicy/hal_audio_default.te), settable with root.  The pre-2026-09-26
- * names were persist.gaokun3.histen.*, i.e. default_prop, which no vendor
- * process may read once SELinux enforces.  The master switch is NOT under this
- * prefix: see kMasterProp in gaokun_effect.cpp. */
+ * (sepolicy/hal_audio_default.te) and writable with root.
+ * The master switch is separate: see kMasterProp in gaokun_effect.cpp. */
 #define GAOKUN_HISTEN_PROP(name) "persist.vendor.gaokun3.histen." name
 
 namespace gaokun {
 
-/* Where the proprietary Histen engine (libhw_histen_processing.so) is looked
- * for, in order.
- *
- * ⚠️ A list of ABSOLUTE paths is the only workable form here. dlopen() consults
- * the linker search path ONLY when the requested name contains no '/'.
- * (Maintainer's note: the PR text blamed an internal dlopen() inside this
- * engine for an earlier LD_LIBRARY_PATH surprise, but the binary imports no
- * dlopen at all -- only memcpy/memset/sincos/sqrtf/abort and the stack
- * protector; the README says it was another component.)
- *
- * /vendor first -- that is where the ROM build installs it
- *   (device.mk, when effects/prebuilt/ holds the file).
- * /system second -- kept because the out-of-tree deployment this effect was
- *   originally developed against (a KernelSU overlay) installs it there.
- *
- * Finding it in neither place is NOT a fatal condition: init() returns false
- * and the effect runs the speaker chain alone, so a build that ships without
- * the blob still produces a library that is safe to enable. */
+/* Search order for the proprietary Histen engine (libhw_histen_processing.so).
+ * Absolute paths are required because dlopen() ignores linker search paths
+ * when a '/' is present.
+ *   /vendor first -- installed by the ROM build when effects/prebuilt/ holds the blob.
+ *   /system second -- compatibility with out-of-tree KernelSU overlay deployments.
+ * Absence in both locations is non-fatal: init() returns false and the effect
+ * runs the speaker chain alone. */
 constexpr const char* kHistenLibPaths[] = {
     "/vendor/lib64/soundfx/libhw_histen_processing.so",
     "/system/lib64/soundfx/libhw_histen_processing.so",
@@ -144,7 +93,7 @@ constexpr int kBlk = 480;             /* Histen's hard frame length (10 ms @48k)
  * drop frames, which is the one failure mode this file exists to avoid. */
 constexpr int kRingFrames = 16384;
 /* The size ARGUMENT handed to Init/SetParams/Apply: GetSize()'s high half.
- * ⚠️ This is NOT how much memory to allocate -- see the note in init(). */
+ * This is NOT how much memory to allocate -- see the note in init(). */
 constexpr size_t kApplyBufSize = 82024;
 /* How much memory to actually give both p2 and the work buffer: 1 MB, matching
  * both verified call sequences.  Never shrink this to kApplyBufSize. */
@@ -161,16 +110,7 @@ constexpr size_t kExtBytes = 32;      /* scene ext payload                      
 
 /* ---------------------------------------------------------------------------
  * Runtime overrides for the 16-value `ext` block (BEN bass + Vol gain).
- *
- * Why this exists: `ext` used to be a compile-time constant taken straight from
- * the scene table, so the ONLY way to try a different bass setting was to swap
- * the whole scene -- and a scene swap changes 124 of the 255 p3 values at the
- * same time, which makes the result impossible to attribute.  The 2026-09-24
- * A/B proved exactly that: switching to the scene whose BEN gain field is 135
- * made the bass *worse* by 2.7 dB, and there was no way to tell whether BEN was
- * at fault or one of the other 124 changed values was.
- *
- * With these properties each field can be swept on its own, live:
+ * Allows sweeping individual fields live without switching the whole scene:
  *
  *     setprop persist.vendor.gaokun3.histen.ben.on    1        ext[0]/[1]  switch
  *     setprop persist.vendor.gaokun3.histen.ben.freq  300      ext[2]/[3]  Hz
@@ -181,22 +121,14 @@ constexpr size_t kExtBytes = 32;      /* scene ext payload                      
  *     setprop persist.vendor.gaokun3.histen.vol.dig   60       ext[12]/[13] digital gain
  *     setprop persist.vendor.gaokun3.histen.vol.ana   -20      ext[14]/[15] analog gain
  *
- * Unset = keep whatever the scene table says.  These are re-read about once a
- * second while audio flows (same cadence as the speaker-chain knobs), so they
- * can be auditioned without stopping playback.
- *
- * ⚠ Changing them calls SetParams again, and the engine treats that as a
- * parameter change: the next Apply goes through its fade path, so you hear a
- * short cross-fade rather than a jump.  That is expected, not a fault.
- *
- * ⚠ `gain`/`thr`/`a`/`b` are passed through RAW on purpose.  The engine's
- * conversion function for the BEN gain field (0x24e58) is still unreversed, so
- * any scaling we invented would be a guess dressed up as a fact.
+ * Unset keeps the scene table value; re-read about once a second while audio
+ * flows. Changing a value invokes SetParams, so the next Apply performs a
+ * short cross-fade. `gain`/`thr`/`a`/`b` are passed through raw because the
+ * engine's internal scaling function is unreversed.
  * ------------------------------------------------------------------------- */
 constexpr int kExtLen = 16;           /* 16 x u16                               */
 
-/* Layout verified against test_histen3.c: p0 in, p8 out, then
- * sr / fl / ch / u28 / u32. */
+/* CFG struct layout: p0 in, p8 out, then sr / fl / ch / u28 / u32. */
 struct HistenCfg {
     void *p0;
     void *p8;
@@ -228,53 +160,23 @@ inline uint16_t extU16(long v) {
 }
 
 /* ---------------------------------------------------------------------------
- * Runtime overrides for the p3 EQ block.
- *
- * Located by cross-referencing two things (see
- * android/docs/实测-ext块无效-2026-09-24.md for how ext was ruled out):
- *
- *   1. `ImediaSwsSetGeq` (0xf960) reads p3+92/94 (idx46/47) as a header and then
- *      loops 12 times over `x24 = p3 + 0x60` (idx48), reading BOTH [x24] and
- *      [x24 + 22] -- i.e. two parallel arrays 11 indices apart.
- *   2. Comparing scenes: LANDSCAPE_ONE / TWO / THREE / PORTRAIT_ONE differ in
- *      only **16 of the 255** p3 values, and all 16 sit in idx96..111 -- a
- *      contiguous run.  In ONE they are the textbook octave centres
- *      31/62/125/250/500/1k/2k/4k/8k/16k Hz; TWO replaces them with an
- *      irregular set (65/120/560/2200/...) that looks device-specific.
- *   3. The *_MOVIE scenes differ from the base scenes only in idx47, idx57 and
- *      idx60..70 -- and every value in idx60..70 is a "doubled byte" pair
- *      (0xb4b4, 0x3232, 0x8c8c...), i.e. one value packed for L and R.
- *      MOVIE uses consistently LARGER values there.
- *
- * So idx60..70 is the working EQ gain array.  Each property writes one slot,
- * packed into both halves:
+ * Runtime overrides for the p3 EQ block (idx60..70, packed L/R byte pairs).
  *
  *     setprop persist.vendor.gaokun3.histen.eq.1  180     # -> 0xb4b4 (L=R=180)
  *     ...eq.0 through eq.10 (11 slots: idx60..idx70; 0..203, unsigned)
  *
- * Unset = keep the scene value.  Re-read about once a second, same as ext.
- *
- * ⚠ Raw passthrough again, and for a sharper reason than with ext: the value
- * looks like 0.1 dB (ONE's idx61 = 0xb4 = 180 -> -7.6 dB if signed, +18.0 if
- * unsigned) and BOTH readings are plausible.  Guessing would bake a wrong unit
- * into every number we publish, so the sweep has to tell us the sign convention.
- *
- * ✅ The sweep has now told us (PR #8, measurement/android/eqscan.c, offline on the
- * device, scene 3 = SWS_SPK_LANDSCAPE_TWO, fits R^2 >= 0.999):
- *   - the byte is read UNSIGNED -- a first sweep at -128 / +127 gave two nearly
- *     identical curves, because those store as 128 and 127;
- *   - about 0.0801 dB per unit;
- *   - slots 1..8 act, centred at the scene's idx(96+n) frequencies
- *     (120/560/2200/3700/4600/1100/220/14000 Hz in scene 3); slots 0, 9, 10 do nothing;
- *   - a value >= 204 makes ImediaHistenInit return -145.
- * The last point is why buildP3() clamps to 0..203: an out-of-range knob would
- * otherwise fail Init, and a failed Init silently drops the whole Histen stage
- * for that stream (init() returns false and only the speaker chain runs).
- * Only scene 3 (the default) was swept; scene 0 has different idx96.. values.
+ * Unset keeps the scene value; re-read about once a second, same as ext.
+ * Calibrated offline via measurement/android/eqscan.c (scene 3 = SWS_SPK_LANDSCAPE_TWO,
+ * linear fit R^2 >= 0.999):
+ *   - values are read unsigned (~0.0801 dB per unit);
+ *   - slots 1..8 are active, centred at the scene's idx(96+n) frequencies
+ *     (120/560/2200/3700/4600/1100/220/14000 Hz in scene 3); slots 0, 9, 10 are inactive;
+ *   - values >= 204 cause ImediaHistenInit to return -145, so buildP3() clamps to 0..203
+ *     to prevent Init failure from silently dropping the Histen stage.
  * ------------------------------------------------------------------------- */
 constexpr int kEqBase = 60;    /* idx60                                      */
 constexpr int kEqLen = 11;     /* idx60..70                                  */
-constexpr long kEqMax = 203;   /* >= 204 -> Init returns -145 (PR #8)         */
+constexpr long kEqMax = 203;   /* >= 204 -> Init returns -145                */
 
 /* Scene p3 first, then any eq.N that is set.  Each slot is written to BOTH
  * halves so L and R stay identical -- the scene tables do the same. */
@@ -340,7 +242,7 @@ class HistenChain {
             return false;
         }
 
-        /* ★ 8-byte out parameter, and 8-byte aligned. */
+        /* 8-byte out parameter, 8-byte aligned. */
         uint64_t magic __attribute__((aligned(8))) = 0;
         if (mGetSize(&magic) != 0) {
             log("GetSize failed");
@@ -348,28 +250,11 @@ class HistenChain {
             return false;
         }
 
-        /* ★★ Both buffers are 1 MB -- exactly like BOTH verified call sequences
-         * (scripts/audio/caller_histen_probe.c has
-         *     static unsigned char work[0x100000], bufB[0x100000];
-         * and _histen_re/test_histen3.c does `calloc(1, 0x100000)` for both),
-         * even though the size ARGUMENT passed to Init/SetParams/Apply is 82024.
-         *
-         * ★ The allocated size and the declared size are NOT the same thing for
-         * this library.  GetSize()'s 64-bit magic says as much:
-         *     0x00014068_000642a0
-         *     high half 0x14068 =  82024  <- minimum accepted by Init
-         *     low  half 0x642a0 = 410272  <- the real working set
-         * The Ubuntu LADSPA plugin hands it exactly 82024 bytes and has never
-         * misbehaved, so the minimum is probably enough on glibc; but there is
-         * no reason to gamble on bionic, and 1 MB is what the two recipes that
-         * are known to work on THIS device both use.
-         *
-         * ⚠ History note: the crash at ImediaHistenApply+96 that was once blamed
-         * on a shrunken p2 was actually bug 2b above (Apply's first argument).
-         * p2 was grown back to 1 MB at the same time and the crash persisted,
-         * which is what eventually ruled this theory out.  Keep 1 MB -- it is
-         * the verified value -- but do not expect it to fix anything by itself.
-         * Do NOT "optimise" this number either way. */
+        /* Allocate 1 MB for both p2 and work buffers even though kApplyBufSize
+         * (82024, GetSize()'s high half) is passed as the size argument.
+         * GetSize()'s 64-bit magic (0x00014068_000642a0) reports a low half of
+         * 410272 bytes as the working set; 1 MB provides a verified margin on
+         * bionic. Do not shrink these allocations to kApplyBufSize. */
         mP2 = calloc(1, kScratchSize);
         mWork = calloc(1, kScratchSize);
         mP3 = calloc(1, 0x2000);
@@ -394,7 +279,7 @@ class HistenChain {
         mSceneIndex = sceneIndex;   /* refreshExt() needs it to re-read the base */
         const HistenScene &sc = histen_scenes[sceneIndex];
 
-        /* ★ The handle starts out as the work-buffer address, passed by pointer. */
+        /* The handle starts out as the work-buffer address, passed by pointer. */
         unsigned long hdl = reinterpret_cast<unsigned long>(mWork);
         memcpy(mP3, sc.p3, kP3Bytes);
         /* Both blocks go through their builder so a setprop made before playback
@@ -426,23 +311,15 @@ class HistenChain {
         }
         mHdl = hdl;
 
-        /* ★ offset 16 (sr) MUST be 480, not the 48000 sample rate. */
+        /* offset 16 (sr) MUST be 480, not the 48000 sample rate. */
         memset(&mCfg, 0, sizeof(mCfg));
         mCfg.sr = kBlk;
         mCfg.fl = kBlk;
         mCfg.ch = 2;
         mCfg.u32 = 2;
 
-        /* Warm-up pass, same as the verified sequence: Apply once with a whole
-         * block so the algorithm builds its internal state before real audio.
-         *
-         * ★ The log line just above it is deliberate: this call is the first one
-         * that runs library code with our buffers, and on 2026-09-23 it was the
-         * exact instruction that SIGSEGV'd (ImediaHistenApply+96) and took
-         * audioserver down.  If that ever happens again, having "warming up" in
-         * the log proves the crash is here rather than in dlopen/Init/SetParams.
-         * (The 2026-09-23/24 crash itself turned out to be bug 2b at the top of
-         * this file -- the first argument -- and is fixed by passing &mHdl.) */
+        /* Warm-up pass: run Apply once with a zero block so the engine builds
+         * its internal state before real audio arrives. */
         log("init: dlopen+GetSize(0x%llx)+Init+SetParams ok, warming up "
             "(p2=%p work=%p hdl=%p &hdl=%p p3=%p p4=%p)",
             (unsigned long long)magic, mP2, mWork, reinterpret_cast<void *>(mHdl),
@@ -451,17 +328,12 @@ class HistenChain {
         memset(mOutBuf, 0, kBlk * 2 * sizeof(int32_t));
         mCfg.p0 = mInBuf;
         mCfg.p8 = mOutBuf;
-        /* ★ Apply takes the ADDRESS of the handle slot (see bug 2b) -- NOT mHdl.
-         * Passing the value dereferences the work buffer's tag word and dies at
-         * ImediaHistenApply+96 with fault addr 0x2000012800420. */
+        /* Apply takes the address of the handle slot (&mHdl), not mHdl by value. */
         mApply(static_cast<void *>(&mHdl), mP2, kApplyBufSize, &mCfg);
 
-        /* ★ Prime the output ring with one block, exactly as the LADSPA plugin
-         * does (`h->rout_n = BLK`).  Without that cushion the pump can be asked
-         * for a block it cannot fill yet: Android's block is 4096 frames, and
-         * 4096 is not a multiple of 480, so a few frames would come up short at
-         * every block boundary and be zero-filled -- i.e. silently dropped.
-         * Cost: a constant 480 frames (10 ms) of extra latency. */
+        /* Prime the output ring with one block. Without that cushion the pump
+         * can come up short at block boundaries because Android's 4096-frame
+         * blocks are not a multiple of 480. Cost: 480 frames (10 ms) latency. */
         mInHead = mInCount = 0;
         mOutHead = 0;
         mOutCount = 0;
@@ -476,11 +348,9 @@ class HistenChain {
     }
 
     /* Re-reads the ext overrides and, if any of them changed, pushes the new
-     * block through SetParams.  Called from process() about once a second.
-     *
-     * ⚠ The engine sees a SetParams as a parameter change and fades on the next
-     * Apply, so every knob move costs one short cross-fade.  Compare-then-set
-     * keeps that from happening continuously. */
+     * block through SetParams. Called from process() about once a second.
+     * The engine treats SetParams as a parameter change and cross-fades on the
+     * next Apply; compare-then-set prevents unnecessary fades. */
     bool refreshExt() {
         if (!mReady || mSetParams == nullptr) return false;
 
@@ -605,7 +475,7 @@ class HistenChain {
         mCfg.fl = kBlk;
         while (mInCount >= kBlk) {
             ringTake(mInRing, mInHead, mInCount, mInBuf, kBlk);
-            /* ★ &mHdl, not mHdl -- see bug 2b at the top of this file. */
+            /* Pass &mHdl by address (see item 2b at top of file). */
             if (mApply(static_cast<void *>(&mHdl), mP2, kApplyBufSize, &mCfg) != 0) {
                 /* algorithm died: fall back to a wire for this block */
                 memcpy(mOutBuf, mInBuf, kBlk * 2 * sizeof(int32_t));

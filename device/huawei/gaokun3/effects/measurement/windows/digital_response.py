@@ -88,8 +88,8 @@ def oct_bands(oct_div, fmin, fmax):
 def band_energy(f, p, lo, hi):
     m = (f >= lo) & (f < hi)
     if not m.any():
-        # 低频端 1/N 倍频程带可能窄于 FFT 分辨率（8192 点 @48k ⇒ 5.86 Hz/bin），
-        # 此时带内一个 bin 都没有。退回"离带中心最近的 bin"，并让调用方知道。
+        # 低频端1/N倍频程带宽可能窄于FFT频率分辨率（8192点@48kHz约5.86Hz/bin），
+        # 带内无bin时退回距带中心最近的bin并标记近似。
         i = int(np.argmin(np.abs(f - math.sqrt(lo * hi))))
         return float(10.0 * np.log10(p[i] + 1e-30)), True
     return float(10.0 * np.log10(p[m].mean() + 1e-30)), False
@@ -102,8 +102,7 @@ def response(in_wav, out_wav, oct_div, fmin, fmax):
         raise SystemExit("采样率不一致: %d vs %d" % (srin, srout))
 
     lag = find_lag(xin, xout)
-    # 截取输出中真正的播放段，长度与输入严格相同 —— 否则静音会稀释分母/分子
-    # 之外的统计，比例被系统性拉偏（这是本类比较最常见的假阴性来源）。
+    # 截取与输入严格等长的有效播放段，避免首尾静音稀释功率谱统计导致响应偏移。
     if lag < 0 or lag + len(xin) > len(xout):
         print("[warn] 互相关给出的对齐 lag=%d 越界，退回不裁剪" % lag)
         n = min(len(xin), len(xout))
@@ -127,7 +126,7 @@ def response(in_wav, out_wav, oct_div, fmin, fmax):
     if approx:
         print("注：%d 个低频带的带宽窄于 FFT 分辨率，已退回最近 bin（分辨率 %.2f Hz）"
               % (approx, srin / float(NFFT)))
-    # rel 参考点 = 1 kHz 所在那一格
+    # 相对频响参考点取最接近1kHz的频带
     k = min(range(len(rows)), key=lambda i: abs(math.log(rows[i][0] / 1000.0)))
     ref = rows[k][1]
     return [(fc, g, g - ref) for fc, g in rows], rows[k][0]

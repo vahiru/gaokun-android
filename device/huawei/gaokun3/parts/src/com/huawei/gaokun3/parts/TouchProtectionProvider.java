@@ -1,21 +1,18 @@
 /*
- * 防误触模式开关，以开关条目的形式直接注入「设置 → 显示」，没有单独的页面。注入方式与性能模式相同
- * （PerformanceModeProvider），provider受WRITE_SECURE_SETTINGS保护。
+ * 防误触模式开关，以开关条目的形式直接注入“设置→显示”，没有单独的页面。注入方式同
+ * PerformanceModeProvider，受WRITE_SECURE_SETTINGS保护。
  *
- * 只做一件事：把persist.sys.gaokun3.touch_mode设成"daily"（开启，识别手掌）或"game"（关闭，
- * 不识别手掌）。init（etc/touchmode.rc的触发器）起/vendor/bin/gaokun3-touch-mode.sh写驱动的
- * algo/参数，两个预设只差手掌识别，差别只看那个脚本。切换立即生效，重启后保留。
- * persist.sys.*是system_prop，system_app能直接写，不必绕vendor属性。
+ * 写入persist.sys.gaokun3.touch_mode（"daily"表示开启手掌识别，"game"表示关闭），由
+ * etc/touchmode.rc触发/vendor/bin/gaokun3-touch-mode.sh写入触控驱动参数，立即生效并跨重启保留。
+ * persist.sys.*为system_prop，system_app可直接写入。镜像默认值为game（device.mk），仅字面值
+ * "daily"视为开启，与touchmode.rc一致。
  *
- * 开关与属性值的对应是反过来的：镜像默认game（device.mk），所以防误触模式默认关闭。
- * 只有字面值"daily"算开启，没设过或认不出的值都按关闭显示，与touchmode.rc一致。
+ * 控制中心磁贴（TouchModeTileService）与“MateBook E Go设置”页（DeviceSettingsActivity）共享此属性，
+ * 修改后通知设置刷新。
  *
- * 控制中心的磁贴（TouchModeTileService）和「MateBook E Go设置」页（DeviceSettingsActivity）改的是同一个属性，
- * 改完通知设置刷新这个开关。
- *
- * 紧随其后的第二个开关「为游戏自动关闭防误触」写persist.sys.gaokun3.touch_mode_auto（"1"/"0"，默认"1"，
- * device.mk）：防误触开启时，游戏在前台期间由touchmode.rc改用game预设，离开游戏后恢复，touch_mode本身不改。
- * 只有字面值"1"算开启，与touchmode.rc一致。
+ * 紧随其后的“为游戏自动关闭防误触”开关读写persist.sys.gaokun3.touch_mode_auto（"1"/"0"，
+ * 默认"1"，见device.mk）：防误触开启时，游戏在前台期间由touchmode.rc临时切换为game预设，
+ * 退出游戏后恢复，不改动touch_mode本身。
  */
 package com.huawei.gaokun3.parts;
 
@@ -117,7 +114,7 @@ public class TouchProtectionProvider extends EntriesProvider {
         }
     }
 
-    /** 「为游戏自动关闭防误触」，与防误触模式开关同在「设置 → 显示」，排在它之后。 */
+    /** “为游戏自动关闭防误触”开关，位于“设置→显示”防误触模式开关之后。 */
     static class GameAutoController extends EntryController implements ProviderSwitch {
 
         private final Context mContext;

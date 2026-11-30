@@ -1,22 +1,20 @@
-# 手写笔（M-Pencil）守护进程，说明见 docs/dev/stylus.md。
-#
-# 不用 root：user system 加上这两个组就够了。
-#   /dev/gk3_pen       0660 system system（ueventd.gaokun3.rc）  从片的帧
-#   /dev/hidraw*       0660 system system                        压感（笔 MCU 接口 0，报文 0x55）
-#   /dev/uinput        0660 uhid   uhid                          合成的触控笔
-#   /dev/bus/usb/*/*   0660 root   usb                           侧边双击、电量（笔 MCU 接口 1）
-# 日志（启动、电量变化、休眠恢复后重新握手）写进内核日志；stdio_to_kmsg 只在 userdebug 生效。
+# 手写笔（M-Pencil）守护进程（说明见docs/dev/stylus.md）。
+# 以system用户及system/uhid/usb组运行，所需设备节点权限如下：
+#   /dev/gk3_pen       0660 system system（ueventd.gaokun3.rc）  从片原始帧
+#   /dev/hidraw*       0660 system system                        压感（笔MCU接口0，报文0x55）
+#   /dev/uinput        0660 uhid   uhid                          合成uinput触控笔
+#   /dev/bus/usb/*/*   0660 root   usb                           侧边双击与电量（笔MCU接口1）
+# 启动、电量与休眠重连日志输出至内核日志（stdio_to_kmsg仅在userdebug生效）。
 service vendor.gk3pend /vendor/bin/gk3pend
     class main
     user system
     group system uhid usb
     stdio_to_kmsg
 
-# 设置 → 已连接的设备 → 手写笔设置（parts/…/StylusSettingsActivity.java）写 persist.sys.gaokun3.pen_*。
-# Parts 是 system_app，设不了 vendor 属性，gk3pend 又读不了 system_prop（理由同 etc/histen.rc），
-# 所以按字面值转成非持久的 vendor.gaokun3.pen_*；真值只有 Parts 那一个，开机加载持久属性时这些触发器
-# 会再走一遍。gk3pend 在属性变化后的下一帧就用新值，不用重启。认不出的值不转：开机后 gk3pend 用默认值，
-# 运行中则保持上一个值。
+# 手写笔设置页（parts/.../StylusSettingsActivity.java）写入persist.sys.gaokun3.pen_*。
+# Parts（system_app）无法直接写vendor属性，gk3pend也无法读取system_prop，
+# 因此由init按白名单字面值中转至非持久属性vendor.gaokun3.pen_*（开机加载持久属性时自动重放）。
+# gk3pend在下一帧即应用新值，无需重启；未识别值不予中转。
 on property:persist.sys.gaokun3.pen_beta=500
     setprop vendor.gaokun3.pen_beta 500
 
@@ -38,9 +36,8 @@ on property:persist.sys.gaokun3.pen_side=button
 on property:persist.sys.gaokun3.pen_side=none
     setprop vendor.gaokun3.pen_side none
 
-# 手写笔设置页的“断开连接”（StylusSettingsActivity）：Parts 把非持久的 sys.gaokun3.pen_unpair
-# 在 1、2 之间交替设置，这里按字面值转成 vendor.gaokun3.pen_unpair；gk3pend 看到它与上一次看到的值不同（启动时的值视为已看到），
-# 就删除与笔的配对（0x1500）。两个属性都不持久，开机不会重放。
+# 手写笔设置页的“断开连接”请求：Parts交替写入非持久属性sys.gaokun3.pen_unpair（1/2），
+# 由init中转至vendor.gaokun3.pen_unpair；gk3pend检测到值变化后发送删除配对指令（0x1500）。
 on property:sys.gaokun3.pen_unpair=1
     setprop vendor.gaokun3.pen_unpair 1
 

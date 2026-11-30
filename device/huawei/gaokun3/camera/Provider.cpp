@@ -51,10 +51,9 @@ bool Provider::init()
 	auto cams = cm_->cameras();
 	ALOGI("libcamera 发现 %zu 个相机", cams.size());
 	/*
-	 * ★ 编号要【确定】：libcamera 的枚举顺序随 media 设备出现的先后而变，2026-09-14 同一台机器
-	 *   两次开机后摄一次是 internal/1、一次是 internal/0。Android 的约定是 ID 0 = 后摄
-	 *   （很多应用直接 open("0") 当后摄），而且框架按 ID 记每个相机的设置。
-	 *   这里按 Location 排：Back 在前，其余按 libcamera id 字符串排，与开机顺序无关。
+	 * 固定相机ID顺序：libcamera枚举顺序随media设备探测顺序变化，而Android约定
+	 * ID 0为后摄（部分应用直接open("0")且框架按ID保存配置）。按Location排序使Back
+	 * 恒在首位，其余按libcamera id字典序排列。
 	 */
 	std::sort(cams.begin(), cams.end(),
 		  [](const std::shared_ptr<libcamera::Camera> &a,
@@ -77,12 +76,10 @@ bool Provider::init()
 		idx++;
 	}
 	/*
-	 * 在注册服务之前建好每个相机的 Device：Device::init() 要按每种画面尺寸
-	 * 配置一遍 libcamera、读最短帧长。两个相机共用一个流水线，
-	 * 同一时间只能 acquire 一个；注册之后再探测，可能撞上另一个相机的会话或
-	 * 别的 libcamera 进程，探测失败的相机就一直只声明 30 fps。这样也不用在
-	 * binder 调用里持着 mutex_ 做十来次 configure。失败的留到
-	 * getCameraDeviceInterface() 再试。
+	 * 注册服务前预创建各相机的Device：Device::init()需按输出尺寸遍历配置libcamera
+	 * 以探测最短帧长。前后摄共用同一流水线、同一时刻仅能acquire一个相机，若延至注册
+	 * 后探测可能与其他会话或进程冲突而回退至30fps，且会阻塞binder调用；失败项留待
+	 * getCameraDeviceInterface()重试。
 	 */
 	for (const auto &kv : cameras_) {
 		auto dev = ndk::SharedRefBase::make<Device>(kv.second, kv.first, this);
@@ -91,9 +88,7 @@ bool Provider::init()
 		else
 			ALOGW("Device init failed for %s, will retry on first use", kv.first.c_str());
 	}
-	/* ⚠️ 一个相机都没有时【不要】报成功：provider 注册上去但列表为空，
-	 *    框架只会显示"没有相机"，而真正的失败原因（camss 没 probe /
-	 *    缺 DTB）就被埋掉了。宁可让服务起不来，日志里看得见。 */
+	/* 未发现任何相机时返回失败，避免注册空provider掩盖camss未探测或DTB缺失问题。 */
 	return !cameras_.empty();
 }
 
@@ -103,7 +98,7 @@ ndk::ScopedAStatus Provider::setCallback(
 	std::lock_guard<std::mutex> lk(mutex_);
 	cb_ = callback;
 	if (cb_) {
-		/* 内置相机是常在的，注册回调时立刻把状态推过去。 */
+		/* 内置相机常驻，注册回调时立即上报PRESENT状态。 */
 		for (const auto &kv : cameras_)
 			cb_->cameraDeviceStatusChange(
 				kv.first,
@@ -114,7 +109,7 @@ ndk::ScopedAStatus Provider::setCallback(
 
 ndk::ScopedAStatus Provider::getVendorTags(std::vector<VendorTagSection> *out)
 {
-	out->clear();      /* 没有厂商私有 tag */
+	out->clear();      /* 无厂商私有tag */
 	return ndk::ScopedAStatus::ok();
 }
 
@@ -167,7 +162,7 @@ void Provider::notifyTorch(const std::string &deviceName, TorchModeStatus status
 
 ndk::ScopedAStatus Provider::notifyDeviceStateChange(int64_t state)
 {
-	/* 折叠/展开之类的设备状态，本机无关。 */
+	/* 本机无折叠/展开等设备形态变化，直接忽略。 */
 	ALOGD("notifyDeviceStateChange(%lld) —— 忽略", (long long)state);
 	return ndk::ScopedAStatus::ok();
 }
@@ -175,7 +170,7 @@ ndk::ScopedAStatus Provider::notifyDeviceStateChange(int64_t state)
 ndk::ScopedAStatus Provider::getConcurrentCameraIds(
 	std::vector<ConcurrentCameraIdCombination> *out)
 {
-	out->clear();      /* 只有一个相机，谈不上并发组合 */
+	out->clear();      /* 前后摄共用同一管线，不支持并发开启 */
 	return ndk::ScopedAStatus::ok();
 }
 

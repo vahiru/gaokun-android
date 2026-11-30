@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * gaokun3 相机 HAL —— 亮度锐化，见 Sharpen.h。
+ * gaokun3相机HAL：亮度锐化与降噪实现，接口见Sharpen.h。
  */
 #include "Sharpen.h"
 
@@ -25,10 +25,9 @@ SharpenParams sharpenParams(uint8_t edgeMode, double gain, double debugScale)
 	const bool hq = edgeMode == ANDROID_EDGE_MODE_HIGH_QUALITY;
 	p.radius = hq ? 2 : 1;
 	/*
-	 * 增益 1 时 FAST 强度 2.0、HIGH_QUALITY 2.4，门限 2 级；增益每加 1，强度按
-	 * 1/(1 + 0.15·(g − 1)) 减弱、门限加 0.75 级：ISO 1550 时强度约为三分之一、门限约 13 级。
-	 * 强度的依据（Aperture 预览，亮处文字）：1.0 与不锐化分不出，2.5 过头，2.0 优于 1.5，
-	 * 2.0 与 1.7 分不出；暗处 2.0 与不锐化分不出（噪点都多）。
+	 * 增益为1时FAST强度2.0、HIGH_QUALITY强度2.4，基础门限2级；增益增加时强度按
+	 * 1/(1 + 0.15·(g − 1))衰减、门限每增1倍增益加0.75级（ISO 1550时强度约1/3，门限约13级）。
+	 * 主观标定结论：亮处文字场景2.0优于1.5，2.5过冲明显，1.0与关闭差异微弱。
 	 */
 	const double g = std::max(gain, 1.0);
 	const double amount = (hq ? 2.4 : 2.0) * debugScale / (1.0 + 0.15 * (g - 1.0));
@@ -42,9 +41,9 @@ SharpenParams sharpenParams(uint8_t edgeMode, double gain, double debugScale)
 namespace {
 
 /*
- * 一行：中心行 c、模糊后的列和 v（两侧各预填充 R 项），写出 out。全程 16 位
- * （NEON 一次 8 个像素）：列和最大 16 × 255，加权和最大 65280，差值 ±255，
- * 乘强度（amountQ4 ≤ 127，调试属性放大时也不超过）后最大约 ±32385，都不越界。
+ * 单行锐化：输入中心行c与预填充两侧R项的竖直列和v，输出至out。全程16位运算
+ * （NEON每次处理8像素）：列和上限16×255，加权和上限65280，差值±255，乘以
+ * amountQ4（上限127）后不超过±32385，无溢出风险。
  */
 template<int R>
 void sharpenRow(const uint8_t *c, const uint16_t *v, uint8_t *out, int w, int16_t amountQ4,
@@ -52,7 +51,7 @@ void sharpenRow(const uint8_t *c, const uint16_t *v, uint8_t *out, int w, int16_
 {
 	int x = 0;
 #if defined(__ARM_NEON)
-	/* 编译器自动向量化时乘法等会升到 32 位，一次只算 4 个像素；这里全程 16 位 */
+	/* 自动向量化会将乘法提升至32位（每次4像素），显式NEON保持16位宽度 */
 	const int16x8_t tv = vdupq_n_s16(t), av = vdupq_n_s16(amountQ4), zero = vdupq_n_s16(0);
 	for (; x + 8 <= w; x += 8) {
 		uint16x8_t sum;
@@ -84,7 +83,7 @@ void sharpenRow(const uint8_t *c, const uint16_t *v, uint8_t *out, int w, int16_
 			b = static_cast<uint16_t>(v[x - 2] + 4 * v[x - 1] + 6 * v[x] + 4 * v[x + 1] +
 						  v[x + 2] + 128) >> 8;
 		const int16_t d = static_cast<int16_t>(c[x] - b);
-		/* coring：|d| ≤ t 置 0，否则向 0 收 t */
+		/* coring：|d|≤t置0，其余向0收缩t */
 		const int16_t hi = static_cast<int16_t>(d - t), lo = static_cast<int16_t>(d + t);
 		const int16_t cd = static_cast<int16_t>((hi > 0 ? hi : 0) + (lo < 0 ? lo : 0));
 		const int16_t o = static_cast<int16_t>(c[x] + ((cd * amountQ4 + 8) >> 4));
@@ -105,8 +104,8 @@ void sharpenLuma(const uint8_t *src, int ss, uint8_t *dst, int ds, int w, int h,
 	}
 	const int r = p.radius;
 	/*
-	 * 门限不低于噪声：白噪声 σ 经 y − blur(y) 后约为 0.8σ（3×3）或 0.89σ（5×5），
-	 * 门限取它的 2 倍，噪声幅度以内的起伏都不放大。
+	 * 门限不低于噪声估计：白噪声σ经y − blur(y)后标准差约为0.80σ（3×3）或
+	 * 0.89σ（5×5），门限取其2倍以抑制噪声放大。
 	 */
 	SharpenParams q = p;
 	const double sigma = estimateNoise(src, ss, w, h);
@@ -117,7 +116,7 @@ void sharpenLuma(const uint8_t *src, int ss, uint8_t *dst, int ds, int w, int h,
 	auto row = [&](int y) { return src + static_cast<size_t>(std::clamp(y, 0, h - 1)) * ss; };
 
 	for (int y = 0; y < h; y++) {
-		/* 竖直方向的二项式和，边缘取边上的行 */
+		/* 竖直方向二项式和，边缘重复边界行 */
 		if (r == 1) {
 			const uint8_t *a = row(y - 1), *b = row(y), *c = row(y + 1);
 			for (int x = 0; x < w; x++)
@@ -128,7 +127,7 @@ void sharpenLuma(const uint8_t *src, int ss, uint8_t *dst, int ds, int w, int h,
 			for (int x = 0; x < w; x++)
 				v[x] = static_cast<uint16_t>(a[x] + 4 * b[x] + 6 * c[x] + 4 * d[x] + e[x]);
 		}
-		/* 水平方向的边缘：重复边上的列和 */
+		/* 水平方向边缘重复边界列和 */
 		for (int q = 1; q <= r; q++) {
 			v[-q] = v[0];
 			v[w - 1 + q] = v[w - 1];
@@ -147,12 +146,12 @@ double estimateNoise(const uint8_t *y, int stride, int w, int h)
 {
 	if (w < 8 || h < 8)
 		return 0.0;
-	/* 抽约 4 万个点 */
+	/* 采样约4万个像素点 */
 	const double area = static_cast<double>(w - 2) * (h - 2);
 	const int step = std::max(1, static_cast<int>(std::sqrt(area / 40000.0)));
 	/*
-	 * |响应| 最大 16 × 255：直方图求中位数，与排序后取第 n/2 个（nth_element）结果相同，
-	 * 但不用存样本、不用部分排序（预览每帧都算，nth_element 曾占 provider 的 7%）。
+	 * |响应|上限为16×255：用直方图求中位数，与nth_element结果一致，
+	 * 但无需存储样本或部分排序，可降低每帧预览开销。
 	 */
 	constexpr int kMax = 16 * 255;
 	std::vector<uint32_t> hist(kMax + 1, 0);
@@ -169,7 +168,7 @@ double estimateNoise(const uint8_t *y, int stride, int w, int h)
 	}
 	if (!n)
 		return 0.0;
-	/* 第 n/2 个（从 0 数）：累计数超过 n/2 的最小值 */
+	/* 求第n/2个（从0计数）：累计频次超过n/2的最小索引 */
 	uint32_t acc = 0;
 	int mid = 0;
 	for (; mid < kMax; mid++) {
@@ -177,7 +176,7 @@ double estimateNoise(const uint8_t *y, int stride, int w, int h)
 		if (acc > n / 2)
 			break;
 	}
-	/* 掩模的范数为 6；中位绝对值 × 1.4826 ≈ 标准差 */
+	/* 掩模范数为6；中位绝对偏差乘1.4826近似高斯标准差 */
 	return 1.4826 * mid / 6.0;
 }
 
