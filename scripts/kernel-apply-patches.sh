@@ -38,7 +38,7 @@ MODE=${2:-apply}
 KPATCHES=(
     # ─── 1. kernel/core：核心内核、Android 基础支撑（ashmem / xt_quota2 / bpffs / SELinux）、架构与通用子系统 ───
     # 0006 引入 CONFIG_ARM64_USER_MMAP_WINDOW_39（kernel-config-android.sh 开启并断言）；
-    # 0008 与 crdroid-tree-fixes.py [36][37] 配套。
+    # 0008与patches/android/frameworks-base/0010、system-core/0003配套。
     # 0010取自ACK：system_server（uid 1000，持有CAP_SYS_NICE）须能迁移不以uid 1000运行的进程（各应用及shell等系统uid），涉及cpuset/cpu/blkio的v1分组。
     # 0011让设备树温区的被动降频点按ACPI的被动降温公式判断趋势，系数由kernel/dts/0032给出。
     kernel/core/0001-efi-pstore-register-backend-when-efivars-ops-arrive-.patch
@@ -57,6 +57,9 @@ KPATCHES=(
     # 只改arm-smmu-qcom.c并新增include/linux/qcom_iommu_cp_nonpixel.h，与其它子系统正交。
     # kernel/iris/0013依赖这里先建立CP非像素bank；iris映射ARP之前不映射任何东西。
     kernel/iommu/0001-iommu-arm-smmu-qcom-add-the-SC8280XP-CP-non-pixel-context.patch
+    # 0002让CB15只在第一个映射建立时编程（编程过程先写SCTLR=0，不能在另一路编码进行中重写），映射前检查窗口与对齐，
+    # 映射可跨越叶页表；供kernel/iris/0034的多路编码使用。
+    kernel/iommu/0002-iommu-arm-smmu-qcom-keep-the-CP-non-pixel-bank-live-across-several-mappings.patch
 
     # ─── 2. kernel/pcie-pm：PCIe、NVMe、cpuidle、系统休眠与唤醒基础设施 ───
     # 深度待机与 PCIe / NVMe 恢复处理详见 docs/dev/deep-sleep.md。
@@ -107,7 +110,7 @@ KPATCHES=(
     kernel/wifi/0027-wifi-ath11k-keep-the-system-awake-briefly-after-a-WoW-wakeup.patch
     kernel/wifi/0028-wifi-ath11k-report-the-boottime-of-beacons-and-probe-responses.patch
 
-    # ─── 4. kernel/ec-usb：华为高鲲 EC、电池、Type-C UCSI、USB Gadget 与 xHCI ───
+    # ─── 4. kernel/ec-usb：华为高鲲 EC、电池、Type-C UCSI、USB Gadget、xHCI 与 dwc3 ───
     # 0009 与 USB 端口 HAL（device/huawei/gaokun3/usb）配套；0010 与 kernel/dts/0015 配套；
     # 0011 引入 CONFIG_USB_ANDROID_USB_STATE=y（kernel-config-android.sh 开启并断言）。
     kernel/ec-usb/0001-power-supply-gaokun-battery-decode-status-bits-and-capacity-level.patch
@@ -129,11 +132,13 @@ KPATCHES=(
     kernel/ec-usb/0017-usb-typec-ucsi-huawei_gaokun-acknowledge-USB-events-after-a-failed-init.patch
     kernel/ec-usb/0018-usb-typec-ucsi-add-a-quirk-to-retry-the-initialization-after-a-timeout.patch
     kernel/ec-usb/0019-usb-typec-ucsi-huawei_gaokun-retry-the-initialization-after-a-timeout.patch
+    kernel/ec-usb/0020-usb-xhci-fail-system-suspend-while-a-USB2-port-is-resuming.patch
+    kernel/ec-usb/0021-usb-dwc3-qcom-legacy-don-t-lose-a-remote-wakeup-during-system-suspend.patch
 
     # ─── 5. kernel/drm：DRM 核心、MSM DPU 色彩与平面、DSI PHY、Himax 面板、MSM GPU ───
     # 显示色彩详见 docs/dev/display-color.md。0003 与 kernel/dts/0017 配套；
-    # 0005 依赖 0004 并与 android/drm-hwcomposer/0002（tree-fix [32]）配套；
-    # 0007 与 android/drm-hwcomposer/0001（tree-fix [31]）配套。
+    # 0005 依赖 0004 并与 android/drm-hwcomposer/0002 配套；
+    # 0007 与 android/drm-hwcomposer/0001 配套。
     # 0016 需要 mesa/0012（Turnip VSC 修正）：内核报告抢占后 Turnip 走 a6xx 抢占路径。
     # 0018 给 DSPP 加 3D LUT；0019 依赖 0005、0018，把工厂校准从 PCC 矩阵换成 3D LUT 的两个存储体。
     kernel/drm/0001-drm-crtc-drop-racy-BUG_ON-in-fence_to_crtc.patch
@@ -157,10 +162,14 @@ KPATCHES=(
     kernel/drm/0019-drm-msm-dpu-load-the-gaokun3-factory-calibration-into-the-3D-LUT.patch
     kernel/drm/0020-drm-panel-himax-hx83121a-report-the-panel-orientation.patch
     kernel/drm/0021-drm-panel-himax-hx83121a-swap-the-panel-s-width-and-height-in-mm.patch
+    kernel/drm/0022-drm-panel-himax-hx83121a-let-userspace-choose-the-CABC-mode.patch
+    kernel/drm/0023-drm-msm-dpu-clear-the-DSPP-pointer-when-no-DSPP-is-assigned.patch
+    kernel/drm/0024-drm-msm-dpu-clear-the-DSC-blocks-left-by-a-previous-reservation.patch
+    kernel/drm/0025-drm-msm-dpu-only-reassign-resources-when-the-encoder-is-reprogrammed.patch
 
     # ─── 6. kernel/iris：qcom-iris视频编解码驱动 ───
-    # 配套 DT 见 kernel/dts/0009–0010、0026；需 CONFIG_VIDEO_QCOM_IRIS=y、CONFIG_VIDEO_QCOM_VENUS 不设。
-    # 0009 叠在 0006 之上；0012 需与 patches/mesa/0002 及 crdroid-tree-fixes.py [29][30] 一起生效。
+    # 配套 DT 见 kernel/dts/0009–0010、0026、0035；需 CONFIG_VIDEO_QCOM_IRIS=y、CONFIG_VIDEO_QCOM_VENUS 不设。
+    # 0009叠在0006之上；0012需与patches/mesa/0002及patches/android/minigbm/0001、v4l2-codec2/0004一起生效。
     kernel/iris/0001-media-iris-irq-thread-skips-hw-access-after-power-off.patch
     kernel/iris/0002-media-iris-fail-firmware-boot-on-invalid-uc_region.patch
     kernel/iris/0003-media-iris-venus-compatible-decoder-capture-g_fmt.patch
@@ -185,14 +194,55 @@ KPATCHES=(
     kernel/iris/0017-media-iris-send-the-raw-and-visible-frame-sizes-to-the-gen1-encoder.patch
     kernel/iris/0018-media-iris-zero-the-gen1-empty-buffer-packets.patch
     # 0019让解码器采用客户端在S_FMT中设置的输入缓冲区大小，限定在分辨率所需的下限（不低于720p）与原来的最坏值之间；
-    # 客户端填0时仍为最坏值。crdroid-tree-fixes.py [46]（android/v4l2-codec2/0007）依赖0019：缺少0019时，
+    # 客户端填0时仍为最坏值。android/v4l2-codec2/0011依赖0019：缺少0019时，
     # 1080p及以下的硬件解码与1080p以上的VP9硬件解码会在启动时报错。
     kernel/iris/0019-media-iris-let-the-decoder-client-size-its-input-buffers.patch
+    # 0020在SC8280XP上让iris上电期间持有7000 µs的CPU延迟请求，CPU簇不再进入AOSS级休眠（视频硬件在这一级中途挂起），
+    # 仍可进入只断APSS的簇状态（需DT提供）。
+    kernel/iris/0020-media-iris-keep-the-CPU-cluster-out-of-AOSS-level-idle.patch
+    # 0021让gen1编码器在GOP长度为0时向固件发最长的帧内间隔（原来丢掉这一属性，固件把每帧都编成帧内帧）。
+    # android/v4l2-codec2/0013依赖0021：缺少0021时每帧都会成为关键帧。
+    kernel/iris/0021-media-iris-gen1-honour-a-GOP-size-of-0.patch
+    # 0022回移主线的实例引用计数（中断线程处理某个会话的包时，close()不能释放这个实例）。
+    # 0023让flush或停流期间对不上号的FBD不再把会话置为错误（VP9在CAPTURE停流的FLUSH_ALL之后会回一个不带缓冲地址的
+    # 输出包，force-stop时报error in ftb done）；0024在iris_close()释放m2m上下文之前标记会话正在关闭，gen1的响应
+    # 处理不再触碰它；0025让编码器不带码流返回的帧、被拒的命令留下限速告警；0026让正在关闭的解码会话在OUTPUT停流时
+    # 完整停止（seek_mode=1时进程退出，原来只flush，SESSION_END被固件拒绝）。0023–0026依次叠加，0026依赖0024的标记。
+    kernel/iris/0022-media-iris-reference-count-video-instances.patch
+    kernel/iris/0023-media-iris-gen1-do-not-fail-the-session-on-a-late-buffer-return.patch
+    kernel/iris/0024-media-iris-gen1-keep-firmware-responses-off-a-closing-instance-s-m2m-context.patch
+    kernel/iris/0025-media-iris-gen1-log-encoder-frames-that-come-back-without-bitstream.patch
+    kernel/iris/0026-media-iris-gen1-stop-a-closing-decoder-session-at-OUTPUT-streamoff.patch
+    # 0027–0033整理固件恢复：错误状态下的打开返回-EBUSY，SYS_INIT失败时由初始化自己拆除核心（原来在半启动的固件上
+    # 再次初始化，引用泄漏到重启）；重载期间持有运行时PM引用；热启动失败升级为固件重载；命令写入时运行时恢复失败不再
+    # 多放一次引用；启动、关闭与重载失败时记录寄存器与原因；冷启动前清零启动握手寄存器；重载任务改在可冻结的工作队列上。
+    # 依次叠加，叠在0022–0026之上。
+    kernel/iris/0027-media-iris-do-not-load-the-firmware-on-top-of-a-core-in-error-state.patch
+    kernel/iris/0028-media-iris-keep-the-device-runtime-active-while-reloading-the-firmware.patch
+    kernel/iris/0029-media-iris-reload-the-firmware-when-a-warm-boot-fails.patch
+    kernel/iris/0030-media-iris-do-not-drop-a-runtime-PM-reference-that-was-not-taken.patch
+    kernel/iris/0031-media-iris-report-why-a-firmware-boot-shutdown-or-reload-failed.patch
+    kernel/iris/0032-media-iris-clear-the-boot-handshake-before-releasing-the-firmware.patch
+    kernel/iris/0033-media-iris-run-the-firmware-reload-on-the-freezable-workqueue.patch
+    # 0034给每个编码会话在CP非像素窗口里分配自己的ARP槽位（8个256 KiB，槽位0即原来的0x01000000），需iommu/0002；
+    # 0035在固件拒绝SESSION_INIT时让第一次REQBUFS失败，而不是等到STREAMON才报-EBUSY。叠在0027–0033之上。
+    # 0036把解码码流的三原色11（SMPTE RP 431-2）报告为V4L2_COLORSPACE_DCI_P3（原来标签与返回值写反）。
+    # 0037–0039为HEVC Main 10编码：0037让gen1编码器接受P010输入（只在HEVC且有4条VPP管线的核心上），
+    # 0038把输入格式的色彩参数写进码流的VUI，0039加上HDR10静态元数据控件（PQ传输特性时写入SEI）。
+    # 与patches/android/v4l2-codec2/0024–0025（由crdroid-tree-fixes.py打入）一起生效。
+    kernel/iris/0034-media-iris-give-every-encoder-session-its-own-CP-non-pixel-ARP-slot.patch
+    kernel/iris/0035-media-iris-gen1-fail-the-session-open-when-the-firmware-rejects-it.patch
+    kernel/iris/0036-media-iris-report-the-DCI-P3-colour-primaries-of-decoded-streams.patch
+    kernel/iris/0037-media-iris-gen1-accept-P010-encoder-input-for-HEVC-Main-10.patch
+    kernel/iris/0038-media-iris-gen1-write-the-raw-format-s-colorimetry-into-the-stream.patch
+    kernel/iris/0039-media-iris-gen1-add-HDR10-static-metadata-to-HEVC-Main-10-encoding.patch
 
-    # ─── 7. kernel/camera：camcc 时钟/GDSC、camss 与前后摄传感器驱动（ov13b10 / hi846 / s5k4h7）───
+    # ─── 7. kernel/camera：camcc 时钟/GDSC、camss 与前后摄传感器驱动（ov13b10 / hi846 / s5k4h7 / s5k3l6）───
     # 0003 与 kernel/dts/0005 配套，需 CONFIG_VIDEO_OV13B10=y 与 CONFIG_VIDEO_DW9714=y；
     # 0007 叠在 0003 之上，0008 叠在 0005–0006 之上。
-    # 0038（S5K4H7驱动，需CONFIG_VIDEO_S5K4H7=y）与kernel/dts/0029配套；0039叠在0004之上。
+    # 0038（S5K4H7驱动，需CONFIG_VIDEO_S5K4H7=y）与kernel/dts/0029配套；0039叠在0004之上；0040叠在0038之上。
+    # 0041–0042为相机模组探测器（需CONFIG_HUAWEI_GAOKUN3_CAMERA_PROBER=y），与kernel/dts/0033配套；
+    # 0043（S5K3L6驱动，需CONFIG_VIDEO_S5K3L6=y）与kernel/dts/0034配套；0044叠在0043之上，与libcamera/0024配套。
     kernel/camera/0001-clk-qcom-camcc-sc8280xp-gdsc-wait-vals.patch
     kernel/camera/0002-clk-qcom-camcc-sc8280xp-mark-camnoc-ahb-rcgs-shared.patch
     kernel/camera/0003-media-i2c-ov13b10-of-match-and-gaokun3-power-sequence.patch
@@ -235,6 +285,12 @@ KPATCHES=(
     kernel/camera/0037-media-i2c-hi846-Allow-every-analogue-gain-step.patch
     kernel/camera/0038-media-i2c-Add-a-driver-for-the-Samsung-S5K4H7-sensor.patch
     kernel/camera/0039-media-qcom-camss-Drop-unfitted-alternative-sensors-without-waiting.patch
+    kernel/camera/0040-media-i2c-s5k4h7-Fix-mode-changes-and-system-sleep-while-powered.patch
+    kernel/camera/0041-i2c-of-prober-Probe-the-components-on-a-given-bus.patch
+    kernel/camera/0042-platform-arm64-Add-a-camera-module-prober-for-the-Huawei-Matebook-E-Go.patch
+    kernel/camera/0043-media-i2c-Add-a-driver-for-the-Samsung-S5K3L6-sensor.patch
+    kernel/camera/0044-media-i2c-s5k3l6-Leave-the-phase-detection-pixels-uncorrected-at-full-size.patch
+    kernel/camera/0045-media-i2c-hi846-Fix-default-and-mode-crop-rectangles.patch
 
     # ─── 8. kernel/audio：ASoC sc8280xp、LPASS 编解码宏、WSA883x 功放、SoundWire 与 Q6APM ───
     # 0007–0008 与 kernel/dts/0016 及 device/huawei/gaokun3/bin/audio-route.sh 配套；
@@ -255,8 +311,9 @@ KPATCHES=(
     kernel/audio/0013-ASoC-qcom-q6apm-dai-allow-5-ms-playback-periods.patch
 
     # ─── 9. kernel/input：Himax SPI 触摸屏、HX83121A 级联手写笔从片与 USB HID ───
-    # 0001–0010、0012–0021 按顺序叠在 drivers/input/touchscreen/himax/ 上，回放工具见 scripts/touch/hxsim；
+    # 0001–0010、0012–0021、0023–0026 按顺序叠在 drivers/input/touchscreen/himax/ 上，回放工具见 scripts/touch/hxsim；
     # 0011 与 kernel/dts/0013、device/huawei/gaokun3/stylus 配套，需 CONFIG_TOUCHSCREEN_HIMAX_HX83121A_PEN=y。
+    # 0025也修改0011的从片驱动和Kconfig，此后从片驱动依赖主片驱动，需CONFIG_TOUCHSCREEN_HIMAX_HX83121A_SPI=y。
     kernel/input/0001-Input-himax-spi-runtime-tunable-coordinate-fuzz.patch
     kernel/input/0002-Input-himax-spi-jump-detection-vs-predicted-position.patch
     kernel/input/0003-Input-himax-spi-tunable-isolated-spike-and-edge-gates.patch
@@ -279,6 +336,10 @@ KPATCHES=(
     kernel/input/0020-Input-himax-spi-release-the-tap-lock-on-signal-and-step.patch
     kernel/input/0021-Input-himax-spi-end-a-touch-early-when-the-firmware-sees-no-finger.patch
     kernel/input/0022-HID-usbhid-add-a-quirk-to-send-SET_IDLE-on-resume.patch
+    kernel/input/0023-Input-himax-spi-drop-frames-that-fail-the-checksum-and-re-init-the-IC.patch
+    kernel/input/0024-Input-himax-spi-keep-a-tap-locked-while-its-signal-collapses.patch
+    kernel/input/0025-Input-himax-spi-let-the-IC-idle-while-nothing-touches-the-panel.patch
+    kernel/input/0026-Input-himax-spi-return-a-failed-register-write-as-an-error.patch
 
     # ─── 10. kernel/dts：SC8280XP 与 gaokun3 设备树 ───
     # 0004→0005→0006→0008→0012 依次叠在 sc8280xp-huawei-gaokun3-camera.dtsi 上（0006 需 CONFIG_LEDS_CLASS_FLASH=y、
@@ -286,7 +347,9 @@ KPATCHES=(
     # 0025把Wi-Fi校准变体改为HW_GK3，要求vendor的board-2.bin带qmi-chip-id=18的HW_GK3名称
     # （scripts/wifi/ath11k-board-alias.py添加，device.mk构建时检查），否则会改用信号弱约22 dB的通用数据。
     # 0026在iris主域预留0x0..0x25800000，范围须与iris_platform_vpu2.c的tz_cp_config_vpu2一致。
-    # 0029在摄像头dtsi的前摄位置同时描述HI846与S5K4H7两个节点，二者共用复位GPIO，需CONFIG_GPIO_SHARED_PROXY=y。
+    # 0029在摄像头dtsi的前摄位置同时描述HI846与S5K4H7两个节点；0033把前后摄的模组节点标为fail-needs-probe，
+    # 由kernel/camera/0042的相机模组探测器启用装配的那个（需CONFIG_HUAWEI_GAOKUN3_CAMERA_PROBER=y）；
+    # 0034在后摄位置加入S5K3L6节点，与kernel/camera/0043配套。
     kernel/dts/0001-arm64-dts-gaokun3-drive-ts-mode-gpio174-low.patch
     kernel/dts/0002-arm64-dts-sc8280xp-add-cpu-cooling-maps.patch
     kernel/dts/0003-arm64-dts-gaokun3-usb0-otg-for-usb-adb.patch
@@ -319,6 +382,9 @@ KPATCHES=(
     kernel/dts/0030-arm64-dts-qcom-sc8280xp-huawei-gaokun3-set-the-panel-rotation.patch
     kernel/dts/0031-arm64-dts-qcom-sc8280xp-huawei-gaokun3-throttle-on-the-board-thermistors.patch
     kernel/dts/0032-arm64-dts-qcom-sc8280xp-huawei-gaokun3-Use-the-Windows-passive-cooling-constants.patch
+    kernel/dts/0033-arm64-dts-qcom-sc8280xp-huawei-gaokun3-Probe-the-camera-modules.patch
+    kernel/dts/0034-arm64-dts-qcom-sc8280xp-huawei-gaokun3-Describe-the-S5K3L6-rear-camera.patch
+    kernel/dts/0035-arm64-dts-qcom-sc8280xp-limit-the-video-core-clock-to-444-MHz.patch
 
     # ─── 11. kernel/fingerprint：QSEECOM 与指纹传输驱动（/dev/gaokun3_fpcmd，CONFIG_GAOKUN3_FPCMD 由 kernel-config-android.sh 打开）───
     kernel/fingerprint/0001-firmware-qcom-scm-qseecom-app-load-shutdown-listener.patch

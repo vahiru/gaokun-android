@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">MateBook E Go</string>
+
+    <!-- 设置首页 → MateBook E Go设置（DeviceSettingsActivity） -->
+    <string name="device_settings_title">MateBook E Go设置</string>
+    <string name="device_settings_summary">手写笔、磁吸键盘、性能模式</string>
+    <string name="device_settings_category_input">输入</string>
+    <string name="device_settings_category_sound">声音</string>
+    <string name="device_settings_category_display">显示</string>
+    <string name="device_settings_category_performance">性能</string>
+    <string name="device_settings_category_apps">应用</string>
+    <string name="device_settings_category_boot">启动</string>
+
     <string name="keyboard_title">磁吸键盘</string>
     <string name="keyboard_summary">开关磁吸键盘与触控板</string>
     <string name="keyboard_error">无法更改磁吸键盘设置</string>
@@ -30,6 +41,13 @@
     <string name="touch_mode_summary">减少在使用M-Pencil书写等场景下的手掌误触</string>
     <string name="touch_mode_tile_label">防误触</string>
     <string name="touch_mode_error">切换失败，请向开发者反馈。</string>
+    <!-- 游戏时自动关闭防误触 -->
+    <string name="touch_mode_game_auto_title">为游戏自动关闭防误触</string>
+    <string name="touch_mode_game_auto_summary">前台运行游戏时自动关闭防误触。</string>
+    <!-- MateBook E Go设置 → 显示 → 桌面模式；控制中心的桌面模式磁贴 -->
+    <string name="desktop_mode_title">桌面模式</string>
+    <string name="desktop_mode_summary">使应用默认以窗口形式在桌面模式下打开</string>
+    <string name="desktop_mode_tile_label">桌面模式</string>
 
     <!-- 设置 → 系统 → 内核版本伪装 -->
     <string name="app_kernel_title">内核版本伪装</string>
@@ -52,12 +70,10 @@
     <string name="gl_driver_version_apps_title">应用</string>
     <string name="gl_driver_version_no_apps">未找到已安装的应用</string>
 
-    <!-- 手写笔设置，注入到「设置 → 已连接的设备」 -->
+    <!-- 手写笔设置，注入到“设置→已连接的设备” -->
     <string name="stylus_title">手写笔设置</string>
     <string name="stylus_summary">笔迹平滑和双击笔身</string>
     <string name="stylus_smooth_title">笔迹平滑</string>
-    <string name="stylus_smooth_weak">弱</string>
-    <string name="stylus_smooth_strong">强</string>
     <string-array name="stylus_smooth_levels">
         <item>弱</item>
         <item>较弱</item>
@@ -71,6 +87,18 @@
         <item>关</item>
     </string-array>
     <string name="stylus_note">平滑越强，放大后的线条越平滑，但书写时笔迹会更明显地落后于笔尖。</string>
+    <string name="stylus_pen_connected">已连接到%1$s</string>
+    <string name="stylus_pen_none">当前未连接M-Pencil</string>
+    <string name="stylus_unpair_title">断开连接</string>
+    <string name="stylus_unpair_dialog_title">断开与M-Pencil的连接</string>
+    <string name="stylus_unpair_dialog_text">将断开与%1$s的连接。您可以将%1$s吸附到平板顶部的充电区域将其再次连接到平板。</string>
+
+    <!-- 手写笔通知（StylusNotifier） -->
+    <string name="stylus_channel">手写笔</string>
+    <string name="stylus_unpaired_title">发现未配对的M-Pencil</string>
+    <string name="stylus_unpaired_text">您可能正在使用未配对的M-Pencil进行书写，请将M-Pencil吸附到平板顶部的充电区域完成配对。</string>
+    <string name="stylus_nib_title">检测到M-Pencil笔尖松动</string>
+    <string name="stylus_nib_text">笔尖松动可能影响书写效果。请检查并拧紧笔尖，或在必要的情况下更换笔尖。</string>
 
     <string name="denoise_title">麦克风降噪</string>
     <string name="denoise_summary">压低内置麦克风收到的背景噪声</string>
@@ -93,4 +121,7 @@
     <string name="perf_mode_title">性能模式</string>
     <string name="perf_mode_summary">开启性能模式可提高处理器和GPU在高负载下的温度上限，适合游戏等长时间高负载的场景。</string>
     <string name="perf_mode_error">无法更改性能模式</string>
+    <!-- 游戏时自动开启性能模式 -->
+    <string name="perf_mode_game_auto_title">为游戏自动开启性能模式</string>
+    <string name="perf_mode_game_auto_summary">在前台运行游戏时自动开启性能模式。</string>
 </resources>

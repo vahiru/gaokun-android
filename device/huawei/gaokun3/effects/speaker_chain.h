@@ -3,12 +3,12 @@
  *
  * WHY THIS EXISTS
  * ---------------
- * Two independent problems, both measured on this device, both with the same
- * root cause: the speaker's diaphragm excursion is being spent where nobody can
+ * Two independent problems, both measured on this device, share the same
+ * underlying cause: the speaker's diaphragm excursion is spent where nobody can
  * hear it.
  *
  * (1) Sub-150 Hz is inaudible but eats the whole excursion budget.
- *     Measured with the internal mic at PA=25 (scripts/audio/gaokun-loudness-v2.sh):
+ *     Measured with the internal mic at PA=25:
  *         60 Hz   THD -7.9 dB      <-- and only -59 dBFS at the mic,
  *         150 Hz  THD -2.7 dB          i.e. 42 dB below 1 kHz
  *         440 Hz  THD -21.8 dB
@@ -148,15 +148,10 @@ class SpeakerChain {
 
     /* Call once from the non-realtime side (createContext / open).
      *
-     * ⚠ Do NOT "simplify" this by seeding the members and then calling the
-     * setters: each setter short-circuits when the value is unchanged, so
-     * seeding first means the derived state (mMakeupLin / mCeilLin / mRelCoef /
-     * the biquad coefficients) is never computed and the object runs on its
-     * initialisers.  That exact mistake shipped once -- mCeilLin stayed 1.0f
-     * instead of 0.891, so the "limiter" only pulled down to full scale, every
-     * block tripped the soft clipper, and the unit test caught it as
-     * "peak 0.9779 > ceiling 0.8913, softclips 60586".  Compute everything
-     * explicitly here instead. */
+     * Do NOT simplify this by seeding the members and then calling the setters:
+     * each setter short-circuits when the value is unchanged, so derived state
+     * (mMakeupLin, mCeilLin, mRelCoef, and biquad coefficients) would never be
+     * computed. Compute everything explicitly here instead. */
     void configure(float sampleRate) {
         mSr = (sampleRate >= 8000.0f && sampleRate <= 384000.0f) ? sampleRate : 48000.0f;
 

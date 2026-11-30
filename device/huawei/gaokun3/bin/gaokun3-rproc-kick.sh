@@ -1,13 +1,11 @@
 #!/vendor/bin/sh
-# remoteproc 兜底：ramdisk 里已带固件，DSP 在早期 probe 时就已 running；
-# 万一哪颗没起来（固件路径变动等），这里补一刀。ADSP 不起来就没有声卡。
+# remoteproc后备启动：ramdisk已内置固件，DSP通常在早期probe阶段即进入running；
+# 此处仅对未处于running/attached状态的remoteproc补发start（ADSP未启动会导致声卡缺失）。
 #
-# ⚠️★ 为什么不再在 init rc 里直接 `write .../state start`（docs/dev/sensors-ssc-protocol.md）：
-#   对【已在运行】的 DSP 写 start，内核只把 rproc->power 加一（rproc_boot），而 sysfs 的
-#   stop 只减一、减不到 0 就静默返回成功（remoteproc_core.c:1996-1998，不打日志）。
-#   旧的 rc 触发器挂在 sys.boot_completed=1 上，每次 framework 软重启都会再触发一次 ⇒
-#   引用越积越多，SLPI 的实验循环（scripts/ssc/sscexp.sh）写一次 stop 根本停不下来。
-#   ⇒ 只对【不在 running】的写 start，脚本幂等，触发多少次都一样。
+# 不直接在init rc中执行write .../state start的原因（见docs/dev/sensors-ssc-protocol.md）：
+# 对已运行的remoteproc写start会使内核drivers/remoteproc/remoteproc_core.c中rproc->power引用计数递增，
+# 后续通过sysfs写stop仅递减计数而不实际停止DSP，导致framework软重启累积引用并阻断SLPI调试脚本。
+# 先检查状态再写入可保证幂等。
 for r in /sys/class/remoteproc/remoteproc*; do
     [ -e "$r/state" ] || continue
     st=$(cat "$r/state" 2>/dev/null)

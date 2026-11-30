@@ -1,18 +1,15 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * gaokun3-ncam-smoke —— 从【应用视角】对相机 HAL 做冒烟测试（NDK Camera2）。
+ * gaokun3-ncam-smoke：基于NDK Camera2的应用侧相机HAL冒烟测试。
  *
- * 为什么需要它：HAL 日志只能说明 HAL 自己以为做了什么；应用看到的是框架转交的
- * CaptureResult。PR #6 初版正是栽在这里 —— 马达扫到了峰（HAL 日志里有），结果元数据里
- * 却永远是 AF_STATE_INACTIVE。这个工具走的是与应用相同的路（cameraserver → HAL），
- * 读的是应用会读的那几个键。也不需要解锁屏幕、不需要装应用。
+ * 通过cameraserver→HAL完整路径验证应用实际读取的CaptureResult字段（如AF状态、
+ * 镜头状态、对焦距离）及JPEG旋转与连拍行为，无需解锁屏幕或安装图形应用。
  *
- * 用法（adb root 之后，push 到 /data/local/tmp）：
- *   gaokun3-ncam-smoke            # 后摄：连续对焦 / 触发锁定 / AUTO 单次对焦 / 连拍 JPEG 旋转
- *   gaokun3-ncam-smoke front      # 前摄（定焦）：只测 JPEG 旋转与连拍
+ * 用法（adb root后推送至/data/local/tmp）：
+ *   gaokun3-ncam-smoke            # 后摄：连续对焦、触发锁定、AUTO单次对焦、连拍JPEG旋转
+ *   gaokun3-ncam-smoke front      # 前摄（定焦）：仅测试JPEG旋转与连拍
  *
- * ⚠️ 隐私：图像只在内存里解析尺寸，【不写任何文件】。
- * 输出最后一行是 "RESULT: PASS" 或 "RESULT: FAIL (n)"。
+ * 图像仅在内存中解析尺寸，不写入任何文件；末行输出"RESULT: PASS"或"RESULT: FAIL (n)"。
  */
 #include <atomic>
 #include <chrono>
@@ -65,7 +62,7 @@ struct State {
 	float focusDist = -1.f;
 	int results = 0;
 	int failures = 0;
-	std::vector<int> afHistory;          /* 去重后的 AF 状态序列 */
+	std::vector<int> afHistory;          /* 去重后的AF状态序列 */
 	std::vector<std::pair<int, int>> jpegDims;
 } gS;
 
@@ -93,7 +90,7 @@ void onFailed(void *, ACameraCaptureSession *, ACaptureRequest *, ACameraCapture
 	printf("  ! 帧失败 frame=%lld reason=%d\n", (long long)f->frameNumber, f->reason);
 }
 
-/* 在 JPEG 里找 SOF0/SOF2 读宽高（只解析头，不解码）。 */
+/* 解析JPEG头中的SOF0/SOF2获取宽高（不解码像素）。 */
 bool jpegSize(const uint8_t *p, int len, int *w, int *h)
 {
 	for (int i = 2; i + 9 < len;) {
@@ -122,7 +119,7 @@ void onJpeg(void *, AImageReader *reader)
 		gS.jpegDims.push_back({ w, h });
 		gS.cv.notify_all();
 	}
-	AImage_delete(img);   /* 只量尺寸，不落盘 */
+	AImage_delete(img);   /* 仅测量尺寸，不写入磁盘 */
 }
 
 void onPreview(void *, AImageReader *reader)
@@ -138,7 +135,7 @@ void onSessionClosed(void *, ACameraCaptureSession *) {}
 void onSessionReady(void *, ACameraCaptureSession *) {}
 void onSessionActive(void *, ACameraCaptureSession *) {}
 
-/* 等到 AF 状态满足 pred，或超时。 */
+/* 等待AF状态满足pred或超时。 */
 template <typename P>
 bool waitAf(int ms, P pred)
 {
@@ -151,8 +148,8 @@ bool waitAf(int ms, P pred)
 int main(int argc, char **argv)
 {
 	const bool wantFront = argc > 1 && !strcmp(argv[1], "front");
-	/* ★ 必须先起 binder 线程池：相机的状态/结果回调都是 cameraserver 反向调过来的，
-	 *   没有线程接就一个结果都收不到（第一次跑就是这样：connect 成功、0 个结果）。 */
+	/* 必须先启动binder线程池：相机状态与结果回调由cameraserver反向调用，
+	 * 未启动线程池将无法接收任何回调结果。 */
 	ABinderProcess_setThreadPoolMaxThreadCount(4);
 	ABinderProcess_startThreadPool();
 	ACameraManager *mgr = ACameraManager_create();
@@ -164,7 +161,7 @@ int main(int argc, char **argv)
 	std::string camId;
 	bool hasAf = false;
 	int32_t orientation = -1;
-	/* 尺寸从静态元数据里挑（HAL 按传感器比例算尺寸，后摄是 640x474 这种，写死会被框架拒）。 */
+	/* 从静态元数据选取输出尺寸（HAL按传感器比例生成尺寸，硬编码可能被框架拒绝）。 */
 	int32_t yuvW = 0, yuvH = 0, jpgW = 0, jpgH = 0;
 	for (int i = 0; i < ids->numCameras; i++) {
 		ACameraMetadata *ch = nullptr;
@@ -331,7 +328,7 @@ int main(int argc, char **argv)
 			printf("\n");
 			check(sawScan, "中间出现过 ACTIVE_SCAN");
 		}
-		/* 回到连续模式的预览 */
+		/* 恢复连续对焦预览 */
 		ACameraCaptureSession_setRepeatingRequest(sess, &cc, 1, &preview, nullptr);
 		ACaptureRequest_free(trig);
 		ACaptureRequest_free(autoReq);

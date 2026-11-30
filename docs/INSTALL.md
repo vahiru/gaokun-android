@@ -21,7 +21,7 @@ This guide explains how to install the system on a Huawei MateBook E Go, and cov
 |---|---|---|
 | How it runs | Inside the Windows installed on the machine | Started from a USB drive or from the installer partition on the internal disk; does not depend on any system on the disk |
 | What it does | Installs into unallocated space on the system disk (dual boot with Windows); uninstalls Android; creates standalone installation media (Live installer) | Keep existing system (dual boot); erase entire disk; reinstall Android; delete partitions; delete installer partition |
-| System installation files | Downloaded, or taken from files you have already downloaded | Carried on the installation media; no network is used during installation |
+| System installation files | The latest release is downloaded, or files you have already downloaded are used | Carried on the installation media; no network is used during installation |
 | Best for | Keeping Windows on a machine that already has it | Not keeping Windows, reinstalling Android, or repairing a system that does not start |
 
 Both installers install only to the machine's internal disk.
@@ -40,15 +40,15 @@ Both installers install only to the machine's internal disk.
 
 You do not need a second computer, adb or a copy of this repository. The firmware the system needs is already included in the released images.
 
-Note also that the user data partition of this system is not encrypted: anyone who gets hold of the machine can read all of it. See [Known limitations](known-limitations.md).
+Note also that the user data partition of this system is not encrypted: anyone with physical access to the machine can read all of it. See [Known limitations](known-limitations.md).
 
 ### If you want to keep Windows
 
-- **Using the Windows installer**: you can [download](#downloads) and launch the Windows installer first — its "Environment check" page guides you through each requirement below (including analyzing unmovable files blocking C: shrink, and verifying your recovery key to suspend BitLocker protection before you disable Secure Boot).
+- **Using the Windows installer**: you can [download](#downloads) and launch the Windows installer first — its "Environment check" page guides you through each requirement below (including showing the unmovable files that prevent a partition from being shrunk, and verifying your recovery key to suspend BitLocker protection before you disable Secure Boot), after which you enter the firmware settings to disable Secure Boot.
 - **Using the Live installer directly from a USB drive**: complete the following 4 steps in Windows beforehand, in order:
 
 1. **Disable Fast Startup**: uncheck "Turn on fast startup" under Control Panel → Power Options → Choose what the power buttons do. From then on, leave Windows with "Shut down" rather than "Hibernate". Writing to the shared EFI system partition while Windows is hibernated can corrupt its data, and the installers refuse to do it.
-2. **Free up space**: in Disk Management, right-click the C: volume, select "Shrink Volume" and shrink it by at least 20.2 GiB (at least 22.2 GiB if you first write the Live installer to the internal disk and install from it). The installers do not resize Windows partitions. If C: cannot be shrunk enough, the Windows installer can analyze which file is restricting the shrink and explain how to resolve it.
+2. **Free up space**: in Disk Management, shrink a partition on the system disk to free up at least 20.2 GiB of contiguous unallocated space (at least 22.2 GiB if you first write the Live installer to the internal disk and install from it). The installers do not resize existing partitions. If a partition cannot be shrunk enough, the Windows installer can show which file is restricting the shrink and explain how to resolve it.
 3. **Deal with BitLocker**: if BitLocker or device encryption is enabled, first make sure you can retrieve the 48-digit recovery key at <https://aka.ms/myrecoverykey> and save a copy on another device such as your phone. If you disable Secure Boot or modify boot files without first suspending protection in the Windows installer, Windows will prompt for this recovery key on its next boot (suspending and resuming BitLocker on the system drive has not been verified on this machine yet).
 4. **Disable Secure Boot**: Settings → System → Recovery → Advanced startup → Restart now, then Troubleshoot → Advanced options → UEFI Firmware Settings, and disable Secure Boot there.
 
@@ -59,15 +59,15 @@ The installers and the system installation files are on the [Releases page](http
 | File | Purpose | Release |
 |---|---|---|
 | `gaokun-android-windows-installer-<version>-arm64.zip` | Windows installer | `windows-installer-v<version>` |
-| `gaokun3-live-<version>-android-<system version>.iso` | Live installer carrying the system installation files of that version (about 1.5 GB); write it to a USB drive and install | `live-installer-v<version>` |
-| `gaokun3-live-<version>.iso` | Live installer without system installation files (about 180 MB); the system installation files must be added | Same as above |
+| `gaokun3-live-<version>-android-<system version>.iso` | Live installer carrying the installation files of that system version (about 1.5 GB); write it to a USB drive and install | `live-installer-v<version>-for-<system version>` |
+| `gaokun3-live-<version>-for-<system version>.iso` | Live installer without system installation files (about 180 MB); used by the Windows installer to create installation media, and usually not needed otherwise | Same as above |
 | `boot.img`, `super.img.zst`, `install-artifacts.sha256` | System installation files | The release of each system version |
 
-The Windows installer downloads the system installation files and the Live installer itself, so you do not need to download them by hand when you use it. Checksums are in the `.sha256` file, `SHA256SUMS` and `install-artifacts.sha256` of the same release.
+Each time a system version is released, a Live installer carrying that version's system installation files is released along with it; download the latest one. The Windows installer downloads the system installation files and the Live installer itself, so you do not need to download them manually when you use it. Checksums are in the `.sha256` file, `SHA256SUMS` and `install-artifacts.sha256` of the same release.
 
 ### Downloading the system installation files from the mirror
 
-If GitHub is slow or unreachable (for example in mainland China), the system installation files can be downloaded from a mirror. The mirror currently provides only the system installation files, not the installers. When choosing a release in the Windows installer, switch the source to "R2 mirror". To download by hand, use:
+If GitHub is slow or unreachable (for example in mainland China), the system installation files can be downloaded from a mirror. The mirror currently provides only the system installation files, not the installers. In the Windows installer, switch the download source to "R2 mirror". To download manually, use:
 
 ```
 https://ota.072172.xyz/install/<build>/<file name>
@@ -81,7 +81,7 @@ https://ota.072172.xyz/install/<build>/<file name>
 
 1. Extract all of `gaokun-android-windows-installer-<version>-arm64.zip`, run `gk3_windows.exe` inside it and allow it to run as administrator when prompted. Do not run it directly from an archive viewer.
 2. Resolve any unmet requirements as the environment check describes, then select "Next".
-3. Select the installation location (an unallocated area on the system disk), the system release and its download source, and the system to start by default.
+3. Select the installation location (an unallocated area on the system disk), the download source, and the system to start by default. The installer downloads the latest system release; to install another version, select "Local files" and use the installation files of that version that you have downloaded.
 4. Check the summary, then hold the confirm button for 2 seconds to start. Downloading and writing take a few minutes; do not close the keyboard cover or press the power button meanwhile.
 5. Restart when the installation is complete. The boot menu now offers Android and Windows.
 
@@ -91,16 +91,16 @@ Some security software (for example Huorong) may block the installer's backend p
 
 ### Uninstalling
 
-When Android is installed, select "Manage" on the environment check page, then "Uninstall Android". This deletes all Android partitions and the installer partition on the internal disk, and restores the default EFI boot file to its state before the installation (usually the Windows Boot Manager). The freed space stays unallocated; to merge it back into C:, right-click the C: volume in Disk Management and select "Extend Volume".
+When Android is installed, select "Manage" on the environment check page, then "Uninstall Android". This deletes all Android partitions and the installer partition on the internal disk, and restores the default EFI boot file to its state before the installation (usually the Windows Boot Manager). The freed space stays unallocated; to merge it back, right-click the partition just before it in Disk Management and select "Extend Volume".
 
 ### Creating installation media
 
-"Create installation media" at the bottom of the left menu writes the Live installer and the system installation files of the selected release to:
+"Create installation media" at the bottom of the left menu writes the Live installer and the system installation files to:
 
 - **A USB drive**: the whole drive is erased first. The finished drive can be used on any MateBook E Go.
 - **The internal disk**: an installer partition of about 2 GiB (GK3LIVE) is created at the end of an unallocated area on the system disk, and `gaokun3 installer` is added to the boot menu. If Android is not installed yet, the boot manager (systemd-boot) is installed to the EFI system partition and the original default boot file (BOOTAA64.EFI) is backed up, with Windows remaining the default. Whenever BitLocker is enabled on the system disk (whether or not Android is already installed), verifying the recovery key is required before writing or deleting the installer partition. Other partitions and their data are not affected.
 
-The Live installer can only be downloaded from GitHub or taken from local system installation files placed in the same directory as `gaokun3-live-<version>.iso`; with "R2 mirror" selected, installation media cannot be created.
+The Live installer can only be downloaded from GitHub or taken from local system installation files placed in the same directory as a Live installer ISO; with "R2 mirror" selected, installation media cannot be created.
 
 If the internal disk already has an installer partition, it can be deleted in the "Select target location" step (if Android is not installed yet, deleting it also restores the default EFI boot file; deleting the installer partition separately has not been verified on real hardware yet). When you install Android, the Live installer also deletes the installer partition by default.
 
@@ -117,7 +117,7 @@ Use any one of the following:
   sudo dd if=gaokun3-live-<version>-android-<system version>.iso of=/dev/sdX bs=4M conv=fsync status=progress
   ```
 
-- **Copy the files to a USB drive**: format the USB drive as FAT32 (Windows built-in formatting supports drives up to 32 GB; use one of the two methods above for larger drives), open either ISO in Windows by double-clicking it, and copy all of its files to the drive. With the ISO that has no system installation files, also copy `boot.img`, `super.img.zst` and `install-artifacts.sha256` into the `gaokun3\payload` folder on the drive.
+- **Copy the files to a USB drive**: format the USB drive as FAT32 (Windows built-in formatting supports drives up to 32 GB; use one of the two methods above for larger drives), open the ISO that carries the system installation files in Windows by double-clicking it, and copy all of its files to the drive.
 
 ### Starting the Live installer
 
@@ -136,7 +136,7 @@ The Live installer normally reads all of its files into memory when it starts, s
 | Delete partitions | Deletes partitions on the disk; each deletion is confirmed separately and takes effect immediately |
 | Delete installer partition | Available when started from the installer partition on the internal disk (not yet verified on real hardware). Deletes that partition; if Android is not installed yet, the EFI system partition is also restored to its state before the installer partition was written |
 
-Before anything is written to the disk, the installer shows a risk page that you have to scroll to the end of, wait on for a while, and tick to confirm. Erasing the entire disk, or deleting partitions on a disk that has Windows, also requires typing `ERASE`. If the Windows partition uses BitLocker and this installation replaces the default boot file on the EFI partition, you also have to confirm that you have the recovery key.
+Before anything is written to the disk, the installer shows a risk page that you must scroll to the bottom of, wait briefly on, and tick to confirm. Erasing the entire disk, or deleting partitions on a disk that has Windows, also requires typing `ERASE`. If the Windows partition uses BitLocker and this installation replaces the default boot file on the EFI partition, you also have to confirm that you have the recovery key.
 
 When started from the installer partition on the internal disk, the options page has "Keep installer partition", which is disabled by default: the partition is deleted after the installation, and if it lies next to Android's data partition, its space is added to the data partition.
 
@@ -170,15 +170,29 @@ The first boot takes about two to three minutes. Then follow the setup wizard; n
 This system is not on Google's list of certified devices, so the Play Store shows "This device isn't Play Protect certified", and some apps refuse to install until the device is registered. Registering is free and only needs to be done once per device:
 
 1. Sign in to your Google account on the tablet.
-2. Read the device's Android ID. For now this means running a script from this repository on a computer, over adb:
+2. Read the device's Android ID. After connecting the tablet over USB or wireless debugging, run the script from this repository on your computer (either in Windows PowerShell or a Linux/macOS shell):
 
    ```sh
+   # Linux / macOS / Git Bash
    bash scripts/google/gsf-android-id.sh
    ```
 
-   The ID is stored in Google Play services' private directory, so reading it needs root. Install the ReSukiSU manager first and grant root to Shell; the script uses it automatically. For setting up adb, see the [FAQ](FAQ.md).
+   ```powershell
+   # Windows PowerShell
+   powershell -ExecutionPolicy Bypass -File .\scripts\google\gsf-android-id.ps1
+   ```
+
+   If multiple adb devices are connected, run `adb devices` first and pass the tablet's serial number as an argument to the script. The ID is stored in Google Play services' private directory, so reading it needs root. Install the ReSukiSU manager first and grant root to Shell; the script uses it automatically. For setting up adb, see the [FAQ](FAQ.md).
 3. With the same Google account, open <https://www.google.com/android/uncertified/>, enter the ID and register it.
 4. Wait a few minutes, then clear the Google Play Store's storage (or run `adb shell pm clear com.android.vending`).
+
+If, after registering, the Play Store or the Google app still reports that the device is not certified when opened, the app is still using a certification result it cached earlier. Delete the cached result and open the app again; as in step 2, this needs root. Unlock the tablet first, then run on the computer:
+
+```sh
+adb shell "su -c 'rm -f /data/data/com.google.android.gms/files/gmscompliance/shared/cache.pb /data/data/com.android.vending/cache/gmscompliance.pb; am force-stop com.google.android.gms; am force-stop com.android.vending; monkey -p com.android.vending -c android.intent.category.LAUNCHER 1'"
+```
+
+The Play Store then opens on the tablet and obtains a new certification result within a few seconds. If it still reports that the device is not certified, or the message appears again later, run the command again. If the Google app shows the same message, replace every `com.android.vending` in the command with `com.google.android.googlequicksearchbox`.
 
 After a factory reset, or after clearing Google Play services' data, the ID changes and has to be registered again.
 
@@ -190,7 +204,7 @@ Check for and install updates in Settings → System → System update; the kern
 
 If an updated system repeatedly fails to finish booting, the machine automatically goes back to the previous version and tells you once Android is up. If the system hangs without restarting by itself, hold the power button to turn it off, then start it again.
 
-> **You cannot go back to the previous version after an update.** Once the new version has booted successfully, the previous system is merged away. The boot menu still lists the other slot, but choosing it only wastes a boot. A major update (for example Android 16 to 17) also upgrades your user data on its first boot, so even if an older version starts, it may not be able to use that data. To go back, the only way is to reinstall the older version with the Live installer, most likely wiping data. Please back up important data before updating.
+> **You cannot go back to the previous version after an update.** Once the new version has booted successfully, the previous system is merged away. The boot menu still lists the other slot, but choosing it will simply fail to boot. A major update (for example Android 16 to 17) also upgrades your user data on its first boot, so even if an older version starts, it may not be able to use that data. To go back, the only way is to reinstall the older version with the Live installer, most likely wiping data. Please back up important data before updating.
 
 ## The boot menu
 
@@ -234,7 +248,6 @@ To uninstall Android, use the Windows installer; see [Uninstalling](#uninstallin
 | Black screen after power-on, no boot menu | Make sure Secure Boot is disabled |
 | The machine starts Windows directly, without the boot menu | See the [FAQ](FAQ.md#the-machine-starts-windows-directly-without-the-boot-menu) |
 | After an update, you chose the other slot's entry and the machine restarted | Expected: the old version has been merged away; see [System updates](#system-updates) |
-| USB sticks do not appear in the firmware's boot menu, or Huawei's official recovery does not start | Earlier versions wrote kernel crash records into the firmware storage, and this happens once it is full; the mainboard is not broken. Since 1.0.0-rc.3 nothing is written there any more; existing records have to be cleaned up once as described in [issue #56](https://github.com/vahiru/gaokun-android/issues/56) |
 | Android does not start | See the [FAQ](FAQ.md#the-machine-keeps-restarting-or-hangs-what-can-i-do) |
 
 ## Reporting problems

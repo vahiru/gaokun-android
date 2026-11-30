@@ -12,7 +12,7 @@ bash installer/tools/build/build-live.sh --boot-img <boot.img> --firmware <目�
 bash installer/tools/build/build-live.sh --release <发布目录> --firmware <目录> --payload   # 另出一个带系统文件的ISO
 ```
 
-`--firmware`指向形如`/vendor/firmware`的目录（GPU的zap shader为华为专有固件，Debian中没有）。正式构建由GitHub Actions完成（[`.github/workflows/installer-live.yml`](../../.github/workflows/installer-live.yml)，推送`livecd-v*`标签触发），输入均按sha256固定。每次发布产出两个ISO：不带系统文件的`gaokun3-live-<版本>.iso`（用户自行放入系统文件，或由Windows安装器制作安装介质），以及带上所用ROM版本系统文件的`gaokun3-live-<版本>-android-<ROM标签>.iso`（整个写入U盘后也能直接安装）。
+`--firmware`指向形如`/vendor/firmware`的目录（GPU的zap shader为华为专有固件，Debian中没有）。正式构建由GitHub Actions完成（[`.github/workflows/installer-live.yml`](../../.github/workflows/installer-live.yml)），输入均按sha256固定。每个ROM发布之后推送一次`live-installer-v<安装器版本>-for-<ROM标签>`标签，内核与系统文件取自标签中的ROM发布；安装器版本只在安装器本身有改动时更新（见[发版回归清单](../../docs/dev/release-checklist.md)第5节）。每次发布产出两个ISO：带该ROM版本系统文件的`gaokun3-live-<安装器版本>-android-<ROM标签>.iso`（整个写入U盘后即可安装），以及不带系统文件的`gaokun3-live-<安装器版本>-for-<ROM标签>.iso`（供Windows安装器制作安装介质；已发布的Windows安装器按标签名查找它，文件名不能改）。
 
 `build-live.sh`在容器内依次执行：
 1. `build/build-rootfs.sh`：用`mmdebstrap`按[`pkgs.txt`](build/pkgs.txt)从snapshot.debian.org的固定时间点构建根文件系统（其中systemd-boot与e2fsprogs与Windows安装器带的版本相同），叠加`build/overlay/`，静态编译`gk3l`，放入图形安装器与GPU固件；打包`squashfs`前逐项检查（命令、单元是否启用、动态库能否解析、字体、freedreno，以及systemd-boot与e2fsprogs是否与Windows安装器的一致）。所装软件包的版本记入[`packages-live.lock`](build/packages-live.lock)。
@@ -27,7 +27,7 @@ bash installer/tools/build/build-live.sh --release <发布目录> --firmware <�
    - `CONFIG_SQUASHFS=y`（挂载只读根文件系统）。
    - `CONFIG_NTFS3_FS=y`（双系统安装前只读挂载Windows分区，检查Windows是否处于休眠，同时显式禁用旧版`CONFIG_NTFS_FS`）。
    - `CONFIG_NLS_UTF8=y`（支持FAT32上的非ASCII文件名）。
-   - `CONFIG_ISO9660_FS=y`（ISO整个写入U盘后，从ISO9660分区读取`live.squashfs`）。rc.3及之前的内核尚未开启，带上它的ROM发布之前，正式构建会被拒绝。
+   - `CONFIG_ISO9660_FS=y`（ISO整个写入U盘后，从ISO9660分区读取`live.squashfs`）。已自`v1.0.0-rc.4`起在内核中开启；若传入`rc.3`及更早未开启该项的`boot.img`，正式构建会被拒绝。
 2. **`initramfs`动态查找介质**：
    `initramfs-init`不依赖固定的分区标签或UUID，而是先扫描可移动介质、再扫描内置盘，寻找包含`/gaokun3/live.squashfs`的分区。
    找到介质后，先把`gaokun3/`（`live.squashfs`与安装文件`payload/`）整个复制进内存（tmpfs，复制完改为只读）再卸下介质分区，内存副本同样挂在`/media/gk3`。U盘与内置盘的处理相同：复制成功时，启动完成后可以拔下U盘，照常安装；内置盘上的安装器分区（免U盘安装时的`GK3LIVE`）可以在清除整个磁盘时保留，安装完成后将其删除并入`/data`（见[`installer/backend/src/linux/live.h`](../../installer/backend/src/linux/live.h)）。介质带有安装文件时约需复制1.5 GB，从较慢的U盘启动时会多等约一分钟。内存不足（`gaokun3/`的大小加2 GiB）或复制失败时照旧直接挂载介质，此时U盘须保持插入；内核参数`gk3.toram=0`可关闭复制。U盘上的分区即使卷标为`GK3LIVE`也不视为安装器分区（`gk3l`只认内置盘上的）。介质信息记入`/run/gaokun3/medium`（`/run`在initramfs中挂好后整体移入新根），`gk3l`据此识别介质。

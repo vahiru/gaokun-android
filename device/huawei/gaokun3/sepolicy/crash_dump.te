@@ -1,25 +1,7 @@
-# crash_dump（debuggerd 的抓取端）要能读写自己建的 memfd —— 否则 enforcing 下【任何 App 崩溃都写不出 tombstone】。
-#
-# 证据（2026-10-08，1.0.0-rc.1 戳 1791285623，enforcing；英雄联盟手游崩溃 + 对 Twelve kill -SEGV 两次都一样）：
-#   avc: denied { write } path="/memfd:axion:/proc/<crash_dump 子进程>/maps (deleted)"
-#        scontext=u:r:crash_dump:s0:c… tcontext=u:object_r:tmpfs:s0:c… tclass=file
-#   crash_dump64: crash_dump.cpp:816] Failed to initialize unwinder object: Failed to parse maps
-#   tombstoned: crash socket received short read of length 0 ⇒ /data/tombstones 里什么都没有。
-# 来源：crDroid 的 bionic（设备上 /apex/com.android.runtime/lib64/bionic/libc.so 里有 "axion:%s" 与 "/memfd:axion:"）
-# 打开 /proc/*/maps 时先拷一份到名为 axion:<路径> 的 memfd 再交给调用者。本机策略没开 memfd_class
-# （/sys/fs/selinux/policy_capabilities/memfd_class = 0），crash_dump 又不是 tmpfs_domain ⇒ memfd 落在通用 tmpfs 上。
-# ⚠️ 2026-10-08 写，【未编译、未上机】：dev.11 上用 kill -SEGV 一个普通 App，判据 = /data/tombstones 出新文件、零 crash_dump avc。
-#    上 dev.11 之前先在构建机 crDroid 树里 grep axion，看上游有没有配套策略（有就用上游的，删掉这里）。
-#
-# ★ A17（crDroid 17.0，2026-10-25 构建机只读核对）：这条仍然要。
-#   · 机制还在，只是改了名：bionic/libc/bionic/custom_rom_hide.cpp:37-39 `HIDE_MEMFD_TAG "mf"` ⇒ 现在是
-#     /memfd:mf:<路径>；只对 App 进程生效（:290-294 is_app_process，uid%100000 ≥ 10000）—— App 崩溃时
-#     crash_dump 以 App 的 uid 跑，正好落在里面。
-#   · 上游仍没有配套策略：system/sepolicy、device/lineage/sepolicy、vendor/lineage 里 grep axion 零命中，
-#     A17 的 private/crash_dump.te 也没有任何 tmpfs 规则。
-#   · A17 的 private/policy_capabilities 只声明了 network_peer_controls / open_perms / extended_socket_class /
-#     nnp_nosuid_transition / functionfs_seclabel / netlink_xperm，【没有 memfd_class】⇒ 7.2 内核上 memfd 仍按
-#     tmpfs:file 打标签（A17 新加的 memfd_file 类与 private/domain.te:98 那组规则在本机不生效）。
-#     哪天策略里开了 memfd_class，这条要改写成 crash_dump 对 memfd_file 的规则。
-#   · 2026-10-25 在构建机树外用 checkpolicy 编过整套 A17 策略（userdebug / user 两种变体），没撞 neverallow。⬜ 未上机。
+# 允许crash_dump读写映射自身创建的memfd，避免应用崩溃时无法生成tombstone。
+# crDroid的bionic（custom_rom_hide.cpp）在应用进程读取/proc/*/maps时会先将其复制至memfd再返回，
+# 应用崩溃时crash_dump以应用UID运行并触发该路径。
+# 因当前策略未开启policycap memfd_class且crash_dump不是tmpfs_domain，memfd按tmpfs:file检查；
+# 若未授予此权限，unwinder解析maps将失败并导致tombstoned收到空输出。
+# 若后续策略开启memfd_class，需将此规则同步改写为针对memfd_file类的授权。
 allow crash_dump tmpfs:file { read write getattr map };

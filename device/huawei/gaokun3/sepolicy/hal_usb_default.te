@@ -1,29 +1,19 @@
-# USB 端口 HAL（usb/，说明见 usb/Usb.cpp 开头）。
-# 类型、init 的域转换、binder、服务注册、uevent 套接字和普通 sysfs 文件的读写，AOSP 都写好了
-# （system/sepolicy 的 vendor/hal_usb_default.te 与 private/hal_usb.te）；所有域都能 search sysfs 目录、
-# 读 sysfs 里的链接。实机标签：role、UDC 的 state / soft_connect、/sys/class/typec/port0 下的属性、
-# regulator 全是 sysfs。这里只补下面几样。
+# USB端口HAL（usb/，详见usb/Usb.cpp）权限扩展。
+# 域定义、binder、服务注册、uevent套接字及通用sysfs文件读写由AOSP核心策略提供；此处仅补充专有类型与属性。
 
-# /sys/class/udc 是 sysfs_udc（核心策略 genfscon）：读 UDC 的 state、写 soft_connect 都要经过它和其中的链接。
-# 只给 search 不够，enforcing 下会读不到 UDC 状态（#126），所以给 r_dir_file。
+# 经/sys/class/udc（sysfs_udc）读取UDC状态并操作soft_connect。
 r_dir_file(hal_usb_default, sysfs_udc)
 
-# EC 的适配器在线标志 /sys/class/power_supply/gaokun-ec-adapter/online：真实节点由 genfs_contexts 标成
-# sysfs_batteryinfo（对它的 neverallow 只限 coredomain，本域是 vendor 域）。
+# 读取EC电源适配器在线状态/sys/class/power_supply/gaokun-ec-adapter/online（genfs_contexts标为sysfs_batteryinfo）。
 r_dir_file(hal_usb_default, sysfs_batteryinfo)
 
-# vendor.gaokun3.usbrole.adb_pause / .reversed / .broken：init.gaokun3.usb.rc 和 Parts 的 UsbPortNotifier 据此动作；
-# vendor.gaokun3.usb.no_android_usb：内核没有 android_usb 类时设，init.gaokun3.usb.rc 据此自己把 adb 写进 sys.usb.config。
+# 设置vendor.gaokun3.usbrole.{adb_pause,reversed,broken}与vendor.gaokun3.usb.no_android_usb，供init.gaokun3.usb.rc及Parts读取。
 set_prop(hal_usb_default, vendor_gaokun3_prop)
 
-# gadget 的连接状态写进 /sys/class/android_usb/android0/state（patches/kernel/ec-usb/0011），UsbDeviceManager 读它和它的 uevent。
-# 核心策略的 genfscon 把 /class/android_usb 和 /devices/virtual/android_usb 标成 sysfs_android_usb；
-# 对它的 neverallow 只限不受信任的应用（app_neverallows.te）。
+# 向/sys/class/android_usb/android0/state（patches/kernel/ec-usb/0011）写入gadget连接状态供UsbDeviceManager读取。
 r_dir_file(hal_usb_default, sysfs_android_usb)
 allow hal_usb_default sysfs_android_usb:file w_file_perms;
 
-# 主机枚举了平板时持有 wakelock gaokun3_usbhost（Usb.cpp 开头的 Suspend 一段）：写 /sys/power/wake_lock 与
-# wake_unlock（sysfs_wake_lock），内核还要求 CAP_BLOCK_SUSPEND（rc 里的 capabilities BLOCK_SUSPEND）。
-# 只写这两个节点，不经过 system_suspend，所以不用 wakelock_use() 里的 binder 规则。
+# 主机枚举设备时直接经/sys/power/wake_{lock,unlock}持有或释放gaokun3_usbhost休眠锁（无需经由system_suspend binder）。
 allow hal_usb_default sysfs_wake_lock:file rw_file_perms;
 allow hal_usb_default self:global_capability2_class_set block_suspend;

@@ -5,7 +5,7 @@
 # 用法: [SERIAL=xxx] bash scripts/verify-hw-codec2.sh [测试视频.mp4 [组件名]]
 #   不给视频就不做真解；给了就真解一遍（这才是解码唯一算数的判据）。
 #   确认内核已建立CP非像素上下文、且屏幕亮着时，还会用screenrecord经c2.v4l2.avc.encoder在1280x720和640x480各真编一段
-#   （熄屏时视频硬件会挂起，见docs/dev/audio-video.md）；设了NOENC就跳过这一步（accept.sh --readonly）。
+#   （不含kernel/iris/0020的内核在熄屏时视频硬件会挂起，见docs/dev/audio-video.md中0020一行）；设了NOENC就跳过这一步（accept.sh --readonly）。
 #   内核日志要root才能读：adb shell不是uid 0时经su读，读不到的检查记为跳过。
 #   组件名默认 c2.v4l2.avc.decoder；HEVC / VP9 的片子要显式给 c2.v4l2.hevc.decoder / c2.v4l2.vp9.decoder。
 #
@@ -14,7 +14,7 @@
 #                      而且不报任何错（V4L2ComponentStore.cpp:29-79）
 #   /dev/video* 属主 —— 服务跑 user media，默认 root:root 0600 打不开
 #   扩展 seccomp     —— 不装就在真干活时被 SIGSYS 打死（blocked syscall: eventfd2）
-#   编码器只开avc/hevc、并发1 —— 编码器ARP在固定IOVA上，第二路要在分配时被拒、回退软编；
+#   编码器只开avc/hevc、并发3 —— 每路编码器ARP有自己的CP非像素槽位，第四路要在分配时被拒、回退软编；
 #                      VP8/VP9编码iris没有，开着的话应用拿到失败而不是回退软编
 #   CP非像素上下文   —— 内核没有patches/kernel/iommu/0001时第一次编码就整板复位，dmesg里要有CB15 ready
 #   VP8【必须没有】  —— iris gen1 不解 VP8（iris_platform_vpu2.c 的解码格式表只有 H264/HEVC/VP9），
@@ -49,8 +49,8 @@ for k in h264 hevc; do
     [ "$v" = true ] && ok "encoder.$k = true" || bad "encoder.$k = [$v]（应为true）"
 done
 v=$($A shell getprop ro.vendor.v4l2_codec2.encode_concurrent_instances | tr -d '\r')
-[ "$v" = 1 ] && ok "encode_concurrent_instances = 1（编码器ARP在固定IOVA，只能有一个编码会话）" \
-    || bad "encode_concurrent_instances = [$v]，应为1"
+[ "$v" = 3 ] && ok "encode_concurrent_instances = 3（每路编码器ARP有自己的CP非像素槽位）" \
+    || bad "encode_concurrent_instances = [$v]，应为3"
 for k in decoder.supported.vp8 decoder.supported.av1 encoder.supported.vp8 encoder.supported.vp9; do
     v=$($A shell getprop "ro.vendor.v4l2_codec2.$k" | tr -d '\r')
     if [ -z "$v" ] || [ "$v" = false ]; then ok "$k 未启用（有意为之）"; else bad "$k = [$v]，不该启用"; fi
@@ -131,9 +131,9 @@ fi
 echo; echo "═══ 5b. ★ 真编一段（H.264，screenrecord）═══"
 # screenrecord只会用avc，--codec-name指定硬件组件，不让它悄悄落到软编上。画面不动时只出很少几帧。
 # 编码器在第一帧之后出错时screenrecord只打印Encoder failed、退出码仍是0，所以还要看--verbose最后报的帧数。
-# 熄屏时视频硬件会挂起（docs/dev/audio-video.md），所以只在亮屏时做；超时30秒算失败。
+# 不含kernel/iris/0020的内核在熄屏时视频硬件会挂起（docs/dev/audio-video.md中0020一行），所以只在亮屏时做；超时30秒算失败。
 # 编两个尺寸：1280x720的一帧正好是4 KiB的倍数；640x480不是，iris要求的缓冲比一帧的数据大2048字节，
-# 这个尺寸靠patches/android/v4l2-codec2/0006才能送进编码器。
+# 这个尺寸靠patches/android/v4l2-codec2/0010才能送进编码器。
 W=$($A shell 'dumpsys power 2>/dev/null | grep -m1 -o "mWakefulness=[A-Za-z]*"' | tr -d '\r')
 if [ -n "${NOENC:-}" ]; then
     echo "  [SKIP] 设了NOENC，不做真编"

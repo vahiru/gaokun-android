@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Material 的 usb 图标，给 USB-C 口的提示通知当小图标（v1.0 PWR-4 / USB-1）。
-     状态栏小图标只取 alpha，填充色无所谓。 -->
+<!-- Material的usb图标，用作USB-C口状态通知小图标（状态栏小图标仅使用alpha通道）。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"

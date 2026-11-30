@@ -20,7 +20,7 @@ Android App / SystemUI / SurfaceFlinger (renderengine = skiagl / skiavkthreaded)
                        │
         ┌──────────────┴──────────────┐
         ▼                             ▼
- /dev/dri/renderD128           CrosGralloc4 (minigbm_msm)
+ /dev/dri/renderD128           IMapper5 / Gralloc (minigbm_msm)
  (msm_drm GEM / SUBMIT)        (DMA-BUF + QCOM_COMPRESSED / LINEAR)
         │                             │
         └──────────────┬──────────────┘
@@ -34,10 +34,10 @@ Android App / SystemUI / SurfaceFlinger (renderengine = skiagl / skiavkthreaded)
 |---|---|---|
 | GPU硬件ID | `0x06090000`（Adreno 690） | 8档OPP（270 MHz–690 MHz），由GMU（`qcom/a660_gmu.bin`）与SQE（`qcom/a660_sqe.fw`）驱动 |
 | Zap Shader | `qcom/sc8280xp/HUAWEI/gaokun3/qcdxkmsuc8280.mbn` | 离开安全模式所需的签名微码，在设备树`gpu@3d00000`节点的`zap-shader`子节声明 |
-| Vulkan HAL | `/vendor/lib64/hw/vulkan.freedreno.so` | `ro.hardware.vulkan=freedreno`，声明`android.hardware.vulkan.version=4198400`（1.3） |
+| Vulkan HAL | `/vendor/lib64/hw/vulkan.freedreno.so` | `ro.hardware.vulkan=freedreno`，声明`android.hardware.vulkan.version=4206592`（`0x403000`，1.3） |
 | OpenGL ES实现 | ANGLE（`ro.hardware.egl=angle`） | 将GLES 2.0/3.x调用翻译为Turnip Vulkan调用，无需编译Gallium `libgallium_dri.so` |
-| Gralloc HAL | `minigbm_msm` | 分配`MSM_SUBMIT`与DPU直通兼容的DMA-BUF，支持`DRM_FORMAT_MOD_QCOM_COMPRESSED`（UBWC）与线性布局 |
-| 节点权限与SELinux | `/dev/dri/renderD128`、`/dev/dri/card*` `0666` | `vulkan.freedreno.so`必须标记为`same_process_hal_file`，以便普通应用进程在沙箱内直接打开渲染节点并加载同进程HAL |
+| Gralloc HAL | `minigbm_msm`（`IMapper5`） | 分配`MSM_SUBMIT`与DPU兼容的DMA-BUF，支持`DRM_FORMAT_MOD_QCOM_COMPRESSED`（UBWC）与线性布局（当前`device.mk`仍保留`vendor.minigbm.debug=nocompression`以强制分配线性缓冲） |
+| 节点权限与SELinux | `/dev/dri/renderD*` `0666`、`/dev/dri/card*` `0660`（`system:graphics`） | `vulkan.freedreno.so`必须标记为`same_process_hal_file`，以便普通应用进程在沙箱内直接打开渲染节点并加载同进程HAL |
 
 ## 二、Android Native Buffer（ANB）延迟绑定修复（`patches/mesa/0001`）
 
@@ -66,7 +66,7 @@ Android App / SystemUI / SurfaceFlinger (renderengine = skiagl / skiavkthreaded)
 
 在`tu_BindImageMemory2`中识别`pNext`链上的`VK_STRUCTURE_TYPE_NATIVE_BUFFER_ANDROID`：
 
-1. 调用`vk_android_get_anb_layout()`向Gralloc4查询该buffer的实际`drm_format_modifier`、plane偏移与行跨距（stride）。
+1. 调用`vk_android_get_anb_layout()`向Gralloc（`IMapper5`）查询该buffer的实际`drm_format_modifier`、plane偏移与行跨距（stride）。
 2. 将查询到的modifier（如`DRM_FORMAT_MOD_QCOM_COMPRESSED`或`DRM_FORMAT_MOD_LINEAR`）写入`image->vk.drm_format_mod`，调用`tu_image_update_layout()`重新计算Turnip内部布局（避免`tu_CreateImage`阶段假定的线性布局与Gralloc实际分配的UBWC布局不一致导致渲染错位或越界写）。
 3. 调用`vk_android_import_anb()`将DMA-BUF fd导入为`VkDeviceMemory`，再通过`image->ops->bind_memory()`绑定`image->bo`并映射正确的GPU IOVA。
 
@@ -95,9 +95,9 @@ SC8280XP的GPU SMMU（`3da0000.iommu`，`qcom,sc8280xp-smmu-500`）在`msm_iommu
 
 ## 四、10位视频（P010）零拷贝合成与构建脚本
 
-- **P010零拷贝显示合成**（`patches/mesa/0002`）：
+- **P010零拷贝采样与合成**（`patches/android/minigbm/0001`、`patches/mesa/0002`）：
   - Iris硬件解码器在解码10-bit HEVC/VP9视频时输出`HAL_PIXEL_FORMAT_YCbCr_P010`。
-  - `minigbm_msm`为`DRM_FORMAT_P010`开放`BO_USE_SCANOUT`用法，DPU驱动在`msm_dpu`层直接接收P010平面，避免SurfaceFlinger回退到GPU Shader做每帧格式转换，显著降低4K 10-bit视频播放时的GPU负载与功耗。
+  - `minigbm_msm`为`DRM_FORMAT_P010`开放`BO_USE_SCANOUT`用法，使SurfaceView（带`HW_COMPOSER`用途）可正常分配P010缓冲；配合`patches/mesa/0002`，Turnip可直接以硬件采样P010平面而不引发RenderEngine中止（在需要90°旋转的内屏及HDR场景下仍由GPU RenderEngine合成旋转，无旋转外接屏可直通DPU）。
 - **Mesa构建工具链**：Android 17使用上游生成器`meson2hermetic`（`meson convert`）生成`Android.bp`，具体适配步骤见[mesa-a17.md](mesa-a17.md)。
 
 
@@ -125,7 +125,7 @@ SC8280XP的GPU SMMU（`3da0000.iommu`，`qcom,sc8280xp-smmu-500`）在`msm_iommu
 - GPU每次运行时挂起都会把4个抢占记录清零（`kernel/drm/0015`，共约20 MB），会占用一些CPU时间。
 - 抢占超时或抢占出错时，GPU会被复位，正在执行的应用可能因此丢失GPU上下文。主线的恢复流程原本在当前ring空闲时（找不到要怪罪的提交）直接跳过，抢占状态停在FAULTED，所有ring都不再执行；`kernel/drm/0017`让这种情况也照常复位并重放，`dmesg`里会多一行`no pending submit on the active ring, resetting anyway`。
 - 如果抢占卡住期间被切走的ring又收到新提交，hangcheck大约1秒后会照常复位GPU，但会把那次提交当作元凶：它其实从没执行过（卡住期间内核不写WPTR）。用VM_BIND的Vulkan应用（Turnip）会因此收到设备丢失。抢占若在某种情况下反复失败，每次都是约10秒卡顿加一次复位，没有计数，也不会自动关闭抢占。
-- 抢占跨整机挂起的情况尚未经实测；GPU运行时挂起（同一个`pm_suspend`回调）之后工作正常。
+- 抢占跨整机挂起的情况尚未实测；GPU运行时挂起（同一个`pm_suspend`回调）之后工作正常。
 - 用OpenGL ES的游戏与SurfaceFlinger同在ring 0，不受益。
 - 内核和Turnip都不检查调用者的权限，任何应用都能申请REALTIME，与SurfaceFlinger同在ring 0。
 
@@ -191,3 +191,39 @@ GPU的每档OPP在`opp-peak-kBps`中声明对DDR（`ebi`）的峰值带宽投票
 
 - 画面某些元素时有时无、且`TU_DEBUG=sysmem`后消失时，先用`TU_DEBUG=gmem`确认是否每帧都出错；若是，问题多半在分块渲染下附件内容的载入与写回。
 - driconf按进程名匹配。经ANGLE的游戏中Turnip运行在游戏进程里，进程名就是包名；其他游戏遇到同类问题时，可以在`00-mesa-defaults.conf`中照原神的条目添加。
+
+## 十、未定义的φ来源（`mesa/0018`）
+
+GLSL ES规定，读取未赋值的变量，或片段着色器在某条路径上没有写入输出变量就结束，得到的值未定义。小米天气的背景引擎（`libmglnative.so`）中有两处这样的写法：
+
+- 计算大气透射率的片段着色器中，累加变量（`vec3 sum;`）没有赋初值，就在循环中做`+=`，天空整片为黑色。
+- 云层的片段着色器用提前`return`跳过不需要绘制的像素，而不是`discard`，这些像素不写输出。默认（mediump按fp16计算）时看不出来；关闭fp16后（`debug.mesa.ir3.shader.debug=nofp16`），每片云所在的矩形显示为绿青色渐变。
+
+ir3原本已把普通指令中用到的未定义值换成立即数0（`emit_undef()`；只在浮点运算中使用的，`nir_opt_undef`会先换成NaN，见下文“限制”）。但φ的来源是未定义值时，`read_phi_src()`不给这一路写任何值，φ读到的就是寄存器中的残留值。天气的两处都属于这种情况：累加变量经过循环的φ；关闭fp16时，片段着色器的输出先写入临时变量（`ir3_nir_lower_io_vars_to_temporaries()`），提前`return`的路径经由φ到达输出。默认（fp16）时，`nir_opt_phi_precision`把输出的精度转换移到φ的各个来源上，`nir_opt_undef`再把未定义的那一路换成NaN，写入颜色缓冲后为0，所以看不出来。`mesa/0018`让`read_phi_src()`在这种情况下于前驱块末尾写入立即数0，类型与寄存器种类与φ一致。直接使用Vulkan的应用同样适用。
+
+代价：NIR的优化流程不变，只有带未定义来源的φ在对应的前驱块中、每个分量多一条`mov`。编译器自己产生的未定义φ来源（例如`nir_opt_if`把不会读到的φ来源改为未定义值）也一样，这些`mov`在循环的回边上每次迭代都会执行。
+
+限制：不是所有未定义值都读作0。只在浮点运算中使用的未定义值，`nir_opt_undef`会先换成NaN；小分支被展平后，`bcsel`中未定义的一侧会被直接去掉。这两种情况与原来相同。
+
+不使用ANGLE的`forceInitShaderVariables`（`debug.angle.feature_overrides_enabled`）：
+
+- 它在ANGLE转换GLSL时就给输出变量、未赋值的局部变量和函数的out参数赋初值，发生在编译器优化之前。只在部分分支中赋值的变量、按变量下标访问的数组等，编译器不一定能删掉这些初始化，对所有应用打开时，代价由所有应用承担，部分游戏的帧率因此大幅下降。
+- 应用用`glProgramBinary`保存的程序是ANGLE转换后的结果。ANGLE加载时只核对ANGLE版本、`GL_RENDERER`等信息，不核对转换选项，所以改变这项设置后，应用会继续使用此前保存的程序，需删除后才会重新转换。原神把这些程序保存在`Android/data/<包名>/files/UnityShaderBin`，系统设置中的“清除缓存”不会删除它；小米天气保存在`cache/mgl_shader_cache`。EGL blob缓存的键包含转换选项，不必删除。
+
+排查：
+
+- 打开与关闭`nofp16`时画面不同、且都不对，多半是读到了未定义的值：两种情况下寄存器分配不同，残留值也不同。
+- 不换驱动时，可以临时设置`debug.angle.feature_overrides_enabled=forceInitShaderVariables`，确认某个应用是否依赖未定义的值。ANGLE在初始化EGL显示时读取该属性，只对之后启动的进程生效；对比前后都要删除该应用用`glProgramBinary`保存的程序。
+
+## 十一、RGB565外部缓冲区的红蓝互换（`android/angle/0001`）
+
+ANGLE的特性`preferBGR565ToRGB565`按厂商ID对所有高通GPU打开，Turnip也在内。打开后，`GL_RGB565`的实际图像格式改为`B5G6R5_UNORM_PACK16`。`android-17.0.0_r1`的ANGLE导入RGB565 AHardwareBuffer时同样使用这个格式创建VkImage，而按Vulkan规范，这种缓冲区的内存布局是`R5G6B5_UNORM_PACK16`，采样时红色与蓝色互换。生产者写入的数据本身正确，Turnip直接导入同一块缓冲区时读取的颜色也正确。
+
+触发场景：微信没有使用硬解时，视频号由腾讯ThumbPlayer用FFmpeg软解，再由它自己的OpenGL渲染器画到TextureView。ThumbPlayer按R5G6B5、无alpha、16位深度选择EGL配置，并把窗口缓冲区格式设为RGB565；HWUI经ANGLE采样这块缓冲区时红蓝互换，画面中人物的肤色发蓝。使用硬解时，解码器直接输出到TextureView的Surface（YUV格式），不经过这条路径。
+
+`android/angle/0001`回移上游ANGLE的修正（39f857a8197e）：导入AHardwareBuffer、`EGL_ANGLE_vulkan_image`的VkImage与外部内存对象时，实际格式改回R5G6B5；向这类图像上传数据时改用RGB565的转换函数。上游的测试改动没有带入。ROM的ANGLE基线包含这个修正后，删除此补丁。
+
+排查：
+
+- 在没有这个补丁的ROM上，可以临时设置`debug.angle.feature_overrides_disabled=preferBGR565ToRGB565`，确认某个应用的错色是否属于这一类。ANGLE在初始化EGL显示时读取该属性，只对之后启动的进程生效。
+- 让微信改用软解：用不含`c2.v4l2.*.decoder`条目的`media_codecs_c2.xml`临时bind mount覆盖`/vendor/etc/media_codecs_c2.xml`，重启`mediaserver`（`setprop ctl.restart media`）后强制停止微信。重启平板即可恢复。

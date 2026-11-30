@@ -4,7 +4,7 @@
 
 | 文件 | 用途 |
 |---|---|
-| `dump-state.sh` | **一键取证**：一次抓取逐级计数器、触点出生记录、两张原始网格、54个算法参数、输入轴信息与IRQ计数 |
+| `dump-state.sh` | **一键取证**：一次抓取逐级计数器、触点出生记录、两张原始网格、59个算法参数、输入轴信息与IRQ计数 |
 | `grid.py` | 将40×60电容网格渲染为可视化字符图；传入两个文件时并排对比 |
 | `capture-ab.sh` | 在设备上运行：按设备名查找触摸屏节点并录制原始事件流，收满指定数据量后自动切换A/B预设 |
 | `capture-presets.sh` | 在设备上运行：`capture-ab.sh`的通用版，可依次切换任意多组算法参数，每组收满指定字节数后切到下一组，结束或被终止时恢复原参数 |
@@ -23,8 +23,9 @@
 
 | 路径 | 内容 |
 |---|---|
-| `/sys/bus/spi/devices/spi0.0/algo/stats` | 30个逐级计数器；写入任意值清零 |
+| `/sys/bus/spi/devices/spi0.0/algo/stats` | 逐级计数器，另含帧校验与IDLE的当前状态；写入任意值将计数器清零 |
 | `…/algo/contacts_log` | 最近16个触点出生时的`seq x y area signal edge` |
+| `…/algo/idle_ms` | 屏幕无触摸持续多少毫秒后请求触摸芯片进入IDLE（`patches/kernel/input/0025`，默认3000）；小于或等于0时不请求，但已处于IDLE的芯片不会因此退出，触摸屏幕后才恢复正常扫描。IDLE期间约每3秒才有一帧，用`frame-rate-sampler.sh`或`irq-trace.sh`测量空闲阶段前可先写入0 |
 | `/sys/kernel/debug/himax-hx83121a/frame_raw` | 面板产出的40×60 `s16`原始网格（仅去基线） |
 | `/sys/kernel/debug/himax-hx83121a/frame` | 经过CMF、边缘增强与IIR滤波后的40×60网格 |
 | `…/algo/hand_*` | 手掌位置图参数（`patches/kernel/input/0013`），计数器位于`stats`中，详见[`docs/dev/palm-rejection.md`](../../docs/dev/palm-rejection.md) |
@@ -32,7 +33,7 @@
 * 并排对比`frame_raw`与`frame`可区分信号噪声问题与后处理算法问题。
 * 读取二进制网格帧时必须使用`adb exec-out`而**不可使用`adb shell`**（后者会将`\n`转换为`\r\n`破坏二进制数据）。`dump-state.sh`已使用`exec-out`并校验4800字节长度。
 
-## 录制与回放（`patches/kernel/input/0013`）
+## 录制与回放（`patches/kernel/input/0013`、`0016`–`0018`、`0020`–`0021`）
 
 修改触控或防误触算法时，使用同一份实机录制做离线回放对比，比每次人工重滑更可复现。`gk3trec`在设备上录下网格与输入事件，`hxsim`在宿主机上将网格喂给同一份`hx-algo.c`重跑算法。
 

@@ -1,4 +1,4 @@
-/* 从 E Go sws_config.xml 自动生成：多场景 A/B 参数 */
+/* 由MateBook E Go的sws_config.xml自动生成的多场景参数表 */
 #pragma once
 typedef struct { const char *name; const unsigned short *p3; const unsigned short *ext; } HistenScene;
 

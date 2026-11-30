@@ -13,21 +13,11 @@
 cc_library_shared {
     name: "libgaokunhisteneffect",
     defaults: ["aidlaudioeffectservice_defaults"],
-    // ★ The effect framework is NOT OPTIONAL, it just no longer appears here.
-    //
-    // EffectContext.cpp, EffectThread.cpp and EffectImpl.cpp are the whole
-    // effect framework: the FMQ rings, the event flag, the worker thread and the
-    // pump that calls our effectProcessImpl().  Up to A16 every effect library
-    // compiled its own copy from the filegroup ":effectCommonFile", and so did
-    // we.  A17 (crDroid 17.0 / lineage-24.0) deleted that filegroup and turned
-    // the same three files into cc_library_static "libaudioeffectaidlcommon"
-    // (hardware/interfaces/audio/aidl/default/Android.bp:394-426), which
-    // `aidlaudioeffectservice_defaults` links into every effect library
-    // (same Android.bp:357-392, static_libs) -- upstream effects such as
-    // .../default/bassboost/Android.bp now list only their own sources, too.
-    // Our subclass of EffectImpl pulls EffectImpl.o out of the archive, and with
-    // it `destroyEffect` (EffectImpl.cpp:36), which is still what exports that
-    // symbol: check the built .so for it.
+    // The effect framework (EffectContext, EffectThread, EffectImpl) is provided
+    // by static library "libaudioeffectaidlcommon" via aidlaudioeffectservice_defaults
+    // (defined in hardware/interfaces/audio/aidl/default/Android.bp), replacing the
+    // older ":effectCommonFile" filegroup. Subclassing EffectImpl pulls in EffectImpl.o
+    // and exports the required `destroyEffect` C symbol.
     srcs: [
         "gaokun_effect.cpp",
     ],

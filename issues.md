@@ -1,99 +1,99 @@
 # 给AI Agent的Bug报告指南
 
-> 这份文档是写给**AI Agent**的（[CONTRIBUTING.md](CONTRIBUTING.md)「报告问题」）。如果你是用户，把它交给你的Agent，让它照着收集信息、整理报告；最后由你自己检查并提交。
+> 本文面向**AI Agent**（见[CONTRIBUTING.md](CONTRIBUTING.md)“报告问题”）。如果你是用户，请将本文提供给你的Agent，由它按以下流程收集信息并整理报告，最后由你自己检查并提交。
 
-你在帮一位用户给**gaokun-android**（华为MateBook E Go上的Android 16/17 crDroid，运行在主线Linux内核上）提交bug报告。报告要让维护者**不用再追问**就能定位问题。下面按顺序做。
+你正在协助用户向**gaokun-android**（华为MateBook E Go上的Android 16/17 crDroid，运行于主线Linux内核）提交bug报告。报告应使维护者**无需反复追问**即可定位问题。请按以下顺序操作。
 
-## 规矩
+## 原则
 
-* **只报事实。** 命令输出原样贴，不改写、不截掉看起来"无关"的部分。你对原因的判断可以写，但单独放在"其他补充"里、标明是推测。
-* **不要在用户的机器上做有风险的事。** 收集信息只用下面列出的**只读**命令。不要：重启或关机（除非用户自己决定）、恢复出厂、改分区或EFI分区、写`/dev/mem`、unbind/rebind驱动、`setenforce`、改系统属性、装卸应用。这台机器没有串口，卡死了只能靠用户按电源键。
-* **提交前让用户过目。** 不要替用户直接提交issue；把整理好的内容给用户看，由用户确认后提交。
-* **隐私**：见下面「第5步」。
+* **仅陈述事实**：命令输出须原样粘贴，不得改写或截断看似“无关”的部分。如需补充你对原因的判断，请单独放在“其他补充”中并注明为推测。
+* **不要在用户的设备上执行有风险的操作**：收集信息时仅使用下文列出的**只读**命令。禁止执行以下操作：重启或关机（除非用户自行决定）、恢复出厂设置、修改分区或EFI分区、写入`/dev/mem`、unbind/rebind驱动、`setenforce`、修改系统属性、安装或卸载应用。该设备无串口调试接口，系统无响应时只能长按电源键强制重启。
+* **提交前由用户确认**：不要代替用户直接提交issue；应先将整理好的内容展示给用户，经用户确认后再提交。
+* **隐私**：见下文“第5步”。
 
-## 第0步：先确认是不是已知问题
+## 第0步：确认是否为已知问题
 
-1. 读最新发版说明里的*Known issues*：<https://github.com/vahiru/gaokun-android/releases>（候选版是pre-release，也要看）。
-2. 读[docs/known-limitations.md](docs/known-limitations.md)（[中文](docs/known-limitations.zh-CN.md)）——长期限制和不支持的功能都在这里。
+1. 阅读最新发版说明：<https://github.com/vahiru/gaokun-android/releases>（包含正式版与候选版）。
+2. 阅读[docs/known-limitations.md](docs/known-limitations.md)（[中文](docs/known-limitations.zh-CN.md)）——长期限制与不支持的功能均列于此。
 3. 在<https://github.com/vahiru/gaokun-android/issues>搜索现有issue，**包括已关闭的**。
-4. 已经有人报过：在那个issue下补充你的版本、复现情况和日志，不要另开新的。
+4. 若已有相同问题的issue：直接在该issue下补充版本信息、复现情况和日志，不要另开新issue。
 
-## 第1步：连上设备
+## 第1步：连接设备
 
-* 按[FAQ「Setting up adb」](docs/FAQ.md#setting-up-adb)打开USB调试。**只有电源键旁边那个USB-C口能做USB调试**；息屏时USB调试会断，收集期间让屏幕亮着。也可以用无线调试（FAQ同一节）。
-* 需要root的命令用`adb shell su -c '…'`。第一次要在ReSukiSU管理器里给**Shell**授权（让用户去点）。
-* Android起不来：跳到「第4步」里的"Android起不来"。
+* 按[FAQ“Setting up adb”](docs/FAQ.md#setting-up-adb)开启USB调试。**仅靠近电源键的USB-C接口支持USB调试**。也可使用无线调试（见FAQ同一节）。
+* 需要root权限的命令使用`adb shell su -c '…'`。首次执行需由用户在ReSukiSU管理器中为**Shell**授予root权限。
+* Android无法启动时：跳转至“第4步”中的“Android无法启动”。
 
-## 第2步：版本与机器
+## 第2步：收集版本与设备信息
 
 ```sh
 adb shell 'getprop ro.build.date.utc; getprop ro.build.version.incremental; getprop ro.build.fingerprint; getprop ro.vendor.gaokun3.version; uname -a; getprop ro.boot.slot_suffix'
 adb shell 'cat /sys/class/dmi/id/product_name /sys/class/dmi/id/product_sku /sys/class/dmi/id/bios_version'
 ```
 
-* `ro.build.date.utc`（10位数字）是**构建戳**，最能说明装的是哪一版；每份发版说明里都写着它。
-* 在部分版本上，应用读到的`uname`可能是伪装的`6.6.30-android15-…`版本号（见known-limitations第一节），崩溃记录里也会显示伪装版本。真实内核版本一律以`adb shell su -c 'dmesg | head -1'`为准；报告里两样都贴上。
-* 问用户：这个版本是怎么装上去的（Windows安装器 / Live安装器的哪种安装方式 / 系统更新 / 别的），从哪个版本升上来的。
+* `ro.build.date.utc`（10位数字）为**构建时间戳**，可唯一标识所安装的版本；每份发版说明均会列出该值。
+* 在1.0.0-rc.2与rc.3上，整个系统（包括`adb shell uname -a`和崩溃记录）都会报告伪装的`6.6.30-android15-…`版本号；自1.0.0-rc.4起仅应用进程读取到该伪装版本（见known-limitations第一节），`adb shell uname -a`已为真实版本。真实内核版本一律以`adb shell su -c 'dmesg | head -1'`为准；报告中请一并附上。
+* 询问用户：当前版本的安装方式（Windows安装器 / Live安装器的具体模式 / 系统更新 / 其他方式），以及升级前的旧版本。
 
-## 第3步：问清现象
+## 第3步：明确现象
 
-* 现象与预期，各一两句。
-* 复现步骤：尽量从冷启动开始编号写，应用名、设置项、命令原样写。
-* 频率：每次 / 经常 / 一次 / 长时间运行后 / 待机唤醒后。
-* 出问题的大概时间（设备时钟），方便在日志里定位。
+* 实际现象与预期行为，各用一两句说明。
+* 复现步骤：尽量从冷启动开始编号列出，应用名、设置项与命令均保持原文。
+* 出现频率：每次 / 经常 / 偶发 / 长时间运行后 / 待机唤醒后。
+* 出现问题的大致时间（以设备时钟为准），便于在日志中定位。
 
-## 第4步：收日志（按问题类型）
+## 第4步：收集日志（按问题类型）
 
-**所有问题都要：**
+**所有问题均需收集：**
 
 ```sh
-adb logcat -b all -d > logcat.txt          # 出问题后尽快抓
-adb shell su -c dmesg > dmesg.txt          # 内核日志，要root
+adb logcat -b all -d > logcat.txt          # 问题出现后尽快抓取
+adb shell su -c dmesg > dmesg.txt          # 内核日志，需要root权限
 ```
 
-**按类型再加：**
+**按问题类型补充收集：**
 
-| 问题 | 再收什么 |
+| 问题类型 | 补充收集内容 |
 |---|---|
-| 意外重启、死机后重启 | 抓崩溃时内核留下的记录：`adb exec-out "su -c 'tar -C /sys/fs -cf - pstore'" > pstore.tar` |
-| 应用崩溃 / 闪退 | `adb logcat -b crash -d > crash.txt`；`adb shell su -c 'ls -t /data/tombstones/'`，取最新的那个：`adb exec-out "su -c 'cat /data/tombstones/<文件名>'" > tombstone.txt` |
-| 卡死、声音或蓝牙不动了 | 看门狗留的取证：`adb exec-out "su -c 'cd /data/vendor/gaokun3 && tar -cf - hangdump-*'" > hangdump.tar` |
-| USB-C（插电脑不识别、接口无法工作、充电方向反了） | 在仓库里跑`bash scripts/usb/ucsi-snapshot.sh <adb序列号> "<插的是什么>"`，每换一种插法跑一次 |
-| 游戏 / App画面、性能 | `adb shell getprop ro.hardware.vulkan`（如果是`pastel`，说明用的是软件渲染，性能数据没有参考价值）；游戏内画质设置 |
+| 意外重启、死机后重启 | `1.0.0-rc.3`起发布构建默认关闭`efi_pstore`且热复位会清空内存，`/sys/fs/pstore`通常为空；记下重启时间、触发前操作和复现条件，并附上重启后的`logcat`与`dmesg`（如为`rc.2`及更早版本或调试时手动开启过`efi_pstore`，再运行`adb exec-out "su -c 'tar -C /sys/fs -cf - pstore'" > pstore.tar`） |
+| 应用崩溃 / 闪退 | `adb logcat -b crash -d > crash.txt`；`adb shell su -c 'ls -t /data/tombstones/'`，提取最新记录：`adb exec-out "su -c 'cat /data/tombstones/<文件名>'" > tombstone.txt` |
+| 卡死、声音或蓝牙无响应 | 看门狗保存的记录：`adb exec-out "su -c 'cd /data/vendor/gaokun3 && tar -cf - hangdump-*'" > hangdump.tar` |
+| USB-C（连接电脑无法识别、接口无法工作） | 发布构建使用`adb logcat -b all -d -s gaokun3-usb`、`adb shell su -c 'dmesg \| grep -iE "ucsi\|typec\|dwc3\|gaokun"'`及`adb shell 'for p in /sys/class/typec/port*; do echo "$p data=$(cat $p/data_role) power=$(cat $p/power_role)"; done'`（若为开发构建，可额外在仓库中运行`bash scripts/usb/ucsi-snapshot.sh <adb序列号> "<外接设备>"`） |
+| 游戏 / 应用画面、性能 | `adb shell getprop ro.hardware.vulkan`（若为`pastel`，说明正在使用软件渲染，性能数据无参考价值）；游戏内画质设置 |
 | 触摸 / 手写笔 | `adb shell getevent -pl > getevent.txt` |
-| Android起不来 | 按[FAQ「The machine keeps restarting or hangs」](docs/FAQ.md#the-machine-keeps-restarting-or-hangs-what-can-i-do)：先等系统自动退回上一版本，退回后按上面几行收集；仍然起不来时，问清是更新后还是刚安装后出现的，以及开机停在哪一步 |
-| 安装失败 | 用*Install / boot failure*表单；写清安装方式、模式、系统镜像从哪来、安装器版本，以及屏幕上的报错原文 |
+| Android无法启动 | 按[FAQ“The machine keeps restarting or hangs”](docs/FAQ.md#the-machine-keeps-restarting-or-hangs-what-can-i-do)：先等待系统自动退回上一版本，退回后按上方命令收集日志；仍无法启动时，明确是更新后还是全新安装后出现，以及启动停滞的位置 |
+| 安装失败 | 使用*Install / boot failure*表单；写明安装方式、安装模式、系统镜像来源、安装器版本以及屏幕上的报错原文 |
 
-`adb bugreport`能一次全收，但里面个人信息很多。优先用上面这些针对性的命令；用户坚持要附bugreport时，先做第5步。
+`adb bugreport`可一次性收集完整日志，但包含大量个人信息。优先使用上述针对性命令；若用户希望附上bugreport，请先完成第5步。
 
 ## 第5步：隐私检查
 
-公开上传前，把下面这些从附件和正文里删掉或打码，并告诉用户你删了什么：
+公开上传前，从附件与正文中删除或脱敏以下信息，并告知用户已移除的内容：
 
 * Wi-Fi网络名（SSID）、密码、IP地址以外的网络标识；
 * 账号名、邮箱、手机号；
 * 设备序列号（`ro.serialno`）、Android ID；
-* 已安装应用列表里用户不想公开的部分；
-* 照片、文件名里的个人信息。
+* 已安装应用列表中用户不愿公开的部分；
+* 照片及文件名中的个人信息。
 
-不确定的，问用户。
+不确定的内容，请向用户确认。
 
-## 第6步：选表单、填写
+## 第6步：选择表单并填写
 
-在<https://github.com/vahiru/gaokun-android/issues/new/choose>选：
+在<https://github.com/vahiru/gaokun-android/issues/new/choose>选择对应表单：
 
-| 表单 | 什么时候用 |
+| 表单 | 适用场景 |
 |---|---|
-| Bug report / 问题报告 | Android能正常启动，但某项功能不正常 |
+| Bug report / 问题报告 | Android可正常启动，但某项功能异常 |
 | Install / boot failure / 安装与启动问题 | 安装失败、无法启动、更新后无法启动 |
-| Test report / 测试报告 | 在实机上试了某项功能或配件（能用的结果也欢迎） |
-| Game & app compatibility / 游戏与应用兼容性 | 某个游戏或应用的兼容性、显示、性能 |
+| Test report / 测试报告 | 在实机上测试了某项功能或配件（正常工作的结果也欢迎反馈） |
+| Game & app compatibility / 游戏与应用兼容性 | 某个游戏或应用的兼容性、显示、性能问题 |
 | Feature request / 功能建议 · Documentation / 文档问题 · Other / 其他 | 功能建议、文档问题、其他 |
 
-* *Version / 版本*一栏贴第2步的输出；没有adb时写安装的发布tag（例如`v1.0.0-rc.3`），自己编译的写"self-built"。
-* 长日志作为**文件附件**上传，不要贴进正文；拍屏只能作补充，不能代替文字日志。
-* 标题一句话说清"在什么情况下、什么东西、出了什么错"。
+* *Version / 版本*一栏粘贴第2步的输出；无adb时填写所安装的发布tag（例如`v1.0.0`），自行编译的填写"self-built"。
+* 较长的日志作为**文件附件**上传，不要直接粘贴到正文；屏摄仅作补充，不能替代文本日志。
+* 标题用一句话写明“在何种条件下、哪个模块出现了什么异常”。
 
-## 第7步：交给用户确认
+## 第7步：交由用户确认
 
-把整理好的报告（标题、各栏内容、附件清单、删掉了哪些隐私信息）给用户看。用户确认后再提交。
+将整理完成的报告（标题、各栏内容、附件清单以及已移除的隐私信息）展示给用户，经用户确认后再提交。

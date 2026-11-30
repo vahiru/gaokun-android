@@ -1,26 +1,20 @@
 /*
- * 启动选项（统一启动入口，tools/gk3boot/README.md）。
+ * 启动选项页（参见tools/gk3boot/README.md）。
  *
- * 三项，按 boot_control HAL（device/huawei/gaokun3/boot_control/Gk3Boot.cpp）开机完成时导出的属性决定显示与否：
- *   · "重启到 Windows"   vendor.gaokun3.bootentry.windows=1（ESP 上有 EFI/Microsoft/Boot/bootmgfw.efi）。
- *       点了 ⇒ 请求 next_windows（HAL 把一次性意图写进 misc 的 GK3 记录）⇒ 等回执 ⇒ 普通重启。真正转去 Windows 的是
- *       下一次开机的入口 gk3boot（写 LoaderEntryOneShot 再复位，所以会看到两次开机画面）。Android 不碰 efivarfs（U14 选 a）。
- *   · "开机默认进入"     同上条件。改了 ⇒ 请求 default_windows / default_android，下次开机由入口改写 LoaderEntryDefault。
- *       显示的当前值：有没应用的请求就显示请求（vendor.gaokun3.bootentry.default_pending），否则显示入口记下的缓存
- *       （vendor.gaokun3.bootentry.default）。
- *   · "重启到引导菜单"   vendor.gaokun3.bootentry.menu=1（这次经入口开机、分派开着、执行端在 ESP 上 —— 否则 BCB 只被记录、
- *       不执行，点了只会重启回 Android）。走标准的 reboot,bootloader（init 写 bootonce-bootloader，入口据此进执行端菜单，
- *       那里有 "Other systems"）。
+ * 各选项的显示条件由boot_control HAL（boot_control/Gk3Boot.cpp）开机后导出的属性决定：
+ * - “重启到Windows”（vendor.gaokun3.bootentry.windows=1，ESP存在EFI/Microsoft/Boot/bootmgfw.efi）：
+ *   请求next_windows写入misc的GK3记录，收到回执后普通重启；由下次启动的gk3boot写入
+ *   LoaderEntryOneShot并复位（会出现两次开机画面），Android侧不直接访问efivarfs。
+ * - “开机默认进入”（条件同上）：请求default_windows或default_android，下次启动时由gk3boot
+ *   改写LoaderEntryDefault。当前值优先取待生效项（.default_pending），否则取缓存项（.default）。
+ * - “重启到引导菜单”（vendor.gaokun3.bootentry.menu=1，经入口启动且分派与引导菜单可用）：
+ *   调用标准reboot("bootloader")，由init写入bootonce-bootloader进入引导菜单。
  *
- * ★ 请求怎么到 HAL：本应用是 system_app（coredomain），写不了任何 vendor 属性（sepolicy/vendor_gaokun3_props.te 顶上），
- *   所以设 system_prop 的 sys.gaokun3.bootreq，由 HAL 的 rc 在 vendor_init 里转成 vendor.gaokun3.bootentry.request + ring，
- *   HAL 回 vendor.gaokun3.bootentry.ack = <请求>:<ok|error:原因>:<序号>。先设 none 再设目标值：同一个请求连按两次也会再触发。
- * ★ 页面本身由 BootEntryNotifier 按同样的属性启用 / 停用（manifest 里缺省停用），没有任何一项可用时设置里看不到它。
- * ★ 独立的类、独立的 xml / 字符串文件（res/values*\/strings_boot_options.xml），不动别的页面。
- *
- * ⬜ 未编译、未上机（双系统没有真机样本：要群友的双系统盘 D5 / D6 或 Parallels D4 之后的那套）。
- * 判据：adb root 后 setprop vendor.gaokun3.bootentry.windows 1 → 设置 → 系统 → 启动选项出现两项；
- *   点"重启到 Windows" → logcat -b kernel 里 HAL 打 "request next_windows written to the GK3 record" → 重启。
+ * 跨分区通信：本应用属于system_app（coredomain），不能写vendor属性，因此写入system_prop的
+ * sys.gaokun3.bootreq，经HAL的rc由vendor_init转发至vendor.gaokun3.bootentry.request并触发ring；
+ * HAL通过vendor.gaokun3.bootentry.ack返回“<请求>:<ok|error:原因>:<序号>”。每次请求前先置为
+ * none，确保连续发起相同请求时仍能触发init属性条件。
+ * 页面本身在manifest中默认停用，由BootEntryNotifier根据上述属性动态启用或停用。
  */
 package com.huawei.gaokun3.parts;
 
@@ -50,10 +44,10 @@ public class BootOptionsActivity extends CollapsingToolbarBaseActivity {
     static final String PROP_DEFAULT = "vendor.gaokun3.bootentry.default";
     static final String PROP_DEFAULT_PENDING = "vendor.gaokun3.bootentry.default_pending";
     static final String PROP_ACK = "vendor.gaokun3.bootentry.ack";
-    /** system_prop：HAL 的 rc 只认 next_windows / default_windows / default_android 三个字面值 */
+    /** system_prop：HAL的rc仅识别next_windows、default_windows、default_android三个字面值。 */
     static final String PROP_REQUEST = "sys.gaokun3.bootreq";
 
-    /** 有没有任何一项可用（BootEntryNotifier 据此启用 / 停用本页） */
+    /** 是否存在任意可用项（供BootEntryNotifier决定是否启用本页）。 */
     static boolean anyAvailable() {
         return "1".equals(SystemProperties.get(PROP_WINDOWS, "")) || "1".equals(SystemProperties.get(PROP_MENU, ""));
     }
@@ -93,7 +87,7 @@ public class BootOptionsActivity extends CollapsingToolbarBaseActivity {
             mDefault.setOnPreferenceChangeListener((p, v) -> {
                 String want = "windows".equals(v) ? "default_windows" : "default_android";
                 request(want, false);
-                return false;   // 等 HAL 回执成功再改显示（refresh）
+                return false;   // 待HAL回执成功后再通过refresh()更新显示
             });
             mMenu.setOnPreferenceClickListener(p -> {
                 confirm(R.string.boot_options_menu_confirm, () -> reboot("bootloader"));
@@ -141,7 +135,7 @@ public class BootOptionsActivity extends CollapsingToolbarBaseActivity {
                     .show();
         }
 
-        /** 发请求、等回执；thenReboot = 成功后普通重启（"重启到 Windows"） */
+        /** 发送启动请求并轮询回执；thenReboot为true时在成功后执行普通重启。 */
         private void request(String req, boolean thenReboot) {
             if (mBusy) {
                 return;
@@ -183,7 +177,7 @@ public class BootOptionsActivity extends CollapsingToolbarBaseActivity {
         }
 
         private void reboot(String reason) {
-            // 本应用是平台签名（Android.bp certificate: platform），REBOOT 是 signature 权限（manifest 里声明了）
+            // 本应用使用平台签名（Android.bp中certificate: "platform"），具备signature级的REBOOT权限。
             PowerManager pm = requireContext().getSystemService(PowerManager.class);
             Log.i(TAG, "reboot(" + reason + ")");
             pm.reboot(reason);

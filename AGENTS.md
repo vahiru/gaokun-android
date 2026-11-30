@@ -6,9 +6,9 @@ This repository brings Android (crDroid) to the **Huawei MateBook E Go (`gaokun3
 
 This repository contains the Android device tree, custom HALs and system services, patch queues for upstream trees, and standalone UEFI boot and installer tools:
 
-- [`device/huawei/gaokun3/`](device/huawei/gaokun3/): Android device configuration, custom AIDL HALs (camera, sensors, light, USB, boot control, audio hooks/mic array/NPU denoise/speaker effects), stylus daemon, Parts settings app, and SELinux policies.
-- [`patches/`](patches/README.md): Patch queues organized by target tree and subsystem (`kernel/`, `android/`, `mesa/`, `libcamera/`, `resukisu/`), applied by [`scripts/kernel-apply-patches.sh`](scripts/kernel-apply-patches.sh), [`scripts/crdroid-tree-fixes.py`](scripts/crdroid-tree-fixes.py), [`scripts/mesa-a17/regen.sh`](scripts/mesa-a17/regen.sh), [`scripts/camera/setup-libcamera-tree.sh`](scripts/camera/setup-libcamera-tree.sh), and [`scripts/kernel-setup-resukisu.sh`](scripts/kernel-setup-resukisu.sh).
-- [`scripts/crdroid-tree-fixes.py`](scripts/crdroid-tree-fixes.py): Modifications applied to other AOSP/crDroid repositories. Register any AOSP change outside `device/huawei/gaokun3/` here.
+- [`device/huawei/gaokun3/`](device/huawei/gaokun3/): Android device configuration, custom AIDL HALs (camera, sensors, light, LiveDisplay adaptive backlight, thermal, health, fingerprint, USB, boot control, audio hooks/mic array/NPU denoise/speaker effects), `lineage-libperfmgr` power configuration, stylus daemon, Parts settings app, RRO overlays, and SELinux policies.
+- [`patches/`](patches/README.md): Patch queues organized by target tree and subsystem (`kernel/`, `android/`, `mesa/`, `libcamera/`, `resukisu/`, `e2fsprogs/`), applied by [`scripts/kernel-apply-patches.sh`](scripts/kernel-apply-patches.sh), [`scripts/crdroid-tree-fixes.py`](scripts/crdroid-tree-fixes.py), [`scripts/mesa-a17/regen.sh`](scripts/mesa-a17/regen.sh), [`scripts/camera/setup-libcamera-tree.sh`](scripts/camera/setup-libcamera-tree.sh), [`scripts/kernel-setup-resukisu.sh`](scripts/kernel-setup-resukisu.sh), and [`installer/backend/mke2fs/build.sh`](installer/backend/mke2fs/build.sh).
+- [`scripts/crdroid-tree-fixes.py`](scripts/crdroid-tree-fixes.py): Applies the `patches/android/<project>/` queues to other AOSP/crDroid repositories. Put any AOSP change outside `device/huawei/gaokun3/` into such a queue as a patch; a new project also needs an entry in the script's `PROJECTS` table.
 - [`tools/`](tools/) and [`installer/`](installer/): Self-contained subprojects — [`tools/gk3boot/`](tools/gk3boot/README.md) (UEFI boot manager `gk3boot.efi` and `fastboot` executor), [`installer/backend/`](installer/backend/) (C installer backend: `gk3l` for the live installer, `gk3w` for Windows), [`installer/live/`](installer/live/README.md) (Flutter live installer, image built via [`installer/tools/`](installer/tools/README.md)), and [`installer/windows/`](installer/windows/README.md) (Flutter Windows installer).
 - `refs/` (git-ignored, fetched via `bash scripts/clone-refs.sh`): Read-only reference trees (`linux-gaokun`, `gaokun-buildbot`, `aospm-*`, `lineage-sepolicy`).
 
@@ -20,14 +20,14 @@ Modifications to upstream source trees (Linux kernel, AOSP/crDroid repositories,
 
 - **Hierarchy by target tree and subsystem**:
   - [`patches/kernel/<subsystem>/`](patches/README.md) (`core`, `iommu`, `pcie-pm`, `wifi`, `ec-usb`, `drm`, `iris`, `camera`, `audio`, `input`, `dts`, `fingerprint`): Kernel patches (`KPATCHES`).
-  - [`patches/android/<project>/`](patches/README.md) (`hardware-interfaces`, `drm-hwcomposer`, `v4l2-codec2`, `tinyalsa`, `frameworks-base`, `system-core`): Patches applied to AOSP/crDroid subtrees.
-  - [`patches/mesa/`](patches/mesa/), [`patches/libcamera/`](patches/libcamera/), [`patches/resukisu/`](patches/resukisu/): Patches for their respective upstream trees.
+  - [`patches/android/<project>/`](patches/README.md) (one directory per AOSP/crDroid project, mapped to its path by `PROJECTS` in `scripts/crdroid-tree-fixes.py`): Patches applied in number order onto the project's manifest revision.
+  - [`patches/mesa/`](patches/mesa/), [`patches/libcamera/`](patches/libcamera/), [`patches/resukisu/`](patches/resukisu/), [`patches/e2fsprogs/`](patches/e2fsprogs/): Patches for their respective upstream trees.
 - **Local `0001..NNNN` numbering per leaf directory**: Each leaf directory numbers its patches independently from `0001` (`NNNN-<topic>.patch`). Do not use a global cross-directory number sequence.
 - **Subsystem orthogonality**: Different `patches/kernel/<subsystem>/` directories must modify disjoint sets of kernel source files. Patches that touch the same file or depend on each other's context must live in the same subsystem directory in application order.
 
 ### What Belongs in `patches/` and What Does Not
 
-- **Keep**: Active patches applied to the current target baselines, registered in their consumer script and [`patches/README.md`](patches/README.md).
+- **Keep**: Active patches applied to the current target baselines, registered in their consumer script (for `patches/android/`, the directory itself is the registration) and [`patches/README.md`](patches/README.md).
 - **Do NOT commit**:
   - **Retired, superseded, or already-upstreamed patches**: Delete them directly when upgrading baselines or replacing fixes (Git history preserves them; never create `archive/` or `old/` folders).
   - **Diagnostic or `printk`/trace probes**: Do not commit one-off debugging or tracing patches to `patches/`.
@@ -51,9 +51,9 @@ Modifications to upstream source trees (Linux kernel, AOSP/crDroid repositories,
 - **Respect module boundaries**: Place fixes in the driver or module where the problem originates rather than layering workarounds elsewhere. Keep code, scripts, and configs host-agnostic (never hardcode personal file paths, hostnames, network addresses, or credentials).
 - **Hardware safety**: Writing `boot` partitions, altering ESP boot entries, writing EC charging thresholds, or issuing untested TrustZone SMCs requires explicit user confirmation beforehand.
 - **Local verification commands**:
-  - Boot manager & fastboot: `make -C tools/gk3boot/core test`; container tests: `bash scripts/gk3boot/test-{boot,probe,fastbootd,executor}.sh`
+  - Boot manager & fastboot: `make -C tools/gk3boot test`; container tests: `bash scripts/gk3boot/test-{boot,probe,fastbootd,executor}.sh`
   - Installer backend: `make -C installer/backend test`; container tests: `bash installer/tools/test/test-in-container.sh installer/backend/test/linux/test-{probe,apply,jobs,live}.sh`
-  - Installer frontend: `flutter test` inside `installer/live/`
+  - Installer frontend: `flutter test` inside `installer/live/` and `installer/windows/`
   - Kernel patches & config: `bash scripts/kernel-apply-patches.sh <kernel-tree> --check`, `bash scripts/kernel-config-android.sh <kout>`
   - Documentation links: `python3 -I scripts/check-doc-links.py`
   - On-device release acceptance: `bash scripts/accept.sh` (pass `SER=<serial>` if multiple devices are attached; see [`docs/dev/release-checklist.md`](docs/dev/release-checklist.md))
@@ -65,6 +65,25 @@ Modifications to upstream source trees (Linux kernel, AOSP/crDroid repositories,
 - **Developer communication, developer docs (`docs/dev/`, component `README.md`, `docs/TODO.md`), code comments in our own modules, and repository commit messages**: Simplified Chinese.
 - **Patch headers and descriptions (`patches/**/*.patch`) and runtime log messages (`dmesg` / `logcat`)**: English, following upstream commit format (`Subject: [PATCH] <subsystem>: <summary>` with `Origin:` and `Upstream-Status:` trailers).
 - **User-facing documentation (`README*`, `docs/INSTALL*`, `docs/FAQ*`, `docs/known-limitations*`, `docs/relnotes/`)**: Maintained in both English (`.md`) and Simplified Chinese (`.zh-CN.md`).
+- **User-facing UI strings (`installer/*/lib/l10n/*.arb`, `device/huawei/gaokun3/parts/res/values*/strings.xml`)**: Maintained in both English and Simplified Chinese.
+- **End-user CLI / script output**: Formal Simplified Chinese (or bilingual where appropriate).
+
+### User-Facing Copy & Terminology
+
+Applies to user-facing documentation, UI strings (`.arb`, Android `strings.xml`), and end-user script/CLI output:
+
+- **Register**: Target tech-literate enthusiasts at the register of Windows / Android system settings. Use standard written prose in both Chinese and English — never chatty spoken vernacular, oversimplified phrasing, awkward literal translations, or unidiomatic Englishisms (e.g., write `C盘`, not `C:盘`; `中取消勾选`, not `里取消`).
+- **Plain-text terminal output**: Keep CLI and script messages formal and concise. Never emit raw Markdown syntax (such as `**bold**`) in terminal output, and avoid Unicode symbols or emoji that break on default GBK/CP936 Windows consoles (prefer plain text prefixes such as `错误：` / `注意：` over `✗` / `⚠️`).
+- **Preferred wording (Chinese)**:
+  - Unverified behavior: `……尚未实测` / `……还未上机测试` / `……还没有实测过` (not `……还没测过` / `……还没上机`)
+  - Unavailable features: `因……，○○无法使用` / `暂时不可用` / `尚不能正常工作` (not `○○用不了` / `不能用` / `没有○○` / `坏了` / `不行`)
+  - Built-in root: `内核内置ReSukiSU，检测root的应用可能拒绝运行` (not `系统自带KernelSU，装上管理器后由你决定给哪些应用……`)
+  - States & paths: `……已开启` / `未关闭` / `已关闭`、`安装文件所在目录` (not `……开着` / `关着`、`放着安装文件的文件夹`)
+  - Errors: `无法连接……` / `无法读取……` / `无法打开……` / `未找到……` / `无法获取……` (not `连不上……` / `读不到……` / `打不开……` / `找不到……` / `没有拿到……`)
+  - Disk & install actions: `写入磁盘` / `修改磁盘` / `安装至` / `安装完成后` / `选择安装位置` / `校验` / `空间不足` (not `写盘` / `动磁盘` / `装进` / `装好后` / `装在哪里` / `核对` / `太小`)
+  - Technical precision: `导致磁盘分区处于不完整状态`、`卸载流程仅完成一部分`、`默认引导文件（BOOTAA64.EFI）`、`安装启动管理器（systemd-boot）` (not `留下装了一半的磁盘`、`卸载做了一部分`、`回落引导文件`、`放入启动菜单`)
+- **Preferred wording (English)**:
+  - Use `is enabled / is disabled`, `Installation target`, `Android will be installed into…`, `Directory containing installation files`, `leave disk partitions in an incomplete state` (not `is on / is off`, `Where Android goes`, `Android goes into…`, `Folder with the installation files`, `leave a half-installed disk`).
 
 ### Documentation Structure & Style
 

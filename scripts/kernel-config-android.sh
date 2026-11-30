@@ -133,6 +133,18 @@ OUT="${1:?用法: $0 <kernel-out-dir>}"
     `# USB_STORAGE/UAS：Android 下能看见 USB 棒上的 Ubuntu ESP，`
     `# 维护引导项/DTB 不用重启（kb18 仍是 =m，kb19 转正）`
 
+# ─── Wi-Fi国家码：让Android下发的国家码到达WCN6855固件 ───
+#   ath11k是REGULATORY_WIPHY_SELF_MANAGED，可用信道由固件按国家码给出。wpa_supplicant设置国家码
+#   （NL80211_CMD_REQ_SET_REG）时，cfg80211把请求转给ath11k_reg_notifier，但不开ATH_REG_DYNAMIC_USER_REG_HINTS
+#   时它直接返回（drivers/net/wireless/ath/ath11k/reg.c），国家只能由固件根据周围AP通告的国家（802.11d）自行确定。
+#   开启后框架确定的国家码（Gaokun3WifiOverlay，无基带时按扫描结果推断）也能送到固件；框架这一侧还需要
+#   wpa_supplicant的私有命令库（device/huawei/gaokun3/wifi/wpa_supplicant_8_lib）。
+#   ATH_REG_DYNAMIC_USER_REG_HINTS依赖CFG80211_CERTIFICATION_ONUS（再依赖EXPERT，见下文DPM_WATCHDOG一节）。
+#   ONUS只让几项选项可以修改，它们保持原值（CFG80211_REQUIRE_SIGNED_REGDB等仍为y）。
+./scripts/config --file "$OUT/.config" \
+    --enable CFG80211_CERTIFICATION_ONUS \
+    --enable ATH_REG_DYNAMIC_USER_REG_HINTS
+
 # ★ 最关键也最容易漏的一步：
 #   CONFIG_SECURITY_SELINUX=y 只是「编进内核」，不等于「被激活」。
 #   真正决定哪些 LSM 生效的是 CONFIG_LSM 这个字符串。
@@ -270,10 +282,8 @@ OUT="${1:?用法: $0 <kernel-out-dir>}"
 #    但看到它出现在 .config 里不要当成配错了。
 ./scripts/config --file "$OUT/.config"     --enable MEDIA_SUPPORT     --enable MEDIA_PLATFORM_SUPPORT     --enable VIDEO_DEV     --enable V4L_MEM2MEM_DRIVERS     --enable VIDEOBUF2_DMA_CONTIG     --enable V4L2_MEM2MEM_DEV     --enable SM_VIDEOCC_8350     --enable VIDEO_QCOM_IRIS
 
-# ─── Stage 6 M22: 相机（CAMSS + 前摄 hi846）───
-# 目标是【前摄】。上游作者自己在 camera.dtsi:158-166 写明后摄 s5k3l6 "画质差、
-# 不打算提取下游寄存器配置……前摄够开会用了"，而且 "This sensor has never been
-# detected on 2023 model"。
+# ─── Stage 6 M22: 相机（CAMSS + 前后摄）───
+# 前摄为HI846或S5K4H7，后摄为OV13B10或S5K3L6，由板级探测器选择，见下文。
 #
 # ⚠️★ 又是"=m 坑"，这次 5 个（实测于设备正在跑的 .config）：
 #      I2C_QCOM_CCI=m  LEDS_GPIO=m  SC_CAMCC_8280XP=m  VIDEO_HI846=m
@@ -302,16 +312,20 @@ OUT="${1:?用法: $0 <kernel-out-dir>}"
 #
 # ★ hi846 驱动的基础修复已在 linux-gaokun-buildbot 补丁层中带上，帧率与曝光上限修复见 patches/kernel/camera/0005–0008。
 #
-# ★ 部分机器的前摄是S5K4H7模组（patches/kernel/camera/0038），与HI846装在同一位置，设备树同时描述两者
-#   （patches/kernel/dts/0029），未装配的那个探测不到传感器后退出。两个节点引用同一根复位GPIO，
-#   gpiolib会把它当作共享GPIO，只能经gpio-shared-proxy取得：GPIO_SHARED_PROXY默认=m，
-#   =m时两个前摄都一直等待代理而无法探测（HI846机器上的前摄也会消失）。
+# ★ 每个相机接口都可能装两种模组之一：前摄HI846或S5K4H7（patches/kernel/camera/0038），
+#   后摄OV13B10或S5K3L6。设备树把各模组的节点标为"fail-needs-probe"，由板级探测器
+#   HUAWEI_GAOKUN3_CAMERA_PROBER给接口上电、启用应答的那个节点，只有装配的模组的驱动会探测。
+#   探测器=m时要等模块加载，而Android不加载模块，相机节点都不会启用，所以必须=y。
+#   GPIO_SHARED_PROXY保持=y：若两个已启用的节点共用一根GPIO，gpiolib只经gpio-shared-proxy
+#   交出这根GPIO，=m时这两个设备会一直等待代理而无法探测。
 ./scripts/config --file "$OUT/.config" \
     --enable VIDEO_QCOM_CAMSS \
+    --enable HUAWEI_GAOKUN3_CAMERA_PROBER \
     --enable VIDEO_HI846 \
     --enable VIDEO_S5K4H7 \
     --enable GPIO_SHARED_PROXY \
     --enable VIDEO_OV13B10 \
+    --enable VIDEO_S5K3L6 \
     --enable VIDEO_DW9714 \
     --enable I2C_QCOM_CCI \
     --enable SC_CAMCC_8280XP \
@@ -507,6 +521,8 @@ OUT="${1:?用法: $0 <kernel-out-dir>}"
 
 # ★ 手写笔（M-Pencil，#26）：触摸从片驱动（patches/kernel/input/0011）。和主片 himax-spi 一样必须 =y
 #   （Android 不加载模块）；把从片的帧变成触控笔的是 vendor 的 gk3pend（device/huawei/gaokun3/stylus）。
+#   patches/kernel/input/0025起从片驱动依赖主片驱动（Kconfig）：主片为=m时从片会被降为=m，因此两者都显式=y并在MUST_Y中断言。
+./scripts/config --file "$OUT/.config" --enable TOUCHSCREEN_HIMAX_HX83121A_SPI
 ./scripts/config --file "$OUT/.config" --enable TOUCHSCREEN_HIMAX_HX83121A_PEN
 
 # ★ UCSI（Type-C 口：插拔、供电方向、插头方向、DP）：两个口的 SBU 切换芯片（pi3usb102，设备树里的
@@ -615,6 +631,7 @@ make ARCH=arm64 CROSS_COMPILE="$CROSS_COMPILE" O="$OUT" olddefconfig >/dev/null 
 MUST_Y="
 BLK_DEV_DM SECURITY_SELINUX EROFS_FS F2FS_FS DM_VERITY PM_WAKELOCKS
 CFG80211 MAC80211 ATH11K ATH11K_PCI PCI_PWRCTRL_PWRSEQ QRTR QRTR_SMD
+CFG80211_CERTIFICATION_ONUS ATH_REG_DYNAMIC_USER_REG_HINTS
 BT BT_QCA BT_HCIUART BT_HCIUART_QCA BT_RFCOMM BT_HIDP UHID
 PINCTRL_LPASS_LPI PINCTRL_SC8280XP_LPASS_LPI SC_LPASSCC_8280XP
 SND_SOC_SC8280XP SND_SOC_WSA883X SND_SOC_WCD938X SOUNDWIRE_QCOM
@@ -627,7 +644,7 @@ TRANSPARENT_HUGEPAGE_MADVISE LRU_GEN LRU_GEN_ENABLED BLK_WBT
 MEDIA_SUPPORT MEDIA_PLATFORM_SUPPORT VIDEO_DEV V4L_MEM2MEM_DRIVERS
 VIDEOBUF2_DMA_CONTIG V4L2_MEM2MEM_DEV SM_VIDEOCC_8350 VIDEO_QCOM_IRIS
 PM_DEVFREQ PM_OPP PM_GENERIC_DOMAINS_OF QCOM_UBWC_CONFIG QCOM_MDT_LOADER QCOM_SCM INTERCONNECT_QCOM_SC8280XP QCOM_RPMHPD
-VIDEO_QCOM_CAMSS VIDEO_HI846 VIDEO_S5K4H7 GPIO_SHARED_PROXY VIDEO_OV13B10 VIDEO_DW9714 I2C_QCOM_CCI SC_CAMCC_8280XP LEDS_GPIO LEDS_CLASS_FLASH LEDS_QCOM_FLASH
+VIDEO_QCOM_CAMSS HUAWEI_GAOKUN3_CAMERA_PROBER VIDEO_HI846 VIDEO_S5K4H7 GPIO_SHARED_PROXY VIDEO_OV13B10 VIDEO_S5K3L6 VIDEO_DW9714 I2C_QCOM_CCI SC_CAMCC_8280XP LEDS_GPIO LEDS_CLASS_FLASH LEDS_QCOM_FLASH
 VIDEOBUF2_DMA_SG MEDIA_CAMERA_SUPPORT V4L_PLATFORM_DRIVERS VIDEO_CAMERA_SENSOR
 EXPERT PM_DEBUG PM_SLEEP_DEBUG PM_ADVANCED_DEBUG DPM_WATCHDOG
 SQUASHFS NTFS3_FS NLS_UTF8 ISO9660_FS
@@ -650,7 +667,7 @@ CRYPTO_CHACHA20POLY1305 CRYPTO_MD5 CRYPTO_XCBC
 DETECT_HUNG_TASK SOFTLOCKUP_DETECTOR ANON_VMA_NAME THERMAL_STATISTICS
 DEBUG_INFO_BTF USERFAULTFD
 ARMV8_DEPRECATED SWP_EMULATION CP15_BARRIER_EMULATION SETEND_EMULATION
-TOUCHSCREEN_HIMAX_HX83121A_PEN TYPEC_MUX_GPIO_SBU USB_ANDROID_USB_STATE
+TOUCHSCREEN_HIMAX_HX83121A_SPI TOUCHSCREEN_HIMAX_HX83121A_PEN TYPEC_MUX_GPIO_SBU USB_ANDROID_USB_STATE
 QCOM_QSEECOM GAOKUN3_FPCMD GPIO_CDEV IKCONFIG
 LEDS_CLASS_MULTICOLOR INPUT_JOYSTICK JOYSTICK_XPAD JOYSTICK_XPAD_FF JOYSTICK_XPAD_LEDS
 HID_PLAYSTATION PLAYSTATION_FF HID_SONY SONY_FF HID_NINTENDO NINTENDO_FF HID_STEAM HID_MICROSOFT

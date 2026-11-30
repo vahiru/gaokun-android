@@ -1,6 +1,5 @@
-// gaokun3 的小工具。
-// ★ 不是 vendor:true —— libmediandk 是 NDK/系统库，vendor 命名空间看不见它
-//   （本仓在 tinymix/libtinyalsa 与 protobuf 上各踩过一次同类坑）。
+// gaokun3诊断工具。
+// 不设置vendor:true：libmediandk位于system/NDK链接命名空间，vendor进程不可见。
 cc_binary {
     name: "gaokun3-decode-test",
     srcs: ["decode-test.cpp"],

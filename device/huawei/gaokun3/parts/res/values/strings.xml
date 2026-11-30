@@ -1,6 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">MateBook E Go</string>
+
+    <!-- Settings home → MateBook E Go settings (DeviceSettingsActivity) -->
+    <string name="device_settings_title">MateBook E Go settings</string>
+    <string name="device_settings_summary">Stylus, detachable keyboard, performance mode</string>
+    <string name="device_settings_category_input">Input</string>
+    <string name="device_settings_category_sound">Sound</string>
+    <string name="device_settings_category_display">Display</string>
+    <string name="device_settings_category_performance">Performance</string>
+    <string name="device_settings_category_apps">Apps</string>
+    <string name="device_settings_category_boot">Startup</string>
+
     <string name="keyboard_title">Detachable keyboard</string>
     <string name="keyboard_summary">Enable or disable the detachable keyboard and touchpad</string>
     <string name="keyboard_error">Couldn\'t change the detachable keyboard setting</string>
@@ -41,6 +52,13 @@
     <string name="touch_mode_summary">Reduce accidental palm touches, for example when writing with the M-Pencil</string>
     <string name="touch_mode_tile_label">Touch protection</string>
     <string name="touch_mode_error">Couldn\'t change accidental touch protection. Please report this to the developers.</string>
+    <!-- Accidental touch protection is turned off while a game is in the foreground and back on after it. -->
+    <string name="touch_mode_game_auto_title">Turn off accidental touch protection for games</string>
+    <string name="touch_mode_game_auto_summary">Turn off accidental touch protection automatically while a game is running in the foreground.</string>
+    <!-- MateBook E Go settings → Display → Desktop mode; Quick Settings tile -->
+    <string name="desktop_mode_title">Desktop mode</string>
+    <string name="desktop_mode_summary">Open apps as windows in desktop mode by default</string>
+    <string name="desktop_mode_tile_label">Desktop mode</string>
 
     <!-- Kernel version spoofing (AppKernelSettingsActivity), injected into Settings → System. -->
     <string name="app_kernel_title">Kernel version spoofing</string>
@@ -67,8 +85,6 @@
     <string name="stylus_title">Stylus settings</string>
     <string name="stylus_summary">Ink smoothing and double-tap on the pen</string>
     <string name="stylus_smooth_title">Ink smoothing</string>
-    <string name="stylus_smooth_weak">Weak</string>
-    <string name="stylus_smooth_strong">Strong</string>
     <string-array name="stylus_smooth_levels">
         <item>Weak</item>
         <item>Medium weak</item>
@@ -87,6 +103,18 @@
         <item>none</item>
     </string-array>
     <string name="stylus_note">Stronger smoothing gives smoother lines when zoomed in, but the ink trails further behind the pen tip while you write.</string>
+    <string name="stylus_pen_connected">Connected to %1$s</string>
+    <string name="stylus_pen_none">No M-Pencil is connected</string>
+    <string name="stylus_unpair_title">Disconnect</string>
+    <string name="stylus_unpair_dialog_title">Disconnect M-Pencil</string>
+    <string name="stylus_unpair_dialog_text">%1$s will be disconnected. You can connect %1$s to the tablet again by attaching it to the charging area at the top of the tablet.</string>
+
+    <!-- Stylus notifications (StylusNotifier) -->
+    <string name="stylus_channel">Stylus</string>
+    <string name="stylus_unpaired_title">Unpaired M-Pencil detected</string>
+    <string name="stylus_unpaired_text">You may be writing with an M-Pencil that is not paired. Attach the M-Pencil to the charging area at the top of the tablet to pair it.</string>
+    <string name="stylus_nib_title">Loose M-Pencil nib detected</string>
+    <string name="stylus_nib_text">A loose nib may affect writing. Check and tighten the nib, or replace it if necessary.</string>
 
     <string name="denoise_title">Microphone noise suppression</string>
     <string name="denoise_summary">Reduce background noise picked up by the built-in microphones</string>
@@ -109,4 +137,7 @@
     <string name="perf_mode_title">Performance mode</string>
     <string name="perf_mode_summary">Turn on to raise the temperature limits of the processor and GPU under heavy load, for long periods of heavy use such as games.</string>
     <string name="perf_mode_error">Couldn\'t change performance mode</string>
+    <!-- Performance mode is turned on while a game is in the foreground and back off after it. -->
+    <string name="perf_mode_game_auto_title">Turn on performance mode for games</string>
+    <string name="perf_mode_game_auto_summary">Turn on performance mode automatically while a game is running in the foreground.</string>
 </resources>

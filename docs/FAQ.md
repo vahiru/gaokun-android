@@ -15,6 +15,7 @@
 * [Erasing your data](#erasing-your-data)
 * [Removing Android, getting Windows back](#removing-android-getting-windows-back)
 * [App display](#app-display)
+* [Device settings and stylus](#device-settings-and-stylus)
 * [Developer options and adb](#developer-options-and-adb)
 
 ## Starting up and the boot menu
@@ -24,42 +25,6 @@
 With the keyboard cover (or a USB keyboard) attached, press `Esc` at power-on to enter the firmware settings, or press `F12` to open the firmware boot menu; how to do this without a keyboard has not been documented yet. If Windows is still on the machine, you can also restart into the firmware settings from Windows; see the [install guide](INSTALL.md#if-you-want-to-keep-windows).
 
 To boot from a USB drive, disable Secure Boot, plug in the Live installer's USB drive, press `F12` at power-on, and choose it in the firmware boot menu.
-
-### USB sticks do not appear in the firmware's boot menu, and Huawei's official recovery does not start
-
-Every version before 1.0.0-rc.3 writes the log into the mainboard firmware's variable storage on each kernel crash, and never cleans it up. After enough crashes the storage is full and the firmware can no longer create boot entries: USB sticks, card readers and Huawei's official recovery image no longer show up in the boot menu, and firmware updates or Windows changing its boot entries may fail too. The keyboard and mouse keep working, so this is easy to miss.
-
-**The mainboard is not broken and does not need replacing.** Since 1.0.0-rc.3 the system no longer writes these records, but the ones already written do not go away by themselves and have to be cleaned up once as follows. Deleting them makes the firmware reorganize its storage, which can take a while; please do not force the machine off meanwhile.
-
-**From Android** (first [set up adb](#setting-up-adb) and grant root to Shell in the ReSukiSU manager):
-
-1. Check for leftover records:
-
-   ```sh
-   adb shell "su -c 'mkdir -p /data/local/tmp/efivars; mount -t efivarfs none /data/local/tmp/efivars 2>/dev/null; ls /data/local/tmp/efivars | grep -c ^dump-type'"
-   ```
-
-   `0` means there are none and nothing needs cleaning.
-
-2. If you are willing to share these logs with us, save a copy first:
-
-   ```sh
-   adb exec-out "su -c 'cd /data/local/tmp/efivars && tar -cf - dump-type*'" > efi-dumps.tar
-   ```
-
-3. Delete the records:
-
-   ```sh
-   adb shell "su -c 'cd /data/local/tmp/efivars && chattr -i dump-type* && rm -f dump-type*; ls | grep -c ^dump-type'"
-   ```
-
-   A final `0` means they are gone.
-
-**From another Linux**: run `sudo bash scripts/pstore-ctl.sh clear`, or run `chattr -i` on `/sys/firmware/efi/efivars/dump-type*` and then delete them. Deleting only the files in `/sys/fs/pstore/` does not actually remove the records on this machine.
-
-**From Windows**: a method provided by the reporter, which we have not verified on this machine: with administrator rights, call `SetFirmwareEnvironmentVariableEx` with GUID `{CFC8FC79-BE2E-4DDC-97F0-9F98BFE298A0}`, the name of each `dump-type0-*`, a data length of 0 and attributes 7 (attributes 0 fails with error 19).
-
-See [issue #56](https://github.com/vahiru/gaokun-android/issues/56) for the discussion.
 
 ### How do I use the boot menu, and what are its entries?
 
@@ -78,18 +43,18 @@ There are two possible causes:
 
 It depends on whether the new version starts:
 
-- **The new version does not finish starting** (for example it keeps restarting): the machine goes back to the previous version by itself, and you get a notification once Android is up.
-- **The new version starts, but something does not work**: you cannot go back. Once the new version has booted successfully, the previous system is merged away, and from then on the old slot's entry in the boot menu no longer starts; choosing it only wastes a restart. Please wait for a fixed version, or reinstall the older version with the Live installer (see the next question).
+- **The new version does not finish starting** (for example it keeps restarting): the machine goes back to the previous version by itself, and you receive a notification once Android starts.
+- **The new version starts, but something does not work**: you cannot go back. Once the new version has booted successfully, the previous system is merged away, and from then on the old slot's entry in the boot menu no longer starts. Please wait for a fixed version, or reinstall the older version with the Live installer (see the next question).
 
 On a freshly installed machine that has not been updated yet, the other slot holds no system.
 
 ### Can I install an older version?
 
-You can install any version with "Reinstall Android" in the Live installer. But the newer version may already have upgraded your user data to a format the older one does not understand, so installing an older version while keeping data may leave it unable to start. When installing an older version, please wipe data (leave "Keep user data" unticked, which is also the default) and back up first.
+Yes. The Windows installer only downloads the latest release; to install another version, download `boot.img`, `super.img.zst` and `install-artifacts.sha256` from that version's release and select "Local files" in the Windows installer. You can also install any version with "Reinstall Android" in the Live installer. But the newer version may already have upgraded your user data to a format the older one does not understand, so installing an older version while keeping data may leave it unable to start. When installing an older version, please wipe data (leave "Keep user data" unticked, which is also the default) and back up first.
 
 ### The machine keeps restarting or hangs. What can I do?
 
-1. If it started after an update, wait for a few restarts first: when a new version repeatedly fails to start, the machine goes back to the previous version by itself, and you get a notification once Android is up. If it is stuck on one screen, hold the power button to turn it off, then start it again.
+1. If it started after an update, wait for a few restarts first: when a new version repeatedly fails to start, the machine goes back to the previous version by itself, and you receive a notification once Android starts. If it is stuck on one screen, hold the power button to turn it off, then start it again.
 2. After going back to the previous version, collect logs as described in [When Android starts](#when-android-starts) and attach them to your report.
 3. If it still does not start, start the Live installer and choose "Reinstall Android". Selecting "Keep user data" keeps your data; reinstalling the same version this way has been verified on a real machine. Do not install a version older than the one on the tablet.
 
@@ -102,7 +67,7 @@ When reporting a problem, please describe what you did and what happened, and in
 1. Install Google's SDK Platform Tools on your computer; they include `adb`.
 2. Enable Developer options and USB debugging on the tablet; see [below](#enabling-developer-options).
 3. Connect the tablet to the computer with a USB cable and run `adb devices` on the computer. Use the USB-C port **next to the power button**; the other port cannot be used for USB debugging.
-4. If the computer does not see the device, unplug the cable and plug it in again. With some computers the two sides occasionally negotiate the wrong way round, so that the tablet powers the computer and neither sees the other; see [known limitations](known-limitations.md#plugged-into-a-computer-the-tablet-may-charge-the-computer-instead).
+4. If the computer does not see the device, unplug the cable and plug it in again.
 5. If a cable is inconvenient, use [wireless debugging](#wireless-debugging).
 
 ### When Android starts
@@ -162,11 +127,11 @@ Choose `Windows Boot Manager` in the boot menu. With dual boot you can also make
 
 ### Removing Android completely from a dual-boot machine
 
-Run the Windows installer in Windows, select "Manage" on the environment check page, then "Uninstall Android". This deletes all Android partitions and the installer partition on the internal disk, and restores the default EFI boot file to its state before the installation (usually the Windows Boot Manager). The freed space stays unallocated; to merge it back into C:, right-click the C: volume in Disk Management and select "Extend Volume".
+Run the Windows installer in Windows, select "Manage" on the environment check page, then "Uninstall Android". This deletes all Android partitions and the installer partition on the internal disk, and restores the default EFI boot file to its state before the installation (usually the Windows Boot Manager). The freed space stays unallocated; to merge it back, right-click the partition just before it in Disk Management and select "Extend Volume".
 
 ### Installed with "Erase entire disk" and want Windows back
 
-In this case Windows has already been deleted, and the only way back is to reinstall it from Huawei's recovery media or a Windows installation USB stick. This has not been tested on this machine yet. If you want to keep Windows, choose "Keep existing system" (dual boot) when installing.
+In this case Windows has already been deleted, and the only way back is to reinstall it from Huawei's recovery media or a Windows installation USB drive. This has not been tested on this machine yet. If you want to keep Windows, choose "Keep existing system" (dual boot) when installing.
 
 ## App display
 
@@ -186,9 +151,39 @@ Apps that only support landscape, such as most games, are not affected: the scre
 Some apps, such as Zhihu, Taobao and WeChat, include split layouts for tablets. To show their pages side by side in landscape:
 
 1. Open Settings → Apps → Force activity embedding (experimental).
-2. Turn on the switch for the app.
+2. Enable the option for the app.
 
 The app is closed when the switch is changed; the change applies the next time the app opens. Only apps that include split layouts are listed. Known issues are listed in [Known limitations](known-limitations.md#showing-app-pages-side-by-side-is-experimental).
+
+### The interface and icons got larger after an update — how do I change them back?
+
+Since 1.0.0, the default display density was raised from 240 to 280 (about 17% larger on devices that had not customized display size; devices that already customized it keep their existing setting) to suit typical tablet viewing distances. To make UI elements smaller:
+
+- Lower the level under Settings → Display → Display size.
+- The earlier 240 density is no longer a slider stop (the nearest stops are 224 and 252); to match the exact earlier scale, enable [Developer options](#enabling-developer-options) and set "Smallest width" to `1067` dp.
+
+### How do I use desktop mode?
+
+Enable it under Settings → MateBook E Go settings → Display → Desktop mode, or tap the "Desktop mode" tile in Quick Settings:
+
+- When enabled, apps open in desktop windows by default, and you can create and switch between multiple desktops in Overview.
+- When disabled, apps open in full screen by default and can still be moved into a desktop window using the app handle at the top.
+- Attaching or detaching the keyboard cover does not change the mode automatically.
+
+### Bright elements dim on dark backgrounds, or brightness changes slowly
+
+The panel enables content-adaptive backlight control (CABC) by default, matching the factory Windows configuration. When the image is dark, the panel lowers the backlight and boosts pixel values to compensate, which can dim near-white elements on dark backgrounds and partially offset HDR brightness boost. You can disable CABC via "Power saving" under Settings → Display → LiveDisplay.
+
+## Device settings and stylus
+
+### Where can I find the device-specific settings?
+
+Open Settings → MateBook E Go settings (directly below crDroid Settings on the Settings home screen) to access all device-specific options in one place: stylus, detachable keyboard, accidental touch protection (and auto-disable for games), speaker sound effects, microphone noise suppression, desktop mode, performance mode (and auto-enable for games), force activity embedding, GPU driver compatibility, kernel version spoofing, and startup options. Each entry also remains in its corresponding system Settings section. After initial setup (or on first boot after updating from an older build), the "Detachable keyboard", "Touch protection", and "Desktop mode" tiles are added to Quick Settings automatically.
+
+### How do I pair or disconnect an M-Pencil, or recover it after using another Huawei device?
+
+- **Pairing and recovery**: attach a second- or third-generation M-Pencil to the charging area at the top of the tablet to pair it automatically. If a pen previously used with another Huawei device stops writing or draws broken strokes after returning to this tablet, attaching it to the charging area restores normal writing. Attaching a connected pen also shows a small model and battery popup at the top of the screen.
+- **Disconnecting and settings**: open Settings → MateBook E Go settings → Stylus settings (or Settings → Connected devices → Stylus settings) to view or disconnect the connected pen, adjust ink smoothing, or configure the side double-tap action (disabled by default).
 
 ## Developer options and adb
 
