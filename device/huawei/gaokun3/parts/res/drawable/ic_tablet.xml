@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Material Symbols的tablet图标（Outlined，填充），用于设置首页的「MateBook E Go设置」条目。
-     首页其他条目的图标也是Outlined填充样式；crDroid统一为首页图标着色。 -->
+<!-- Material Symbols的tablet图标（Outlined填充样式），用于设置首页的“MateBook E Go设置”条目；
+     与首页其他图标样式一致，颜色由系统统一着色。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"

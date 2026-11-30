@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 「MateBook E Go设置」页（DeviceSettingsActivity）：把注入到设置各处的条目集中列出。
-     页面类条目以intent打开原有的页面或对话框；各开关由DeviceSettingsActivity读写，
-     与设置里对应的开关条目或控制中心的磁贴改同一个属性或设置。两个「为游戏自动…」开关只在起作用时可用：
-     防误触模式开启时，或性能模式关闭时（disableDependentsState）。 -->
+<!-- “MateBook E Go设置”页（DeviceSettingsActivity）：汇总注入到系统设置各处的设备条目。
+     页面类条目通过intent启动对应页面或对话框；开关类条目直接读写与各设置条目或控制中心磁贴相同的
+     属性或设置。两个“为游戏自动…”开关通过依赖关系仅在生效条件下可用（防误触开启或性能模式关闭，
+     后者配置disableDependentsState）。 -->
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
 
     <PreferenceCategory

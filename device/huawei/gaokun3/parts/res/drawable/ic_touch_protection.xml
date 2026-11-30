@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Material的back_hand（手掌）图标，给「显示」页的防误触模式条目和控制中心磁贴用（理由同ic_keyboard.xml）。 -->
+<!-- Material的back_hand（手掌）图标，用于“显示”页的防误触模式条目与控制中心磁贴。 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp"
     android:height="24dp"

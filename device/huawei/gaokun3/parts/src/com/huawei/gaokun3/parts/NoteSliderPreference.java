@@ -1,8 +1,8 @@
 /*
- * SettingsLib 的滑块，滑条下方只显示一段说明文字（手写笔设置页的笔迹平滑）。
+ * SettingsLib滑块封装，滑条下方仅显示单段说明文字（用于手写笔设置页“笔迹平滑”）。
  *
- * SliderPreference 滑条下方的两端标签（textStart / textEnd）各占半行：右端标签即使没有文字，也照样占着右半行，
- * 放在左端标签位置的说明文字只能在左半行里换行。这里在绑定后隐藏右端标签，说明文字占满整行。
+ * SliderPreference底部的textStart与textEnd标签各占半行；即使右侧无文本仍会占位，导致左侧说明
+ * 仅在半行内换行。绑定后隐藏右侧标签（android.R.id.text2），使说明文字占满整行。
  */
 package com.huawei.gaokun3.parts;
 

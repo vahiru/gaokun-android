@@ -1,6 +1,6 @@
 /*
- * 横置的小电池图标：圆角外框、右侧正极凸起，内部按电量比例填充（StylusBatteryPopup 用）。
- * 外框与填充用主题的 colorOnSurfaceVariant，电量不高于 20% 时填充改用 colorError。
+ * 横置电池图标（供StylusBatteryPopup使用）：圆角外框、右侧正极凸起，内部按电量比例填充。
+ * 外框与填充默认使用colorOnSurfaceVariant，电量不高于20%时填充改用colorError。
  */
 package com.huawei.gaokun3.parts;
 
@@ -31,7 +31,7 @@ public class BatteryLevelView extends View {
         mFill.setStyle(Paint.Style.FILL);
     }
 
-    /** 电量，0 到 1。 */
+    /** 设置电量（0到1）。 */
     public void setLevel(float level) {
         mLevel = Math.max(0f, Math.min(1f, level));
         mFill.setColor(MaterialColors.getColor(this,

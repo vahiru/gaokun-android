@@ -1,34 +1,23 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  gaokun3 设备设置：磁吸键盘与手写笔设置（已连接的设备页）、防误触模式（显示页）、扬声器音效与
-  麦克风降噪（提示音和振动页的「高级」分组）、性能模式（电池页）等，以及键盘、防误触与桌面模式三个控制中心磁贴。
-  设置首页的「MateBook E Go设置」（DeviceSettingsActivity）把这些条目集中列出。
+  gaokun3设备设置应用：提供设置项注入（磁吸键盘、手写笔、防误触、扬声器音效、麦克风降噪、
+  性能模式、应用兼容与启动选项等）、控制中心磁贴及系统状态通知；设置首页的“MateBook E Go设置”
+  （DeviceSettingsActivity）集中列出上述入口。
 
-  ★ 为什么是独立应用而不是改 Settings：
-    用 Android 的 "Settings 注入" 机制（com.android.settings.action.IA_SETTINGS
-    + category meta-data），系统设置会自动把各个条目收进对应的页面，
-    【不需要】动 packages/apps/Settings，也不需要 LineageParts
-    （实测这个 ROM 里根本没装 org.lineageos.lineageparts）。
-    ⚠️ 2026-10-05 复核：这句与现在的构建对不上 —— vendor/lineage/config/common.mk:156 把 LineageParts 列进
-    PRODUCT_PACKAGES，构建机 out/target/product/gaokun3/system_ext/priv-app/LineageParts/ 也在（10-04 的构建）。
-    PWR-14 的充电上限入口就是它的「电池 → 充电控制」⇒ ⬜ 上机 `pm list packages org.lineageos.lineageparts` 核对一次。
-    好处是每次跟 ROM 升级不会冲突，全部代码留在设备树里。
-
-  ★ 主题用 SettingsLib 的 Theme.SubSettingsBase：Activity 继承 CollapsingToolbarBaseActivity，
-    它在 onCreate 里再换成 Theme_SubSettingsBase_Expressive（与系统设置的子页一样，见 Android.bp）。
-
-  ⚠️ sharedUserId=android.uid.system 是必需的：要写 persist.sys.* 属性
-     （上下文 system_prop），只有 system uid 的应用有这个权限。
+  通过Android设置注入机制（com.android.settings.action.IA_SETTINGS与category meta-data）
+  接入系统设置，避免修改packages/apps/Settings。
+  界面使用SettingsLib的Theme.SubSettingsBase，CollapsingToolbarBaseActivity会在onCreate中
+  切换为Theme_SubSettingsBase_Expressive以与系统设置保持一致。
+  必须声明sharedUserId="android.uid.system"：写入persist.sys.*（system_prop）需要system UID。
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.huawei.gaokun3.parts"
     android:sharedUserId="android.uid.system">
 
-    <!-- v1.0 PWR-4 / USB-1：开机拉起 UsbPortNotifier、发 USB-C 口的提示通知（2026-10-05 起还有 BootEntryNotifier）。
-         POST_NOTIFICATIONS 对 system uid 本来就放行（见 UsbPortNotifier.java 顶部），照样声明，免得哪天检查方式变了。 -->
+    <!-- 开机启动后台服务并发送状态通知；system UID默认豁免POST_NOTIFICATIONS检查，此处仍显式声明。 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <!-- 启动选项（S15）："重启到 Windows" / "重启到引导菜单" 调 PowerManager.reboot；REBOOT 是 signature 权限，本应用平台签名 -->
+    <!-- 启动选项的“重启到Windows”与“重启到引导菜单”调用PowerManager.reboot；REBOOT为signature权限，由平台签名授予。 -->
     <uses-permission android:name="android.permission.REBOOT" />
     <!-- LidBehaviorDefault writes Settings.Global.LID_BEHAVIOR. -->
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
@@ -44,10 +33,9 @@
         android:allowBackup="false"
         android:theme="@style/Theme.SubSettingsBase">
 
-        <!-- 「MateBook E Go设置」：设置首页通知、提示音和振动所在的分组（top_level_personalize_category）里
-             紧跟crDroid设置的条目，打开后集中列出本应用的
-             各个条目（DeviceSettingsActivity顶部）。分类ia.homepage = CategoryKey.CATEGORY_HOMEPAGE，
-             TopLevelSettings按它取注入条目；group_key是首页的分组键，order直接与首页条目的android:order比较。 -->
+        <!-- “MateBook E Go设置”：注入设置首页top_level_personalize_category分组，紧跟crDroid设置，
+             集中列出本应用各项入口（见DeviceSettingsActivity）。ia.homepage对应
+             CategoryKey.CATEGORY_HOMEPAGE，order直接与首页条目比较。 -->
         <activity
             android:name="com.huawei.gaokun3.parts.DeviceSettingsActivity"
             android:exported="true"
@@ -79,9 +67,8 @@
                 android:resource="@drawable/ic_tablet" />
         </activity>
 
-        <!-- 磁吸键盘：「已连接的设备」页里的一个开关条目，没有单独的页面（KeyboardProvider.java）。
-             注入方式与下面的性能模式相同；分类（ia.connect）在provider返回的条目数据里。
-             本应用没有LAUNCHER入口，应用抽屉里不显示图标。 -->
+        <!-- 磁吸键盘：注入“已连接的设备”页（ia.connect）的开关条目（见KeyboardProvider）。
+             本应用无LAUNCHER入口，不在应用抽屉显示图标。 -->
         <provider
             android:name="com.huawei.gaokun3.parts.KeyboardProvider"
             android:authorities="com.huawei.gaokun3.parts.keyboard"
@@ -92,8 +79,7 @@
             </intent-filter>
         </provider>
 
-        <!-- 防误触模式：「显示」页里的一个开关条目（TouchProtectionProvider.java，分类ia.display），
-             注入方式同上。 -->
+        <!-- 防误触模式：注入“显示”页（ia.display）的开关条目（见TouchProtectionProvider）。 -->
         <provider
             android:name="com.huawei.gaokun3.parts.TouchProtectionProvider"
             android:authorities="com.huawei.gaokun3.parts.touchprotection"
@@ -104,8 +90,8 @@
             </intent-filter>
         </provider>
 
-        <!-- 「提示音和振动」页的「高级」分组标题，以及扬声器音效条目下方的当前选项（SoundEntriesProvider.java）。
-             下面两个activity条目以com.android.settings.group_key放进这个分组。 -->
+        <!-- “提示音和振动”页的“高级”分组标题及扬声器音效动态摘要（见SoundEntriesProvider）；
+             下方两个activity通过group_key归入此分组。 -->
         <provider
             android:name="com.huawei.gaokun3.parts.SoundEntriesProvider"
             android:authorities="com.huawei.gaokun3.parts.sound"
@@ -116,14 +102,9 @@
             </intent-filter>
         </provider>
 
-        <!-- 扬声器音效（试验功能，PR #7）：「提示音和振动」页里的一个条目，点开后是选择对话框
-             （SpeakerFxDialogActivity，透明窗口），没有单独的页面。分类ia.sound = CategoryKey.CATEGORY_SOUND，
-             SoundSettings按它取注入条目（Settings DashboardFragmentRegistry.java，crDroid 17.0）。
-             条目说明是当前选项，由summary_uri向SoundEntriesProvider读取（有summary_uri时设置不用静态说明，
-             所以不给com.android.settings.summary）。
-             ⚠️ 写全限定类名而不是".SpeakerFxDialogActivity"：am start曾对相对名报START_CLASS_NOT_FOUND，
-             写死全名就没有展开的歧义。
-             ⚠️ 补DEFAULT category：没有它，隐式意图匹配不到。 -->
+        <!-- 扬声器音效：注入“提示音和振动”页（ia.sound）的透明对话框Activity（SpeakerFxDialogActivity）。
+             当前选项由summary_uri向SoundEntriesProvider动态查询，因此不配置静态summary。
+             使用全限定类名以避免相对类名解析异常，并声明DEFAULT category以支持隐式Intent匹配。 -->
         <activity
             android:name="com.huawei.gaokun3.parts.SpeakerFxDialogActivity"
             android:exported="true"
@@ -149,7 +130,7 @@
             <meta-data
                 android:name="com.android.settings.summary_uri"
                 android:value="content://com.huawei.gaokun3.parts.sound/getDynamicSummary/gaokun3_speaker_fx" />
-            <!-- 不给这条，设置里那一行就没有图标 -->
+            <!-- 省略此meta-data时，设置列表条目不显示图标。 -->
             <meta-data
                 android:name="com.android.settings.icon"
                 android:resource="@drawable/ic_speaker" />
@@ -182,9 +163,7 @@
                 android:resource="@drawable/ic_mic" />
         </activity>
 
-        <!-- 性能模式：电池页里的一个开关条目，没有单独的页面（PerformanceModeProvider.java）。
-             设置按IA_SETTINGS查询provider，再从它读取标题、分类（ia.battery）和开关状态。
-             受WRITE_SECURE_SETTINGS保护：只有设置等系统组件能读写这个开关。 -->
+        <!-- 性能模式：注入“电池”页（ia.battery）的开关条目（见PerformanceModeProvider），受WRITE_SECURE_SETTINGS保护。 -->
         <provider
             android:name="com.huawei.gaokun3.parts.PerformanceModeProvider"
             android:authorities="com.huawei.gaokun3.parts.performancemode"
@@ -266,7 +245,7 @@
                 android:resource="@drawable/ic_gl_driver_version" />
         </activity>
 
-        <!-- 平行视界：按应用开启frameworks-base/0005–0006的分栏显示。入口在“设置 → 应用”。 -->
+        <!-- 平行视界：按应用开启frameworks-base/0005–0006的分栏显示。入口在“设置→应用”。 -->
         <activity
             android:name="com.huawei.gaokun3.parts.ParallelViewSettingsActivity"
             android:exported="true"
@@ -289,12 +268,9 @@
                 android:resource="@drawable/ic_parallel_view" />
         </activity>
 
-        <!-- 控制中心（快捷设置）里的开关。
-             ⚠️ android:permission 必须是 BIND_QUICK_SETTINGS_TILE —— 那是给
-                【系统】绑定这个服务用的权限声明，不是我们要申请的权限；
-                写错了 SystemUI 直接不认这个磁贴，而且不报错。
-             这几个磁贴由SystemUI在完成开机向导后自动加到控制中心末尾（rro/Gaokun3SystemUIQsOverlay），
-             每个用户只加一次。 -->
+        <!-- 快捷设置磁贴：android:permission必须为BIND_QUICK_SETTINGS_TILE（供SystemUI绑定服务；
+             声明错误时SystemUI会静默忽略该磁贴）。三个磁贴在开机向导完成后由
+             rro/Gaokun3SystemUIQsOverlay自动追加至控制中心末尾，每用户仅添加一次。 -->
         <service
             android:name="com.huawei.gaokun3.parts.KeyboardTileService"
             android:exported="true"
@@ -306,7 +282,7 @@
             </intent-filter>
         </service>
 
-        <!-- 防误触磁贴，注意事项同上面键盘磁贴。类名沿用TouchModeTileService，见类顶部。 -->
+        <!-- 防误触磁贴，权限与自动添加约束同上；类名沿用TouchModeTileService（见类注释）。 -->
         <service
             android:name="com.huawei.gaokun3.parts.TouchModeTileService"
             android:exported="true"
@@ -318,7 +294,7 @@
             </intent-filter>
         </service>
 
-        <!-- 桌面模式磁贴，注意事项同上面键盘磁贴。 -->
+        <!-- 桌面模式磁贴，权限与自动添加约束同上。 -->
         <service
             android:name="com.huawei.gaokun3.parts.DesktopModeTileService"
             android:exported="true"
@@ -330,37 +306,36 @@
             </intent-filter>
         </service>
 
-        <!-- USB-C 口（port0）的反向供电提示：读 USB 端口 HAL 设的 vendor.gaokun3.usbrole.reversed，亮屏时每 3 秒看一次。
-             两个都写全限定类名（理由同上面的 activity）；不导出 —— 只有本应用自己（与系统同一个 uid）会启动它。 -->
-        <!-- directBootAware：锁屏解锁之前（LOCKED_BOOT_COMPLETED）就要能跑，见 BootReceiver 顶部（2026-10-05）。 -->
+        <!-- USB-C口（port0）反向供电提示：轮询USB端口HAL设置的vendor.gaokun3.usbrole.reversed。
+             directBootAware确保解锁前（LOCKED_BOOT_COMPLETED）即可启动；不导出，仅由本应用启动。 -->
         <service
             android:name="com.huawei.gaokun3.parts.UsbPortNotifier"
             android:directBootAware="true"
             android:exported="false" />
 
-        <!-- 手写笔的未配对提示、笔尖松动提示与吸附时的电量小窗：读 gk3pend 设的 vendor.gaokun3.pen_*，亮屏时每 0.5 秒看一次。 -->
+        <!-- 手写笔通知与吸附电量弹窗：亮屏时每0.5秒轮询gk3pend设置的vendor.gaokun3.pen_*属性。 -->
         <service
             android:name="com.huawei.gaokun3.parts.StylusNotifier"
             android:directBootAware="true"
             android:exported="false" />
 
-        <!-- 统一启动入口的通知（2026-10-05，S9）：读 boot_control HAL 设的 vendor.gaokun3.bootentry.*，
-             入口回落到旧槽（fallback）/ 绕过入口开机（bypassed）等。只在开机后跑一次，见类顶部。 -->
+        <!-- 统一启动入口通知：开机后读取boot_control HAL设置的vendor.gaokun3.bootentry.*，
+             处理回退、绕过等事件后自行退出（见类注释）。 -->
         <service
             android:name="com.huawei.gaokun3.parts.BootEntryNotifier"
             android:directBootAware="true"
             android:exported="false" />
 
-        <!-- 键盘开关关着时，键盘盖拔下再插回仍保持关着（v1.0 DISP-15 / HW-11，2026-10-05），见类顶部。
-             directBootAware：解锁之前（锁屏输密码时）插回键盘，也要按开关的状态处理。 -->
+        <!-- 磁吸键盘热插拔监听：键盘开关关闭时，拔插键盘盖后重新应用禁用状态；
+             directBootAware保证解锁前插回键盘同样受控。 -->
         <service
             android:name="com.huawei.gaokun3.parts.KeyboardReplugWatcher"
             android:directBootAware="true"
             android:exported="false" />
 
-        <!-- BOOT_COMPLETED / LOCKED_BOOT_COMPLETED 都是系统（uid 1000）发的受保护广播；本应用也是 uid 1000，不导出照样收得到。
-             ★ 2026-10-05 起 directBootAware 并收 LOCKED_BOOT_COMPLETED：有锁屏密码时，BOOT_COMPLETED 要等第一次
-               解锁才发，解锁之前两个通知服务都起不来（TODO 里记过）。两个动作都要权限 RECEIVE_BOOT_COMPLETED（上面已声明）。 -->
+        <!-- BOOT_COMPLETED与LOCKED_BOOT_COMPLETED均为系统受保护广播，本应用以system UID运行，
+             不导出亦可接收。声明directBootAware并监听LOCKED_BOOT_COMPLETED，使设锁屏密码时
+             在首次解锁前即可启动后台服务（两者均受RECEIVE_BOOT_COMPLETED保护）。 -->
         <receiver
             android:name="com.huawei.gaokun3.parts.BootReceiver"
             android:directBootAware="true"
@@ -371,9 +346,9 @@
             </intent-filter>
         </receiver>
 
-        <!-- 启动选项（统一启动入口 S15，2026-10-05）：重启到 Windows / 默认系统 / 重启到引导菜单，注入「系统」页。
-             ★ 缺省 enabled="false"：只有 HAL 报了可用的项（vendor.gaokun3.bootentry.windows / .menu = 1）时，
-               BootEntryNotifier 才启用它 —— 纯 Android、分派关着的机器上设置里看不到这一页。 -->
+        <!-- 启动选项：注入“系统”页，提供重启到Windows、默认启动系统与重启到引导菜单。
+             默认enabled="false"，仅当HAL报告存在可用项（vendor.gaokun3.bootentry.windows或.menu为1）时
+             由BootEntryNotifier启用，纯Android设备上不显示此入口。 -->
         <activity
             android:name="com.huawei.gaokun3.parts.BootOptionsActivity"
             android:enabled="false"

@@ -1,28 +1,18 @@
 /*
- * 统一启动入口（gk3boot.efi）的通知（tools/gk3boot/README.md）。
+ * 统一启动入口（gk3boot.efi）状态通知（参见tools/gk3boot/README.md）。
  *
- * 数据全来自 boot_control HAL 的开机完成线程（device/huawei/gaokun3/boot_control/Gk3Boot.cpp）设的
- * vendor.gaokun3.bootentry.*（vendor_gaokun3_prop，sepolicy 给了 system_app 读）：
- *   .done      本次开机的令牌；HAL 最后写它 ⇒ 有值 = 其余几项都已就绪
- *   .notify    要通知的事件，逗号分隔（fallback / intent_dropped / default_reset / loader_replaced）。
- *              HAL 取的是 GK3 事件环里【没通知过】的那几条、并当场置"已通知" ⇒ 同一件事只会出现在一次开机里。
- *              其余事件（bcb_dropped、wipe_failed、bootloop等）只记在事件环和logcat里，原因见HAL的Interesting()。
- *              HAL只把上面四种放进.notify，认不出的事件这里也不通知
- *   .bypassed  1 = 入口已部署、这次开机却没经过它
+ * 读取boot_control HAL（boot_control/Gk3Boot.cpp）在开机完成后导出的vendor.gaokun3.bootentry.*
+ * 属性（vendor_gaokun3_prop，sepolicy允许system_app读取）：
+ * - .done：本次开机令牌，由HAL最后写入，非空表示其余属性均已就绪。
+ * - .notify：逗号分隔的待通知事件（fallback/intent_dropped/default_reset/loader_replaced），
+ *   HAL从事件环提取未通知项并随即标记已通知；未识别事件仅保留在logcat中，不发送通知。
+ * - .bypassed：为1表示启动入口已部署，但本次开机未经过该入口。
  *
- * ★ 开机后轮询 .done（每 2 秒，最多 10 分钟）而不是一直挂着：HAL 只在 sys.boot_completed=1 之后干一次活，
- *   做完就不会再变；属性回调又收不到 vendor 侧 setprop（UsbPortNotifier 顶部有出处）。
- * ★ 去重：处理过的令牌记在【设备加密】存储（createDeviceProtectedStorageContext）里 —— 本服务在锁屏解锁之前
- *   （LOCKED_BOOT_COMPLETED）就会被拉起，那时凭据加密的存储还打不开；同一次开机里服务被杀重启、或解锁后
- *   BOOT_COMPLETED 再拉一次，都不会重复弹。
- *
- * ★ S15（双系统，2026-10-05）：intent_dropped / default_reset / loader_replaced 各有一条专门的通知；另外按
- *   vendor.gaokun3.bootentry.windows / .menu 启用或停用设置里的「启动选项」页（BootOptionsActivity）。
- *
- * 判据（⬜ 未编译、未上机）：
- *   · 人为造一条：adb root 后 setprop vendor.gaokun3.bootentry.notify fallback、再 setprop …done test1，
- *     然后 am startservice -n com.huawei.gaokun3.parts/.BootEntryNotifier → 通知栏出现"系统更新失败"；
- *   · E8（真 OTA 回滚演练）回到旧槽后、锁屏解锁之前通知就在。
+ * 轮询策略：HAL仅在sys.boot_completed=1后执行一次，且SystemProperties回调不响应vendor侧
+ * setprop（见UsbPortNotifier），因此开机后每2秒轮询.done（最长10分钟），完成后即自行退出。
+ * 去重存储：已处理令牌保存在设备加密存储（createDeviceProtectedStorageContext）中，以便在
+ * 锁屏解锁前（LOCKED_BOOT_COMPLETED）即可读写，并防止服务重启或BOOT_COMPLETED再次触发时重复通知。
+ * 此外，本服务根据vendor.gaokun3.bootentry.windows与.menu控制BootOptionsActivity的启用状态。
  */
 package com.huawei.gaokun3.parts;
 
@@ -54,7 +44,7 @@ public class BootEntryNotifier extends Service {
     private static final String CHANNEL = "boot_entry";
     private static final int ID_FALLBACK = 11;
     private static final int ID_BYPASSED = 14;
-    // S15 双系统
+    // 双系统相关事件
     private static final int ID_INTENT_DROPPED = 15;
     private static final int ID_DEFAULT_RESET = 16;
     private static final int ID_LOADER_REPLACED = 17;
@@ -63,7 +53,7 @@ public class BootEntryNotifier extends Service {
     private static final String KEY_HANDLED = "handled_token";
 
     private static final long POLL_MS = 2000;
-    /** HAL 在开机完成后几秒内就写 .done；10 分钟还没有 = HAL 没跑到那一步（老 vendor / 崩了），不再等。 */
+    /** HAL通常在开机完成后数秒内写入.done；超过10分钟仍为空则放弃本次轮询。 */
     private static final long GIVE_UP_MS = 10 * 60 * 1000;
 
     private final Handler mHandler = new Handler(Looper.getMainLooper());
@@ -93,7 +83,7 @@ public class BootEntryNotifier extends Service {
             mStartedAt = SystemClock.elapsedRealtime();
             mHandler.post(mPoll);
         }
-        // 被杀了不必重启：解锁后的 BOOT_COMPLETED 会再拉一次，令牌去重保证不重复弹
+        // 被回收后无需自动重启：解锁后的BOOT_COMPLETED会再次启动服务，令牌去重可避免重复通知。
         return START_NOT_STICKY;
     }
 
@@ -114,7 +104,7 @@ public class BootEntryNotifier extends Service {
     }
 
     private SharedPreferences prefs() {
-        // 设备加密存储：锁屏解锁之前就能读写（见文件头）
+        // 使用设备加密存储，确保锁屏解锁前可正常读写。
         return createDeviceProtectedStorageContext().getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
@@ -122,7 +112,7 @@ public class BootEntryNotifier extends Service {
         updateBootOptions();
         SharedPreferences p = prefs();
         if (token.equals(p.getString(KEY_HANDLED, ""))) {
-            return;   // 这次开机已经处理过
+            return;   // 本次开机已处理
         }
         String notify = SystemProperties.get(PROP_NOTIFY, "");
         boolean bypassed = "1".equals(SystemProperties.get(PROP_BYPASSED, ""));
@@ -139,34 +129,34 @@ public class BootEntryNotifier extends Service {
             if ("fallback".equals(ev)) {
                 post(nm, ID_FALLBACK, getString(R.string.boot_entry_fallback_title),
                         getString(R.string.boot_entry_fallback_text));
-            } else if ("intent_dropped".equals(ev)) {   // S15：入口作废了"重启到 Windows" / 关机进 Windows / 设默认
+            } else if ("intent_dropped".equals(ev)) {   // 启动入口作废了一次性跳转或默认系统变更意图
                 post(nm, ID_INTENT_DROPPED, getString(R.string.boot_entry_intent_dropped_title),
                         getString(R.string.boot_entry_intent_dropped_text));
-            } else if ("default_reset".equals(ev)) {    // S15：不合法的 LoaderEntryDefault 被入口删了
+            } else if ("default_reset".equals(ev)) {    // 启动入口清除了非法的LoaderEntryDefault
                 post(nm, ID_DEFAULT_RESET, getString(R.string.boot_entry_default_reset_title),
                         getString(R.string.boot_entry_default_reset_text));
-            } else if ("loader_replaced".equals(ev)) {  // S15：Windows 换掉了回落路径上的 systemd-boot（只通知）
+            } else if ("loader_replaced".equals(ev)) {  // Windows覆盖了默认引导路径上的systemd-boot
                 post(nm, ID_LOADER_REPLACED, getString(R.string.boot_entry_loader_replaced_title),
                         getString(R.string.boot_entry_loader_replaced_text));
             }
-            // 认不出的事件不通知：notify原值已在上面的logcat里
+            // 未识别事件不发送通知，原始notify值已输出至logcat
         }
         if (bypassed) {
             post(nm, ID_BYPASSED, getString(R.string.boot_entry_bypassed_title),
                     getString(R.string.boot_entry_bypassed_text));
         }
-        // commit 而不是 apply：紧接着就 stopSelf，进程可能随即被回收
+        // 使用commit而非apply：随后立即调用stopSelf，避免异步写入未完成即被回收。
         p.edit().putString(KEY_HANDLED, token).commit();
     }
 
     /**
-     * S15：设置里的「启动选项」页（BootOptionsActivity，manifest 里缺省停用）只在 HAL 报了可用的项时启用。
-     * 每次开机按这一次 HAL 的结果对齐一次（不受令牌去重影响：解锁后再拉一次也只是同一个结果）。
+     * 仅当HAL报告存在可用项时启用“启动选项”页（BootOptionsActivity在manifest中默认停用）。
+     * 每次开机均同步一次状态，不受令牌去重影响。
      */
     private void updateBootOptions() {
         boolean want = BootOptionsActivity.anyAvailable();
         int state = want ? PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                : PackageManager.COMPONENT_ENABLED_STATE_DEFAULT;   // DEFAULT = manifest 里的 enabled="false"
+                : PackageManager.COMPONENT_ENABLED_STATE_DEFAULT;   // 恢复manifest中的enabled="false"
         ComponentName cn = new ComponentName(this, BootOptionsActivity.class);
         PackageManager pm = getPackageManager();
         if (pm.getComponentEnabledSetting(cn) != state) {

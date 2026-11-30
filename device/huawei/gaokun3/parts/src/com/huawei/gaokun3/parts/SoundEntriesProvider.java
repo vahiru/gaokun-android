@@ -1,5 +1,5 @@
 /*
- * 「设置 → 提示音和振动」里本设备注入的内容：「高级」分组标题，以及扬声器音效条目下方的当前选项。
+ * “设置→提示音和振动”中本设备注入的内容：“高级”分组标题，以及扬声器音效条目下方的当前选项。
  *
  * 分组：没有开关也没有点击动作的注入项，设置把它显示成带标题的分组（SettingsLib Tile.Type.GROUP）。
  * 扬声器音效（SpeakerFxDialogActivity）与麦克风降噪（NoiseSuppressionSettingsActivity）两个activity条目

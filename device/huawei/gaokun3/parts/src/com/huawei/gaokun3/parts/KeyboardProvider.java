@@ -1,17 +1,14 @@
 /*
- * 磁吸键盘开关，以开关条目的形式直接注入「设置 → 已连接的设备」，没有单独的页面。
+ * 磁吸键盘开关，以开关条目的形式直接注入“设置→已连接的设备”，没有单独的页面。
  *
- * 注入方式与性能模式相同（PerformanceModeProvider）：设置在「已连接的设备」页的分类里查到这个
- * provider，按getMetaData()显示标题、说明和图标，开关的状态和切换经isSwitchChecked() /
- * onSwitchCheckedChanged()读写。provider受WRITE_SECURE_SETTINGS保护，只有设置等系统组件能调用。
+ * 注入方式同PerformanceModeProvider，受WRITE_SECURE_SETTINGS保护。
+ * 写入persist.sys.gaokun3.keyboard（"1"或"0"），由etc/keyboard.rc触发
+ * /vendor/bin/gaokun3-keyboard.sh修改内核/sys/class/input/inputN/inhibited。
+ * 应用即使运行于system UID也不应直接持有/sys/class/input写权限，经init中转符合安全模型。
+ * 属性未设置时按开启处理，与init一致，避免配置异常时禁用唯一输入设备。
  *
- * 只做一件事：把persist.sys.gaokun3.keyboard设成"1"或"0"。真正动硬件的是init触发器
- * （etc/keyboard.rc）和/vendor/bin/gaokun3-keyboard.sh，它写内核的/sys/class/input/inputN/inhibited。
- * 应用即使是system uid也不该有写/sys/class/input的权限，经init改是Android里做这件事的标准通路。
- * 属性没设过按开启显示，与init一致：默认偏向键盘可用，写坏了也不至于锁死唯一的输入设备。
- *
- * 控制中心的磁贴（KeyboardTileService）和「MateBook E Go设置」页（DeviceSettingsActivity）改的是同一个属性，
- * 改完通知设置刷新这个开关。
+ * 控制中心磁贴（KeyboardTileService）与“MateBook E Go设置”页（DeviceSettingsActivity）共享此属性，
+ * 修改后通知设置刷新。
  */
 package com.huawei.gaokun3.parts;
 

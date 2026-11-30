@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 启动选项（统一启动入口 S15）。哪一项显示由 BootOptionsActivity 按 HAL 导出的属性决定。 -->
+<!-- 启动选项页布局，各条目可见性由BootOptionsActivity根据HAL导出的属性动态控制。 -->
 <PreferenceScreen xmlns:android="http://schemas.android.com/apk/res/android">
     <Preference
         android:key="boot_to_windows"

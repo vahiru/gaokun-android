@@ -6,8 +6,8 @@
  * 设备overlay中的config_desktopFirstFollowsUserSetting打开这一行为。键名与补丁中的
  * DESKTOP_FIRST_ON_DEFAULT_DISPLAY一致，改名时两边一起改。
  *
- * 「MateBook E Go设置」页的开关与控制中心的磁贴（DesktopModeTileService）都改这一项；
- * 两个入口都直接读取设置，不需要互相通知。
+ * “MateBook E Go设置”页的开关与控制中心的磁贴（DesktopModeTileService）均读写此项，
+ * 两处入口直接读取设置，无需互相通知。
  */
 package com.huawei.gaokun3.parts;
 
