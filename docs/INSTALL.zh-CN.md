@@ -170,13 +170,19 @@ Live安装器启动时通常会把安装文件全部读入内存，此后可以�
 本系统不在Google的认证设备名单中，Play商店会提示"此设备未经Play保护机制认证"，部分应用在登记之前会拒绝安装。登记是免费的，每台设备只需要做一次：
 
 1. 在平板上登录Google账号。
-2. 读取设备的Android ID。先在电脑上运行`adb devices`获取设备序列号，再通过本仓库中的脚本读取：
+2. 读取设备的Android ID。通过USB或无线调试连接平板后，在电脑上运行本仓库中的脚本（Windows PowerShell或Linux/macOS终端任选其一）：
 
    ```sh
-   bash scripts/google/gsf-android-id.sh <设备序列号>
+   # Linux / macOS / Git Bash
+   bash scripts/google/gsf-android-id.sh
    ```
 
-   （请务必传入`adb devices`显示的设备序列号；不传参数时脚本会默认尝试连接`gaokun3`。）这个ID存放在Google Play服务的私有目录中，读取需要root权限。请先安装ReSukiSU管理器，为Shell授予root权限，脚本会自动使用它。adb的设置方法见[常见问题](FAQ.zh-CN.md)。
+   ```powershell
+   # Windows PowerShell
+   powershell -ExecutionPolicy Bypass -File .\scripts\google\gsf-android-id.ps1
+   ```
+
+   如电脑同时连接了多台adb设备，请先运行`adb devices`查看设备序列号，并将其作为参数传入脚本。这个ID存放在Google Play服务的私有目录中，读取需要root权限。请先安装ReSukiSU管理器，为Shell授予root权限，脚本会自动使用它。adb的设置方法见[常见问题](FAQ.zh-CN.md)。
 3. 用同一个Google账号打开<https://www.google.com/android/uncertified/>，填入这个ID并登记。
 4. 等待几分钟，然后清除Google Play商店的存储数据（也可以运行`adb shell pm clear com.android.vending`）。
 

@@ -170,13 +170,19 @@ The first boot takes about two to three minutes. Then follow the setup wizard; n
 This system is not on Google's list of certified devices, so the Play Store shows "This device isn't Play Protect certified", and some apps refuse to install until the device is registered. Registering is free and only needs to be done once per device:
 
 1. Sign in to your Google account on the tablet.
-2. Read the device's Android ID. First run `adb devices` on your computer to find the device serial number, then run the script from this repository:
+2. Read the device's Android ID. After connecting the tablet over USB or wireless debugging, run the script from this repository on your computer (either in Windows PowerShell or a Linux/macOS shell):
 
    ```sh
-   bash scripts/google/gsf-android-id.sh <adb-serial>
+   # Linux / macOS / Git Bash
+   bash scripts/google/gsf-android-id.sh
    ```
 
-   (Be sure to pass the serial number shown by `adb devices`; without arguments, the script defaults to `gaokun3`.) The ID is stored in Google Play services' private directory, so reading it needs root. Install the ReSukiSU manager first and grant root to Shell; the script uses it automatically. For setting up adb, see the [FAQ](FAQ.md).
+   ```powershell
+   # Windows PowerShell
+   powershell -ExecutionPolicy Bypass -File .\scripts\google\gsf-android-id.ps1
+   ```
+
+   If multiple adb devices are connected, run `adb devices` first and pass the tablet's serial number as an argument to the script. The ID is stored in Google Play services' private directory, so reading it needs root. Install the ReSukiSU manager first and grant root to Shell; the script uses it automatically. For setting up adb, see the [FAQ](FAQ.md).
 3. With the same Google account, open <https://www.google.com/android/uncertified/>, enter the ID and register it.
 4. Wait a few minutes, then clear the Google Play Store's storage (or run `adb shell pm clear com.android.vending`).
 
