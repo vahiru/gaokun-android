@@ -1,38 +1,12 @@
-# 音频 HAL 域：扬声器增强试验功能（PR #7，effects/gaokun_effect.cpp）要读 vendor_gaokun3_prop。
-#
-# 域从哪来：effect 库被 android.hardware.audio.effect.service-aidl.example dlopen，
-#   那个服务在 APEX com.android.hardware.audio 里，APEX 的 file_contexts 把它标成
-#   hal_audio_default_exec（hardware/interfaces/audio/aidl/default/apex/
-#   com.android.hardware.audio/file_contexts:4，crDroid 16.0；17.0 同一行未变，2026-10-25 核对）⇒ 域是 hal_audio_default。
-#
-# 读的是这几样，都在 vendor_gaokun3_prop 下（property_contexts）：
-#   * vendor.gaokun3.histen.on          总开关的镜像（etc/histen.rc 从 persist.sys.gaokun3.histen 抄过来）
-#   * vendor.gaokun3.speakerfx.engine   处理方式的镜像（同一个 rc 从 persist.sys.gaokun3.speakerfx.engine 抄）
-#   * persist.vendor.gaokun3.histen.*   调参旋钮（root setprop）
-#   * persist.vendor.gaokun3.speakerfx.* 低音处理的旋钮。speakerfx（speakerfx/）由核心音频 HAL dlopen，
-#     同一个 APEX、同一个域，读的也是这一条 get_prop
-#   PR 原版的旋钮叫 persist.gaokun3.histen.*，落在 default_prop（system_internal_prop，
-#   public/property.te:279）⇒ private/property.te:179-184 让 vendor 域【永远】读不到。
+# 音频HAL域权限扩展。
+# 核心音频HAL与effect HAL均位于com.android.hardware.audio APEX中并标为hal_audio_default_exec，共同运行于hal_audio_default域。
+
+# 读取扬声器增强与低音处理属性（effects/gaokun_effect.cpp与speakerfx/）：
+# 包括vendor.gaokun3.histen.on、vendor.gaokun3.speakerfx.engine及persist.vendor.gaokun3.{histen,speakerfx}.*。
+# 注意：在兼容属性模式下，system/sepolicy/private/property.te禁止非coredomain读取core_property_type（如system_prop），
+# 因此由etc/histen.rc经vendor_init将persist.sys.gaokun3.*镜像至vendor_gaokun3_prop供本域读取。
 get_prop(hal_audio_default, vendor_gaokun3_prop)
-#
-# ⚠️★ 曾经这里还有一条 get_prop(hal_audio_default, system_prop)，想直接读 Parts 写的
-#    persist.sys.gaokun3.histen。**它编不过去**，2026-09-26 构建机实测（sepolicy_neverallows）：
-#      neverallow on line 291 of system/sepolicy/private/property.te
-#        violated by allow hal_audio_default system_prop:file { read open };
-#    system_prop 是 core_property_type（private/property.te:157），compatible_property_only 里
-#    那条 neverallow 禁止一切非 coredomain 读 core_property_type。
-#    ★ 我审阅时"system_public 就能读"的推理漏了这一条 —— 和 vendor_gaokun3_props.te 顶上
-#      那次一样，neverallow 读漏了，只有编译器能证伪（permissive 下实机永远不报）。
-#
-# ✅ dlopen /vendor/lib64/soundfx/ 下的两个库：v0.7.0 验收（B2，patches/android/hardware-interfaces/0005）引擎加载成功；
-#    hal_audio_default 对 vendor_file 的 execute / map 核心策略现成（policy-query ALLOW）。
 
-# ── 核心音频 HAL ↔ effect HAL 的 binder 调用（同一个域）──────────────────────────
-# 证据：v0.7.0 验收（重编候选版 1790605865）录音期间
-#   `avc: denied { call } scontext=u:r:hal_audio_default tcontext=u:r:hal_audio_default tclass=binder`
-# 两个服务都在 com.android.hardware.audio APEX 里、都标 hal_audio_default_exec，同一个域。
-# 核心策略只有 binder_call(hal_audio_client, hal_audio_server) 与反向（private/hal_audio.te:2-3），
-# 这个域不是 hal_audio 的客户端 ⇒ 域内自调用没有规则放行。设备上 policy-query：call / transfer 都 DENY。
-# 没有 neverallow 管 vendor 域调自己（domain.te:696-697 只管 init / vendor_init）。
+# 允许核心音频HAL与effect HAL在同一域内互相发起binder调用。
+# 核心策略仅定义了hal_audio_client与hal_audio_server之间的binder_call，未覆盖hal_audio_default的域内自调用。
 binder_call(hal_audio_default, hal_audio_default)
-

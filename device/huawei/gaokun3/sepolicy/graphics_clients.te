@@ -1,23 +1,11 @@
-# 跑 GPU 的系统进程 / 应用里，mesa 探测 vendor.mesa.* 覆盖属性（2026-09-27，#126）。
+# 静音图形客户端与相机服务对未配置的vendor_default_prop属性的探测拒绝。
 #
-# 证据：surfaceflinger / bootanim / system_app / platform_app 各
-#   `vendor_default_prop:file { open getattr map }`
-# vulkan.freedreno.so 里的 os_get_option() 在 Android 上把每个环境变量名拼成
-# "debug.mesa.<名>" 和 "vendor.mesa.<名>" 各查一次属性（strings 可见 "mesa." / "vendor."）；
-# 后者落在 vendor_default_prop。本机从没设过任何 vendor.mesa.*，所以查不到就是正确结果。
-#
-# 为什么是 dontaudit 而不是 allow：coredomain 读 vendor 的非 public 属性被
-# private/property.te 的 neverallow 禁死，写 allow 构建就过不去；而这里也【不需要】放行。
-# appdomain 包括游戏（turnip 在应用进程里跑，同样会探测）。
-# ⚠️ 代价：以后这些主体真读某个 vendor_default_prop 属性时也看不到 denial。
-#    真要给它们读 vendor 属性，正路本来就是给那个属性单独定 vendor_public 类型，不会走这里。
+# Mesa（vulkan.freedreno.so）的os_get_option会为每个配置项依次探测debug.mesa.*与vendor.mesa.*，
+# 后者落入vendor_default_prop。本机未配置任何vendor.mesa.*，且coredomain受neverallow禁止读取非public vendor属性，
+# 读取失败即符合预期，静音即可；若未来确需向这些域开放特定vendor属性，应另建vendor_public_prop类型。
 dontaudit { surfaceflinger bootanim appdomain } vendor_default_prop:file { read open getattr map };
-# system_server 同理（2026-09-30，#129 第一次真 enforcing 开机）：HWUI 的 GrallocUploadThread 与解锁时的
-#   binder 线程各一批约 50 次 `system_server vendor_default_prop:file read`（= mesa 每个选项查一次）。
-#   解锁、界面一切正常。permissive 普查里只露一次（去重），所以之前没进这张名单。
 dontaudit system_server vendor_default_prop:file { read open getattr map };
 
-# cameraserver 同理只静音（2026-09-29 第七轮）：每次连相机读 persist.vendor.camera.privapp.list
-# （frameworks/av 的 CameraService），这个名字在核心 property_contexts 里落到 vendor_default_prop，
-# 本机没设过它 ⇒ 读不到就是正确结果（默认空列表）。enforcing 试跑里相机前后全过。
+# CameraService（cameraserver）在连接相机时会读取persist.vendor.camera.privapp.list（默认落入vendor_default_prop）。
+# 本机未配置该属性，读取失败即采用默认空列表，静音处理。
 dontaudit cameraserver vendor_default_prop:file { read open getattr map };

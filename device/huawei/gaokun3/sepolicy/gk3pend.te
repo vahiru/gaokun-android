@@ -1,33 +1,29 @@
-# 手写笔（M-Pencil）守护进程 gk3pend（stylus/，说明见 docs/dev/stylus.md）。
+# 手写笔（M-Pencil）守护进程gk3pend（stylus/，详见docs/dev/stylus.md）。
 type gk3pend, domain;
 type gk3pend_exec, exec_type, vendor_file_type, file_type;
 init_daemon_domain(gk3pend)
 
-# 触摸从片的帧（read / poll）；写回的是笔在用时的唤醒提示，以及电量与充电状态
+# 读写/dev/gk3_pen：读取触摸从片帧，写回唤醒提示及电量/充电状态。
 allow gk3pend gaokun3_pen_device:chr_file rw_file_perms;
 
-# 压感：逐个打开 /dev/hidraw*，按报告描述符（HIDIOCGRDESC）认出笔 MCU 接口 0
+# 压感采集：遍历/dev/hidraw*，按报告描述符（HIDIOCGRDESC）识别笔MCU接口0。
 allow gk3pend hidraw_device:chr_file rw_file_perms;
 
-# 合成的触控笔
+# 通过uhid注册虚拟触控笔输入设备。
 allow gk3pend uhid_device:chr_file rw_file_perms;
 
-# 侧边双击与电量：逐个打开 /dev/bus/usb/*/* 认出笔 MCU（12d1:10b8），
-# 再经 usbfs 认领接口 1、提交 bulk URB
+# 侧边双击与电量：遍历/dev/bus/usb/*/*识别笔MCU（12d1:10b8），经usbfs认领接口1并提交bulk URB。
 allow gk3pend usb_device:dir r_dir_perms;
 allow gk3pend usb_device:chr_file rw_file_perms;
 
-# 设备树里面板的 compatible（/sys/firmware/devicetree/base/...，标签 sysfs）：
-# 按面板选列间距表。只读这一个文件，不需要别的 sysfs。
+# 只读设备树中面板的compatible（/sys/firmware/devicetree/base/...）以按面板选择列间距表。
 allow gk3pend sysfs:file r_file_perms;
 
-# 读：设置页的平滑强度、侧边双击和断开连接请求，init 从 persist.sys.gaokun3.pen_* 与 sys.gaokun3.pen_unpair 转写的 vendor.gaokun3.pen_*（stylus/gk3pend.rc）。
-# 写：vendor.gaokun3.pen_unpaired / pen_paired / pen_docked / pen_nib_loose，供 Parts 的 StylusNotifier 发未配对提示和笔尖松动提示、弹出电量小窗；
-# vendor.gaokun3.pen_conn，供手写笔设置页显示已连接的笔。
+# 读取由init从persist.sys.gaokun3.pen_*与sys.gaokun3.pen_unpair镜像的vendor.gaokun3.pen_*配置；
+# 写入vendor.gaokun3.pen_{unpaired,paired,docked,nib_loose,conn}供Parts通知与设置页读取。
 set_prop(gk3pend, vendor_gaokun3_prop)
 
-# stdio_to_kmsg（stylus/gk3pend.rc）：日志写进 /dev/kmsg_debug，只有 userdebug / eng 有这个节点。
-# init 以只写（不带 O_APPEND）打开后传给 gk3pend，exec 时按 write 检查，没有 write 就会被换成 /dev/null。
+# userdebug/eng构建下通过stdio_to_kmsg将日志输出至/dev/kmsg_debug（init以只写不带O_APPEND打开并继承给gk3pend）。
 userdebug_or_eng(`
   allow gk3pend kmsg_debug_device:chr_file { write getattr };
 ')
