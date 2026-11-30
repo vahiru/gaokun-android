@@ -1,25 +1,13 @@
 # init.gaokun3.rc -- Huawei MateBook E Go (sc8280xp)
 
-# ⓘ 2026-09-29 删掉了 `on early-init` 里的 `write /proc/sys/kernel/printk "7 4 1 7"`：
-#   vendor_init 对 /proc/sys/kernel/printk（通用 proc 类型）没有 write，enforcing 下每次开机一条 denial；
-#   而内核配置本来就是这个值（CONFIG_CONSOLE_LOGLEVEL_DEFAULT=7、MESSAGE_LOGLEVEL_DEFAULT=4，
-#   设备 /proc/config.gz 实查），这一行一直是空操作。要改就改内核 cmdline 的 loglevel=。
-
-# ═════════ s2idle 休眠总开关 ═════════
-# a600000.usb（port0）在 device 角色下挂起曾经会整板复位且不留日志：combo PHY 退出时关掉了 vreg_l9d，
-# 它在这份 DT 里只有这一个用户，dwc3 随即失败（#27、#52）。DT 让 vreg_l9d 常开（patches/kernel/dts/0014）后，
-# port0 在 device、host 两种角色下都可以挂起，息屏时不再切换角色。说明见 docs/dev/deep-sleep.md 的 USB 一节。
-#
-# 挂起由两把 wakelock 把关：
-#   - gaokun3_nosuspend（本文件）：总开关。allow_suspend=1 时放开，=0 时拿回。
-#   - gaokun3_usbhost（USB 端口 HAL，usb/Usb.cpp 开头）：主机枚举了平板时持有，拔线后放开。
-#
-# ⚠️ 排查用的副作用：持有 wakelock 时读 /sys/power/wakeup_count 会永久阻塞（cat 挂死 120s）。
-#   Android 的 SystemSuspend 正是卡在这一读上，所以持锁期间 /sys/power/suspend_stats/success 恒为 0，
-#   这不代表挂起坏了。别在探测脚本里 cat 这个节点。
-#
-# ⚠️ 必须是 `on init` 而不是 `on early-init`：早期 sysfs 还没挂好，early-init 写入会静默失败。
-# 开机先上锁：属性触发器要等 property_service 起来才跑，那之前不许睡。
+# s2idle休眠开关与wakelock管理（详见docs/dev/deep-sleep.md）。
+# 设备树保持vreg_l9d常开（patches/kernel/dts/0014）后，port0在device与host模式下均可挂起。
+# 挂起由两把wakelock控制：
+#   - gaokun3_nosuspend（本文件）：总开关，受persist.vendor.gaokun3.allow_suspend控制
+#   - gaokun3_usbhost（USB端口HAL，usb/Usb.cpp）：主机枚举平板期间持有，断开后释放
+# 注意：持有wakelock期间读取/sys/power/wakeup_count会阻塞（SystemSuspend亦等待于此，
+# /sys/power/suspend_stats/success保持为0属正常现象）。
+# 须在on init（而非sysfs未挂载的early-init）加锁，待property_service加载持久属性后再由触发器放行。
 on init
     write /sys/power/wake_lock gaokun3_nosuspend
     # 游戏是否在前台（power/powerhint.json的GameActive节点，Power HAL按框架的GAME模式设置）。
@@ -27,96 +15,53 @@ on init
     # 触发器从开机起就有确定的值可比。
     setprop vendor.gaokun3.game 0
 
-# 总开关，device.mk 的默认值是 1；属性名用 vendor 前缀的理由见 device.mk。
-# 设成 0 的机器：=1 的触发器开机时可能先按镜像默认值跑一次（持久属性加载得比属性触发器晚），
-# 持久值 0 加载后 =0 的触发器再把锁拿回来。运行中改动两个方向都立即生效。
+# 休眠总开关（device.mk默认1；若持久值为0，开机时可能先按默认值释放再由持久值重新加锁）。
 on property:persist.vendor.gaokun3.allow_suspend=1
     write /sys/power/wake_unlock gaokun3_nosuspend
 
 on property:persist.vendor.gaokun3.allow_suspend=0
     write /sys/power/wake_lock gaokun3_nosuspend
 
-# ── 待机开关属性镜像：system 属性 → vendor 属性 ───────────────
-# persist.sys.gaokun3.allow_suspend（system_prop，private/property_contexts:77）镜像到
-# persist.vendor.gaokun3.allow_suspend：触发条件由 init 自己求值（vendor rc 里 persist.sys.* 的触发器要
-# vendor_init 能读 system_prop 才不被丢 —— sepolicy/vendor_init.te:16 已经给了），动作在 vendor_init 里
-# setprop（set_prop(vendor_init, vendor_gaokun3_prop)，sepolicy/vendor_gaokun3_props.te:63）。
-# ★ 用两条【字面值】而不是 ${persist.sys.gaokun3.allow_suspend} 展开：只认 0 / 1，别的值（写坏了）一律不动。
-# ★ 镜像目标本身就是 persist 属性，所以【不做开机重放】：没设过 persist.sys 的机器
-#   完全按原来的 persist.vendor 值走；设过之后两边相同。
-# 生效时机：两个方向都立即生效（见上面两条触发器）。
+# 将system属性persist.sys.gaokun3.allow_suspend镜像至vendor属性（仅接受字面值0与1）。
+# 依赖vendor_init对system_prop的读权限（sepolicy/vendor_init.te）及对vendor_gaokun3_prop的写权限
+# （sepolicy/vendor_gaokun3_props.te）。目标本身为persist属性，无需开机重放。
 on property:persist.sys.gaokun3.allow_suspend=1
     setprop persist.vendor.gaokun3.allow_suspend 1
 
 on property:persist.sys.gaokun3.allow_suspend=0
     setprop persist.vendor.gaokun3.allow_suspend 0
 
-# Kernel release reported to apps (patches/kernel/core/0008, Settings → System → Kernel version spoofing).
+# Kernel release reported to apps (patches/kernel/core/0008, Settings -> System -> Kernel version spoofing).
 # load-bpf-programs is the first trigger after post-fs-data loads the persist props, and it
 # runs before zygote-start, so no app ever sees another value. Unset or off: apps see the real
 # release. A value the kernel refuses fails the write and has the same result.
 on load-bpf-programs && property:persist.sys.gaokun3.app_kernel_custom=1 && property:persist.sys.gaokun3.app_kernel_release=*
     write /proc/sys/kernel/app_osrelease ${persist.sys.gaokun3.app_kernel_release}
 
-# ═══ 背光节点交给 lights HAL（它跑 system:system，不跑 root）═══
-# ⚠️ init 的 chown 不支持通配，所以这里写的是实际路径。它来自设备树里的 DSI
-#    节点地址 —— 换 DTB / 换面板就会变。HAL 那边是 glob 找的，写失败会在
-#    logcat 打 "写 .../brightness 失败（权限？看 init 里的 chown）"，
-#    照那条日志回来改这一行。
-# ✅ SELinux：这个节点已由 sepolicy/genfs_contexts 标成 sysfs_leds（设备 ls -LZ 实查），
-#    vendor_init 对它的 chown/chmod（setattr）核心策略现成。
 on boot
-    # LIVE-8：内核默认 DEFAULT_HUNG_TASK_TIMEOUT=120（kernel-config-android.sh），但 AOSP 的 init.rc:322（on init；A17 在 :336）
-    #   无条件写 0 把 khungtaskd 关了。这里（on boot，晚于 on init）写回 120：只告警不 panic（hung_task_panic 保持 0）。
-    #   不走 AOSP 的 ro.khungtask.enable：llkd.rc 那条路会顺带写 hung_task_panic 1 —— 一次误判就整机重启。
-    #   1.0.0-dev.3 实测：没有这一行时 /proc/sys/kernel/hung_task_timeout_secs = 0。
+    # AOSP init.rc在on init将hung_task_timeout_secs清零。此处恢复120秒（仅告警，
+    # hung_task_panic保持0）；不启用ro.khungtask.enable，因llkd.rc会同时置hung_task_panic=1。
     write /proc/sys/kernel/hung_task_timeout_secs 120
-    # PERF-6 第一步：background / system-background 两个 cpuset 限到 cpu0-3。
-    #   AOSP init.rc:364-398（on init；A17 在 :377-403，foreground_window 挪到了最后（:400-403，A16 也有它），同样 copy 成 0-7、这里不碰）只是把每个 cpuset 都 copy 成 /dev/cpuset/cpus（= 0-7），注释原话
-    #   "the device's init.rc must actually set the correct cpus" —— 本机从没设过，实机所有 cpuset 都是 0-7
-    #   （见 docs/dev/gaming.md）⇒ 后台任务和游戏抢同一批核。
-    #   cpu0-3 是 A78C（capacity-dmips-mhz 981，policy0 max 2438.4 MHz）、cpu4-7 是 X1C（1024，policy4 max 2688 MHz）：
-    #   refs/linux-v7.2-rc2/arch/arm64/boot/dts/qcom/sc8280xp.dtsi:49-226；频点见 overlay/…/xml/power_profile.xml 的注释。
-    #   两簇只差约 10%，所以只挪"后台"两档，foreground / top-app / restricted / camera-daemon 保持 0-7；
-    #   写法同构建树 device/linaro/dragonboard/init.common.rc:57-63（boot_completed 后 background 0、system-background 0-3）。
-    #   放在 on boot（晚于 init.rc 的 on init copy）：已经在这两个 cpuset 里的进程随 cpus 一起迁走，不怕时序。
-    #   SELinux：/dev/cpuset 是 cgroup 类型（refs/lineage-sepolicy/private/genfs_contexts:121），
-    #   vendor_init 有 cgroup:file w_file_perms（private/vendor_init.te:46）⇒ 不用加规则。
-    #   Power HAL（lineage-libperfmgr）按提示与默认值改频率上下限、top-app的uclamp下限与background、
-    #   foreground_window的uclamp上限，不改cpuset。
-    #   已上机核对（1.0.0-rc.4）：background、system-background为0-3，top-app、foreground为0-7，
-    #   后台进程的Cpus_allowed_list为0-3。⬜ 游戏帧率不低于改前（PERF-2的game-perf.sh对照一次）尚未实测。
+    # 将background与system-background cpuset限制在cpu0-3（A78C，2438.4MHz；cpu4-7为X1C，2688MHz），
+    # 其余cpuset保持0-7（AOSP init.rc在on init将所有cpuset设为0-7，由设备rc覆盖）。
+    # Power HAL仅调节频点与uclamp，不修改cpuset；vendor_init已具备cgroup文件写权限。
     write /dev/cpuset/background/cpus 0-3
     write /dev/cpuset/system-background/cpus 0-3
+    # 将DSI背光与CABC节点授权给system组，供lights HAL与LiveDisplay HAL（patches/kernel/drm/0022）写入。
+    # init的chown不支持通配符，若更换DTB或面板导致DSI路径变化须同步更新；
+    # 两节点已分别标注sysfs_leds与sysfs_livedisplay_tuneable（sepolicy/genfs_contexts）。
     chown system system /sys/class/backlight/ae96000.dsi.0/brightness
     chmod 0664 /sys/class/backlight/ae96000.dsi.0/brightness
-    # 面板CABC模式（patches/kernel/drm/0022），由LiveDisplay HAL写入（livedisplay/）。
-    # 节点标为sysfs_livedisplay_tuneable（sepolicy/genfs_contexts），vendor_init对它的setattr核心策略现成。
     chown system system /sys/class/backlight/ae96000.dsi.0/cabc
     chmod 0664 /sys/class/backlight/ae96000.dsi.0/cabc
 
-# ⚠️ 这里绝不能自己挂 binderfs —— AOSP 16 的 init.rc 已原生处理（A17 照旧：system/core/rootdir/init.rc:280-294）
-# （挂 /dev/binderfs + 建 /dev/binder 等符号链接）。
-# 再挂一次会创建【第二个】binderfs 实例盖在上面：每个 binderfs 挂载是
-# 独立的 binder context，servicemanager 注册在旧实例上，之后的客户端
-# 全落到新实例 —— "cannot find target node" 死循环，vdc 卡死启动。
-# （内核侧 CONFIG_ANDROID_BINDERFS=y 时静态 binder 设备根本不注册，
-#   见 drivers/android/binder.c binder_init 的 IS_ENABLED 判断。）
-# 这是 aospm sdm845（Android 13 时代）模板的写法，16 上是事故源。
-# 实测踩坑记录见 docs/dev/android-bringup.md。
+# 不要在此挂载binderfs：AOSP init.rc已原生挂载/dev/binderfs并建立符号链接，重复挂载会覆盖
+# 原有binder上下文，导致servicemanager与后续客户端隔离。
 
-# ⚠️ /vendor/etc/init/hw/ 不会被 init 自动扫描（自动扫的是 /vendor/etc/init/），
-# 放这里的 rc 必须显式 import，否则静默不生效。实测后果：usb rc 从未运行，
-# sys.usb.configfs 恒为 0，触发走 legacy android_usb 分支（主线内核无此 sysfs），
-# gadget 永不绑 UDC。见 docs/dev/android-bringup.md。
+# init仅自动扫描/vendor/etc/init/，/vendor/etc/init/hw/下的rc文件须显式import。
 import /vendor/etc/init/hw/init.gaokun3.usb.rc
 
-# ⚠️ mount_all 必须由设备 rc 调用 —— AOSP 16 的 init.rc 自己不调（A17 照旧）
-# （init.rc:511-520，A17 在 :570-578，注释明说 "Mount fstab in init.{$device}.rc by
-#   mount_all command"）。缺了它 /data 永远不挂载：post-fs-data 的
-#   mkdir 全打在只读 system 根的 /data 空目录上报 EROFS，
-#   keystore2 因 /data/misc/keystore 不存在而崩溃循环。实测见
-#   docs/dev/android-bringup.md。
+# AOSP init.rc不自行调用mount_all，由设备rc在fs/late-fs阶段挂载fstab（缺此则/data不挂载）。
 on fs
     mount_all /vendor/etc/fstab.gaokun3 --early
 
@@ -126,28 +71,22 @@ on late-fs
 on post-fs-data
     mkdir /data/vendor 0771 root root
 
-# ath11k 内置驱动开机 5s 即 probe，/vendor 未挂载拿不到固件而永久放弃；
-# vendor 挂载后（post-fs-data）手动补一次 bind。见 docs/dev/android-bringup.md
+# 内置ath11k驱动在/vendor挂载前probe因缺少固件失败，挂载后重新bind并创建AP接口。
 on post-fs-data
     write /sys/bus/pci/drivers/ath11k_pci/bind "0006:01:00.0"
     start gaokun3_wlanap
 
-# v1.0 NET-2：给热点预建 wlan1（STA+AP 并发；libwifi-hal-emu 自己不建接口，原因见脚本头注释）。
-# 脚本等 wlan0 出现（上面那次 bind 之后固件加载要几秒）再 `iw dev wlan0 interface add wlan1`，幂等。
-# 建接口是 nl80211 NEW_INTERFACE，要 CAP_NET_ADMIN；不用 root。
+# 为STA+AP并发预建wlan1接口（libwifi-hal-emu不自行创建虚拟接口，详见bin/gaokun3-wlan-ap.sh）。
+# nl80211 NEW_INTERFACE需要CAP_NET_ADMIN；inet组供if_nametoindex创建AF_INET套接字。
 service gaokun3_wlanap /vendor/bin/gaokun3-wlan-ap.sh
     user wifi
-    # inet：if_nametoindex 要开 AF_INET 套接字（主线内核没有 PARANOID_NETWORK，给上无害）
     group wifi net_admin inet
     capabilities NET_ADMIN
     oneshot
     disabled
 
-# 待机时让推送叫醒系统：按推送连接（Google Play 服务的 FCM 长连接）的服务器地址给 Wi-Fi 设收包唤醒规则，醒着时每 10 秒核对一次。
-# 设规则是 nl80211 SET_WOWLAN，要 CAP_NET_ADMIN；不用 root。原理见 bin/gaokun3-wifi-wake.sh 头注释。
-# 排查：logcat -s gaokun3-wifiwake。临时停用：stop gaokun3_wifiwake，再关开一次 Wi-Fi，
-# wpa_supplicant 重新设触发条件时会把已设的规则清掉。
-# oneshot：内核没有 ath11k_wow 唤醒源时脚本自己退出，不要让 init 每 5 秒重启它。
+# 待机推送唤醒：根据活跃FCM长连接地址每10秒同步Wi-Fi WoWLAN规则（详见bin/gaokun3-wifi-wake.sh）。
+# nl80211 SET_WOWLAN需要CAP_NET_ADMIN；设为oneshot以在内核无ath11k_wow唤醒源时退出而不循环重启。
 service gaokun3_wifiwake /vendor/bin/gaokun3-wifi-wake.sh
     user wifi
     group wifi net_admin
@@ -155,11 +94,8 @@ service gaokun3_wifiwake /vendor/bin/gaokun3-wifi-wake.sh
     oneshot
     disabled
 
-# remoteproc 兜底：ramdisk 里已带固件，早期 probe 正常就已 running；
-# 万一没起来（固件路径变动等），这里补一刀。ADSP 不起来就没有声卡。
-# ⚠️ 2026-09-24：不再直接写 start —— 对已在运行的 DSP 写 start 会泄漏一次引用
-#    （rproc->power +1），而这个触发器在每次 framework 软重启时都会再触发（#118 §3）。
-#    改由脚本只对【不在运行】的那颗写 start，幂等。
+# remoteproc回退启动：仅在DSP未处于running状态时写入start，避免对已运行DSP重复写start
+# 导致rproc->power引用计数泄漏（框架软重启会再次触发sys.boot_completed=1）。
 service gaokun3_rprockick /vendor/bin/gaokun3-rproc-kick.sh
     user root
     group root
@@ -174,13 +110,8 @@ on property:sys.boot_completed=1
     # ADPF会话不受这个属性影响。做法同Pixel的init.gs101.rc。
     setprop vendor.powerhal.init 1
 
-# turnip 调试旗标（见 docs/dev/gpu-turnip.md）：
-# 内核 cmdline 加 androidboot.tu_debug=<flags> → ro.boot.tu_debug → 下面的属性。
-# ⚠️ 属性名按 mesa src/util/os_misc.c os_get_android_option() 推导：
-# TU_DEBUG 不以 MESA_ 开头 → 加 "mesa." 前缀 → 下划线转点+转小写
-# → "mesa.tu.debug" → 依次试前缀 "debug." / "vendor." / ""。
-# 所以必须是 debug.mesa.tu.debug —— 曾误写 debug.tu.debug，导致 2026-08-18
-# 之前所有 tu_debug 实验的旗标从未生效（"旗标全部无罪"的旧结论因此作废）。
-# cmdline 里没给时该命令失败，无副作用。
+# Turnip调试开关（见docs/dev/gpu-turnip.md）：将内核命令行androidboot.tu_debug透传至
+# debug.mesa.tu.debug（Mesa src/util/os_misc.c的os_get_android_option()将TU_DEBUG映射为此名）。
+# 命令行未传参时setprop失败且无副作用。
 on post-fs-data
     setprop debug.mesa.tu.debug ${ro.boot.tu_debug}

@@ -1,58 +1,26 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  VINTF device manifest — Huawei MateBook E Go (gaokun3)
+  Huawei MateBook E Go (gaokun3)的VINTF设备manifest。
 
-  target-level 就是 Shipping FCM Version。缺了它构建会在最后的
-  check_vintf 阶段失败：
-      ERROR: Device manifest does not specify Shipping FCM Version.
+  target-level指定Shipping FCM Version（202504对应Android 16，见system/libvintf/include/vintf/Level.h），
+  缺失会导致check_vintf失败。升级至Android 17后仍保持202504，与lineage_gaokun3.mk的
+  PRODUCT_SHIPPING_API_LEVEL := 36配套：框架仍安装202504矩阵（hardware/interfaces/compatibility_matrices/Android.bp），
+  且高于target-level的框架矩阵按optional合并（system/libvintf/CompatibilityMatrix.cpp），
+  因此Android 17中升级版本的默认HAL（health 5、power 7、composer3 5、allocator 3）仍保持兼容。
 
-  202504 的依据（均来自 AOSP 16 源码，不是猜的）：
-    system/libvintf/include/vintf/Level.h        B = 202504   （B = Baklava = Android 16）
-    out/soong/soong.<product>.variables          "RELEASE_BOARD_API_LEVEL": "202504"
-
-  ★ A17（crDroid 17.0，2026-10-25）起【仍写 202504】，与 PRODUCT_SHIPPING_API_LEVEL := 36 配套（用户定不提到 37，
-    理由见 lineage_gaokun3.mk）。cp2a 的 RELEASE_BOARD_API_LEVEL 是 202604（Level.h:47 C = 202604），但 target-level
-    是"出厂 FCM"，不跟着平台走：
-    · 框架仍装 202504 的矩阵（hardware/interfaces/compatibility_matrices/Android.bp:39、:51）；
-    · 合并框架矩阵时，比 target-level 高的矩阵按 optional 并进来（system/libvintf CompatibilityMatrix.cpp:366-376），
-      所以 A17 默认实现里升了版本的 HAL —— health 5、power 7、composer3 5、allocator 3（都只在 202604 矩阵的范围里）
-      —— 在 target-level 202504 下照样合法。health.storage 从 202604 矩阵里删了，本机本来就不装它。
-    · 这里列的 audio.core IModule/usb 在 202604 矩阵里也有（版本范围 1-4），APEX 那份仍是版本 4、usb 仍被注释掉
-      （hardware/interfaces/audio/aidl/default/android.hardware.audio.service-aidl.xml:22-33）。
-
-  ─────────────────────────────────────────────────────────────────────
-  ⚠️ 这里曾经声明过 android.hardware.media.c2 IComponentStore/software，
-     是追查"解码器一个都没有"（docs/dev/audio-video.md）时的一次尝试。
-     【那条归因是错的，声明也已删除】：
-
-     真凶是 media.c2.hal.selection 默认为 hidl
-     （frameworks/av/media/codec2/hal/common/HalSelection.cpp:57），
-     而 HIDL Codec2 在 Android 15+ 已随 hwservicemanager 一起消失。
-     在 PRODUCT_SYSTEM_EXT_PROPERTIES 里设成 aidl 后解码器 0 → 66。
-
-     那条声明不但没用，还有两个实际害处：
-       1. 服务被列两次（系统侧 manifest_media_c2_software.xml 已经声明了）
-       2. ★ 直接卡构建：Stage 6 M3 的整树构建在 check_vintf 上失败 ——
-            ERROR: files are incompatible: The following instances are in
-            the device manifest but not specified in framework
-            compatibility matrix:
-                android.hardware.media.c2.IComponentStore/software (@1)
-          因为它是【平台 HAL】，只能由 framework compatibility matrix 认领，
-          设备 manifest 单方面声明就成了"多出来的实例"。
-  ─────────────────────────────────────────────────────────────────────
+  注意：不要在此声明android.hardware.media.c2的IComponentStore/software。
+  该服务是平台侧HAL，已由系统侧manifest_media_c2_software.xml声明，在此重复声明会导致
+  check_vintf因设备manifest包含框架矩阵未指定的实例而失败。启用AIDL Codec2须通过
+  lineage_gaokun3.mk中的media.c2.hal.selection=aidl属性配置。
 -->
 <manifest version="1.0" type="device" target-level="202504">
-    <!-- v1.0 AV-4 USB 音频（2026-10-05，⬜ 未编译、未上机）：IModule/usb 由音频 APEX 里的
-         android.hardware.audio.service-aidl.example 注册（audio/usb_audio_policy_configuration.xml
-         里有 module name="usb" 时，main.cpp 的 createModule() 才会建它并 addService）。
-         APEX 自带的 VINTF 片段（hardware/interfaces/audio/aidl/default/android.hardware.audio.service-aidl.xml:22）
-         把 usb 实例注释掉了，没声明的 VINTF 稳定服务 servicemanager 不让注册，audioserver 也列不到它。
-         · 为什么写在这里而不是改 APEX 那份：少一条 AOSP 补丁；同一个 HAL 名、不同实例分两处声明不冲突
-           （system/libvintf/HalManifest.cpp:104-165 只拒绝重复的 FqInstance）。
-         · 框架矩阵里有这个实例（hardware/interfaces/compatibility_matrices/compatibility_matrix.202504.xml:14），
-           service_contexts 也有（refs/lineage-sepolicy/private/service_contexts:16 → hal_audio_service）。
-         · 版本与 APEX 声明的 default / r_submix / bluetooth 一致（4）。
-         ⚠️ 若 check_vintf 报错，退路：删掉这一段、改成补丁去掉 APEX 那份里的注释。 -->
+    <!-- USB音频HAL实例：当audio/usb_audio_policy_configuration.xml声明module name="usb"时，
+         音频APEX中的android.hardware.audio.service-aidl.example（main.cpp的createModule()）会注册
+         IModule/usb。由于APEX自带的android.hardware.audio.service-aidl.xml将该实例注释，
+         未声明的VINTF服务会被servicemanager拒绝注册，在此补齐声明以避免修改APEX。
+         同一HAL名的不同实例分处声明不冲突（system/libvintf/HalManifest.cpp仅拒绝重复FqInstance）；
+         版本号4与APEX中的其他IModule一致，且符合compatibility_matrix.202504.xml与service_contexts
+         （hal_audio_service）。若check_vintf报错，可改为通过补丁取消APEX片段中的注释。 -->
     <hal format="aidl">
         <name>android.hardware.audio.core</name>
         <version>4</version>

@@ -1,64 +1,37 @@
-# fstab for Huawei MateBook E Go (gaokun3)
+# Huawei MateBook E Go (gaokun3)的fstab配置（同时供recovery使用）。
 #
-# by-name 由 GPT 的 PARTLABEL 生成。内置盘上 Windows 建的分区 PARTLABEL
-# 全是 "Basic data partition"（不唯一），不能引用；但下面这三个分区是
-# 我们自己新建的，建的时候就把 PARTLABEL 设成 super / userdata / metadata，
-# 所以 by-name 可用。见 docs/dev/android-bringup.md。
+# by-name节点按GPT PARTLABEL生成。Windows创建的分区PARTLABEL均为“Basic data partition”
+# （不唯一），不能通过by-name引用；super、userdata、metadata、misc在安装时设有唯一PARTLABEL。
+# 详见docs/dev/android-bringup.md。
 #
 # <src>  <mnt_point>  <type>  <mnt_flags>  <fs_mgr_flags>
-#
-# ★ slotselect 是 A/B 的必需项（2026-08-20 M6 实测，代价是两次白刷）。
-# 开了 Virtual A/B 之后 super 里的逻辑分区叫 system_a / system_b / vendor_a …，
-# 而 fs_mgr 只有看到 slotselect 才会把 ro.boot.slot_suffix 拼到名字后面。
-# 少了它 → 去找字面叫 "system" 的逻辑分区 → 找不到 → first stage mount 失败
-# → **init 主动 reboot（不是 panic）**，所以 pstore 是空的、屏幕一闪而过，
-# 症状只是"进 A 槽就重启"，完全看不出跟 fstab 有关。
-# 判据不是猜的：device/linaro/dragonboard/fstab.common（树内 A/B 设备）
-# 每一条 logical 行都带 slotselect，逐字对照即得。
 
-# 逻辑分区，都在 super 里
+# super中的逻辑分区：Virtual A/B下必须携带slotselect，fs_mgr才会按ro.boot.slot_suffix
+# 查找system_a/system_b等分区；缺少该标志会导致first_stage_mount失败并由init直接重启。
 system       /system       ext4  ro,barrier=1  wait,logical,first_stage_mount,slotselect
 system_ext   /system_ext   ext4  ro,barrier=1  wait,logical,first_stage_mount,slotselect
 product      /product      ext4  ro,barrier=1  wait,logical,first_stage_mount,slotselect
 vendor       /vendor       ext4  ro,barrier=1  wait,logical,first_stage_mount,slotselect
 
 # 物理分区
-#
-# STOR-5：/data 加 reservedsize=128M。fs_mgr 每次挂载前（fs_mgr.cpp:780-787 →
-# tune_reserved_size :412-450）比对超级块，保留块数或 resgid 不符就跑
-# `tune2fs -r <128M/块大小> -g 1065(AID_RESERVED_DISK)`，上限 2%。两个作用：
-#   ① 给 system_server / installd / vold 这些带 reserved_disk 组的进程留 128 MiB，
-#      /data 被应用写满时它们还能写 packages.xml 之类、不至于卡开机（vold 见到 fstab 里有 reservedsize 就设 vold.has_reserved=1，system/vold/main.cpp:155 / :256-258 ——
-#      它反映的是配置，不是 tune2fs 的结果）；
-#   ② 收回 mkfs.ext4 默认的 5% root 保留区 —— 开发机实测 Reserved block count
-#      4928507（正好 5%）、gid 0，约 18.8 GiB 应用用不到。老用户 OTA 后第一次开机自动改掉。
-# 语法 `reservedsize=128M` 照 fs_mgr/tests/fs_mgr_test.cpp:358，ParseByteCount 认 K/M/G 后缀（fstab.cpp:283-290）。
+# /data配置reservedsize=128M：fs_mgr挂载前（fs_mgr.cpp中的tune_reserved_size）若发现超级块
+# 保留块数或resgid不符，会调用tune2fs -r <blocks> -g 1065(AID_RESERVED_DISK)（上限2%）。
+# 作用：1)为reserved_disk组进程（system_server、installd、vold等）保留128MiB，避免/data写满后
+# 无法开机（同时由vold设置vold.has_reserved=1）；2)收回mkfs.ext4默认保留给root的5%空间（约18.8GiB）。
 /dev/block/by-name/metadata  /metadata  ext4  noatime,nosuid,nodev,discard  wait,formattable,first_stage_mount,check
 /dev/block/by-name/userdata  /data      ext4  noatime,nosuid,nodev,discard  wait,formattable,check,reservedsize=128M
 
-# ★ A/B 必需（M6）。libboot_control 把 bootloader_control 结构写在这里，
-# 而 get_misc_blk_device()（bootable/recovery/bootloader_message/
-# bootloader_message.cpp:50）**只认 fstab 里 mount_point == "/misc" 的那一行**，
-# 没有 /dev/block/by-name/misc 的回退路径 —— 少了这一行 boot HAL 起不来。
-# 类型写 emmc 是 fs_mgr 对"裸分区、不挂载"的约定写法。
+# A/B必需的misc裸分区（类型emmc为fs_mgr对不挂载裸分区的约定写法）。
+# libboot_control依赖bootloader_message.cpp的get_misc_blk_device()，该函数仅查找
+# mount_point为“/misc”的fstab项，无/dev/block/by-name/misc回退路径。
 /dev/block/by-name/misc      /misc      emmc  defaults                      defaults
 
-# ★ STOR-1 / BKUP-6：U 盘（vold 公共卷）。vold 只给 fstab 里带 voldmanaged= 的行建
-# DiskSource，块设备 uevent（DEVTYPE=disk）的 DEVPATH 要 fnmatch 上第一列才会建 Disk；
-# 匹配不上就静默忽略 —— 此前没有这两行，所以 U 盘内核认得到、Android 里什么都没有。
-#   * fnmatch 的 flags 是 0（不带 FNM_PATHNAME），`*` 可以跨 '/'，所以写到控制器为止、
-#     后面一个 `*` 就盖住 xhci-hcd.N.auto/usbX/hub/…/block/sdX 的任意层级。依据：
-#     crDroid 16 system/vold/VolumeManager.h:70-72（fnmatch(..., 0)），匹配对象是 DEVPATH、只看 DEVTYPE=disk
-#     （VolumeManager.cpp:210-222；10-18 构建机核过）；本机 /system/bin/vold 反汇编，
-#     全部 7 处 fnmatch 调用都是 `mov w2, wzr`（flags=0）。
-#   * 不写 xhci-hcd 编号：它会漂（本机 port1 现在是 xhci-hcd.0.auto，Ubuntu 下是 .3）。
-#   * 5 列且带 voldmanaged= 的行，mount_all 跳过（fs_mgr.cpp:1505-1506），OTA 工具也跳过
-#     （releasetools/common.py:1214-1221，不是 5 列会直接报错）；本文件同时是 recovery fstab。
-#   * 语法 voldmanaged=<label>:auto 照 fs_mgr/libfstab/fstab.cpp:232-251、fs_mgr_test.cpp:364。
-#   * multiport 控制器（a4f8800.usb/a400000.usb）没写：它下面只有键盘接口（3-3），用户插不了 U 盘。
-# port1：a8f8800.usb/a800000.usb，固定 host（DT label usb_1；consumer:typec:port1）
+# USB存储设备（vold公共卷）。vold仅为携带voldmanaged=的项建立DiskSource，对DEVTYPE=disk的
+# 块设备uevent以fnmatch(..., 0)（无FNM_PATHNAME，*可跨“/”）匹配DEVPATH；不写xhci-hcd编号以避免
+# 编号漂移。5列且含voldmanaged=的项会被mount_all及OTA工具releasetools/common.py自动跳过。
+# multiport控制器（a4f8800.usb/a400000.usb）仅接磁吸键盘，不纳入此处。
+# port1：a8f8800.usb/a800000.usb，固定host模式（设备树标签usb_1）。
 /devices/platform/soc@0/a8f8800.usb/a800000.usb/*  auto  auto  defaults  voldmanaged=usb:auto
-# port0：a6f8800.usb/a600000.usb，平时是 device（adb）；USB 端口 HAL 把它切成 host 时（我方供电，对面是 U 盘这类设备）
-# 才有 xhci 子树，device 模式下这一行什么也匹配不上。⚠️ 依赖 HAL 在有下游设备时不切回 device
-# （usb/Usb.cpp 的 ReturnIdleHost 和 usb/Follow.cpp）—— 否则会把挂着的 U 盘硬拔掉。
+# port0：a6f8800.usb/a600000.usb，默认device模式（无xhci子树），USB端口HAL切换为host时匹配。
+# 依赖USB端口HAL（usb/Usb.cpp的ReturnIdleHost与usb/Follow.cpp）在存在下游设备时不切回device模式。
 /devices/platform/soc@0/a6f8800.usb/a600000.usb/*  auto  auto  defaults  voldmanaged=usb:auto

@@ -1,19 +1,18 @@
-# init.gaokun3.usb.rc -- USB gadget for Huawei MateBook E Go
+# Huawei MateBook E Go (gaokun3) USB gadget配置。
 #
-# 分工（依据 AOSP 16 源码，不是猜的；2026-10-25 对 A17 refs/a17/system/core/rootdir/ 复核：init.rc:276 挂 configfs、
-#   :10-11 先 import init.${ro.hardware}.rc 再 import init.usb.configfs.rc，顺序与 A16 相同）：
-#   system/core/rootdir/init.rc              已挂 configfs 到 /config
-#   system/etc/init/hw/init.usb.configfs.rc  属性触发：adbd 起、ffs.ready 后写 UDC
-#   本文件                                    gadget 骨架 + ffs 挂载（adb、MTP、PTP）+ 角色 + configfs=1
-#                                            + MTP / PTP 配置要的链接和产品 ID
+# 与AOSP init的分工（system/core/rootdir/init.rc挂载/config，并先于init.usb.configfs.rc
+# 导入init.${ro.hardware}.rc）：
+#   - init.rc：挂载configfs至/config
+#   - init.usb.configfs.rc：属性触发启动adbd，在ffs.ready后写入UDC
+#   - 本文件：建立gadget骨架、挂载adb/MTP/PTP的FunctionFS、配置MTP/PTP/RNDIS/MIDI参数并启用configfs=1
 #
-# 实测教训（docs/dev/android-bringup.md）：
-# ① 骨架（尤其 mkdir functions/ffs.adb 注册实例）必须在 functionfs mount
-#    之前，否则 mount 报 ENODEV —— 全部放 post-fs-data 按序执行。
-# ② 数据角色：dwc3 以 device 启动，UCSI 不动 usb_0 的 role（patches/kernel/ec-usb/0009），之后由 USB 端口 HAL
-#    按插进来的东西决定（usb/Follow.h），这里不写 role。HAL 启动时发现 role 是 host 却什么都没接，会切回 device。
-# ③ ro.serialno由etc/serialno.rc在init阶段从SMBIOS（/sys/class/dmi/id/product_serial）读取写入，
-#    post-fs-data阶段在此处展开为硬件序列号。
+# 约束说明（详见docs/dev/android-bringup.md）：
+# - gadget骨架（含mkdir functions/ffs.*）必须在挂载functionfs之前完成，否则mount报ENODEV，
+#   因此按顺序全部置于post-fs-data。
+# - 数据角色：dwc3以device模式启动，UCSI不修改usb_0的role（patches/kernel/ec-usb/0009），
+#   后续由USB端口HAL（usb/Follow.h）按对端设备决定，此处不写入role。
+# - ro.serialno由etc/serialno.rc在init阶段从SMBIOS（/sys/class/dmi/id/product_serial）读取写入，
+#   在post-fs-data阶段展开为硬件序列号。
 
 on post-fs-data
     mkdir /config/usb_gadget/g1 0770 shell shell
@@ -32,52 +31,38 @@ on post-fs-data
     mkdir /dev/usb-ffs 0775 shell shell
     mkdir /dev/usb-ffs/adb 0770 shell shell
     mount functionfs adb /dev/usb-ffs/adb rmode=0770,fmode=0660,uid=2000,gid=2000,no_disconnect=1
-    # MTP / PTP（"USB 用途"里的文件传输 / 传照片）走 FunctionFS，协议由 MtpService 的 MtpServer 在用户态实现
-    # （主线没有 Android 内核的 f_mtp）。system_server 的 UsbDeviceManager 一启动就打开 ep0 写描述符，所以要在
-    # zygote 之前挂好。uid / gid 1024 = mtp：MtpService 跑在 android.process.media 进程里（SELinux 域 mediaprovider，
-    # 核心策略已给它 functionfs 的读写），它持有 ACCESS_MTP，在 mtp 组里。
+    # MTP/PTP使用FunctionFS由MtpService的MtpServer在用户态实现（主线内核无f_mtp）。
+    # UsbDeviceManager在system_server启动时即打开ep0写入描述符，须在zygote前挂载完成；
+    # uid/gid 1024（mtp）对应运行MtpService的android.process.media进程（持有ACCESS_MTP）。
     mkdir /config/usb_gadget/g1/functions/ffs.mtp
     mkdir /config/usb_gadget/g1/functions/ffs.ptp
     mkdir /dev/usb-ffs/mtp 0770 mtp mtp
     mkdir /dev/usb-ffs/ptp 0770 mtp mtp
     mount functionfs mtp /dev/usb-ffs/mtp rmode=0770,fmode=0660,uid=1024,gid=1024,no_disconnect=1
     mount functionfs ptp /dev/usb-ffs/ptp rmode=0770,fmode=0660,uid=1024,gid=1024,no_disconnect=1
-    # MIDI（"USB 用途"里的 MIDI）：内核的 f_midi（USB_CONFIGFS_F_MIDI）。system 的 init.usb.configfs.rc 只把
-    # functions/midi.gs5 链接成 f1，不建它（rndis.gs4 它会建），所以在这里建。
+    # MIDI使用主线内核f_midi（USB_CONFIGFS_F_MIDI）；init.usb.configfs.rc仅将functions/midi.gs5
+    # 链接为f1而不创建目录，因此在此创建。
     mkdir /config/usb_gadget/g1/functions/midi.gs5
-    # 下面 configfs=1 → adbd → init.usb.configfs.rc 写 UDC。port0 这时是 device（见文件头 ②），UDC 在；
-    # 万一是 host、UDC 不在，写入会挂起等 UDC 出现（patches/kernel/ec-usb/0012），HAL 切回 device 后照常绑定。
-    # configfs=1 必须在 post-fs-data 就设好：system 的 init.usb.rc:109（A17 在 :104）在 boot
-    # 触发时就会把 config 设成 adb，届时 configfs 若还是 0 就走 legacy 死路。
+    # 须在post-fs-data设置sys.usb.configfs=1：init.usb.rc在on boot阶段会设置sys.usb.config，
+    # 此时若configfs仍为0会落入legacy路径。若port0碰巧处于host模式（尚无UDC），写入UDC将阻塞等待
+    # UDC出现（patches/kernel/ec-usb/0012），待HAL切回device后自动完成绑定。
     setprop sys.usb.configfs 1
 
-# 开机时不在这里设 sys.usb.config：无条件设成 adb 会让开发者选项里关掉的「USB 调试」重启后又打开。交给 system 的
-# init.usb.rc:109-110（refs/lineage-system-core/rootdir/；A17 refs/a17/system/core/rootdir/init.usb.rc:104-105，内容相同）：
-#     on boot && property:persist.sys.usb.config=*
-#         setprop sys.usb.config ${persist.sys.usb.config}
-# （`=*` 要求属性非空，init/action.cpp:199-205）。
-#   · 开发构建：system_ext 的 ro.debuggable=1 让 refs/aosp-build/tools/post_process_props.py:33-42 往同一个
-#     build.prop 补了 persist.sys.usb.config=adb ⇒ 照旧开机即开（实机那份 build.prop 里就有）。
-#   · 发布构建：没人设它 ⇒ 开机不起 adbd，USB 侧只充电。
-#   · 开发机跑发布构建：先 setprop persist.sys.usb.config adb 持久化进 /data。
+# 开机时不在此无条件设置sys.usb.config，避免重启后重新打开已关闭的“USB调试”。
+# 由system的init.usb.rc按persist.sys.usb.config非空触发设置：开发构建因ro.debuggable=1
+# 由build/make/tools/post_process_props.py写入persist.sys.usb.config=adb；发布构建默认为空（仅充电）。
 
-# 「USB 调试」/「无线调试」打开时，AdbService 起 adbd，把 adb 写进 sys.usb.config 的是 UsbDeviceManager
-# （它也管"USB 用途"）。框架只在 /sys/class/android_usb 存在时才建它，patches/kernel/ec-usb/0011 补上了这个类，
-# 连接状态由 USB 端口 HAL 写（usb/Usb.cpp）。原先这里有一条"adbd 一跑起来就把 config 落成 adb"的规则，
-# 是没有 UsbDeviceManager 时的顶替；无条件留着它会把 UsbDeviceManager 切出的 mtp,adb 又改回 adb。
-# 现在只在内核没有 android_usb 类（没有 0096 的旧内核）时生效：那时没有 UsbDeviceManager，不补这条的话
-# adbd 起来了、gadget 却永远不绑 UDC。USB 端口 HAL 启动时查这个类，没有就设 vendor.gaokun3.usb.no_android_usb=1。
-#   旧内核上这条的行为与 0096 之前相同：只在会话内有效，重启后按 persist.sys.usb.config 复位；开发构建里
-#   config 本来就是 adb，同值 setprop 照样触发再走一遍绑定，UDC 已绑定时重写同名 UDC 在 configfs.c:295-297
-#   直接 -EBUSY、不碰现有绑定（10-18 源码已核）。
+# 仅在内核缺少/sys/class/android_usb类（无patches/kernel/ec-usb/0011的旧内核）时作为兼容回退：
+# 该类缺失时框架不会创建UsbDeviceManager，开启调试后adbd启动但不会触发gadget绑定。
+# USB端口HAL检测到该类缺失时置位vendor.gaokun3.usb.no_android_usb=1；有UsbDeviceManager时
+# 保持关闭，避免覆盖其切换出的mtp,adb等配置。
 on property:init.svc.adbd=running && property:sys.usb.configfs=1 && property:vendor.gaokun3.usb.no_android_usb=1
     setprop sys.usb.config adb
 
-# ── MTP / PTP 的配置（UsbDeviceManager 切"USB 用途"时设 sys.usb.config）──────────────
-# system 的 init.usb.configfs.rc 给 mtp / ptp 链接的是 Android 内核的 f_mtp（functions/mtp.gs0、ptp.gs1），
-# 主线没有，它那句 symlink 会失败（无害）。本文件先于它被 import（init.rc 先导入 init.${ro.hardware}.rc），
-# 同一触发条件下这里先执行：把 FunctionFS 的实例链接成 f1、换上对应的 Google 产品 ID，再由它写 UDC。
-# 切换时 UsbDeviceManager 先经过 none，init.usb.configfs.rc 在那一步删掉 f1–f3（这里只用到 f1）。
+# MTP/PTP配置（UsbDeviceManager切换USB用途时设置sys.usb.config）。
+# 本文件先于init.usb.configfs.rc被导入，同条件触发器先执行：将FunctionFS实例链接为f1并写入
+# 对应的Google产品ID，随后由init.usb.configfs.rc写入UDC（其对不存在的mtp.gs0/ptp.gs1的
+# symlink失败无害）。切换模式时UsbDeviceManager会先经过none，由init.usb.configfs.rc清理f1-f3。
 on property:sys.usb.config=mtp && property:sys.usb.configfs=1
     write /config/usb_gadget/g1/idProduct 0x4EE1
     symlink /config/usb_gadget/g1/functions/ffs.mtp /config/usb_gadget/g1/configs/b.1/f1
@@ -94,18 +79,13 @@ on property:sys.usb.ffs.ready=1 && property:sys.usb.config=ptp,adb && property:s
     write /config/usb_gadget/g1/idProduct 0x4EE6
     symlink /config/usb_gadget/g1/functions/ffs.ptp /config/usb_gadget/g1/configs/b.1/f1
 
-# ── USB 网络共享（RNDIS）、MIDI ────────────────────────────────────────────────
-# system 的 init.usb.configfs.rc 在 rndis / rndis,adb 时建 functions/rndis.gs4、链接成 f1、写 UDC，本文件的同名
-# 触发器先执行。RNDIS 的功能类改成 E0/01/03（无线控制器类下的 RNDIS）：Windows 10 / 11 据此装自带的 RNDIS 驱动；
-# 主线 f_rndis 的默认值是 02/02/FF，Windows 不认。class / subclass / protocol 写的是接口关联描述符
-# （drivers/usb/gadget/function/f_rndis.c 的 rndis_bind）。实例在切走时被 init.usb.configfs.rc 删掉，每次都要重设。
-# ⚠️ 值写两位十六进制、不带 0x：这三个属性用 sscanf("%02hhx") 解析（u_ether_configfs.h 的
-#    USB_ETHER_CONFIGFS_ITEM_ATTR_U8_RW），"0xe0" 只读到 "0x"，结果是 0。
-# 网卡名改成 rndis%d（默认是 usb%d）：Android 15 起 EthernetService 默认接管名字匹配 (eth|usb)\d+ 的网卡
-# （packages/modules/Connectivity ServiceConnectivityResources config.xml:216-219，config_ethernet_iface_regex 为
-# "*"），会在 usb0 上跑 DHCP 客户端、登记成有线网络；网络共享把它当上游，发现和自己分出去的网段相同，就不停
-# 重启（PrivateAddressCoordinator 的网段冲突）。网络共享认 rndis\d（tetherableUsbRegexs），EthernetService 不认。
-# ifname 要在绑定之前写，正好跟在 mkdir 后面。
+# USB网络共享（RNDIS）与MIDI。
+# 本文件同名触发器先于init.usb.configfs.rc执行（切换离开时后者会删除rndis.gs4，每次须重设）：
+# - 将RNDIS接口关联描述符改为E0/01/03（无线控制器RNDIS），以匹配Windows 10/11内置驱动
+#   （主线f_rndis默认02/02/FF不被识别）。值须为两位无0x前缀的十六进制数：内核u_ether_configfs.h的
+#   USB_ETHER_CONFIGFS_ITEM_ATTR_U8_RW以sscanf("%02hhx")解析，带0x会被截断为0。
+# - 在绑定前将网卡名改为rndis%d：默认usb%d会被EthernetService（正则(eth|usb)\d+）接管并运行
+#   DHCP客户端，导致网络共享与PrivateAddressCoordinator反复发生网段冲突；rndis\d仅被网络共享匹配。
 on property:sys.usb.config=rndis && property:sys.usb.configfs=1
     mkdir /config/usb_gadget/g1/functions/rndis.gs4
     write /config/usb_gadget/g1/functions/rndis.gs4/class e0
@@ -128,19 +108,14 @@ on property:sys.usb.config=midi && property:sys.usb.configfs=1
 on property:sys.usb.ffs.ready=1 && property:sys.usb.config=midi,adb && property:sys.usb.configfs=1
     write /config/usb_gadget/g1/idProduct 0x4EE9
 
-# 切回只有 adb 时换回 adb 的产品 ID（post-fs-data 里设的初值）。
+# 切回仅adb模式时恢复adb产品ID。
 on property:sys.usb.ffs.ready=1 && property:sys.usb.config=adb && property:sys.usb.configfs=1
     write /config/usb_gadget/g1/idProduct 0x4EE7
 
-# ── port0 是 host 时暂停 adbd 的 USB 传输 ──────────────────────────────────────
-# host 角色下没有 UDC。adbd 等不到 FUNCTIONFS_BIND 就每秒重开 functionfs、重设 sys.usb.ffs.ready=1，
-# init.usb.configfs.rc 随之每秒重写 UDC（packages/modules/adb daemon/usb.cpp）。上游为这种情况留了开关
-# sys.usb.adb.disabled（usb.cpp："When the device is acting as a USB host…"），由 system 的 init.usb.rc:23-24 从
-# vendor.sys.usb.adb.disabled 拷过去。USB 端口 HAL 按实际角色设 vendor.gaokun3.usbrole.adb_pause（usb/Usb.cpp），
-# 它只能设 vendor.gaokun3.*（vendor.sys.usb.adb.disabled 是 vendor_default_prop，只有 init / vendor_init 能设，
-# refs/lineage-sepolicy/private/domain.te:802），所以这里转一手。只停 adbd 的 USB 传输：sys.usb.config
-# （「USB 调试」开关和「USB 用途」）不受影响，TCP 与无线调试照常。
-# 用两条字面量而不是 ${…} 展开：只转发 0 和 1，别的值一律不动。
+# port0处于host模式时暂停adbd的USB传输：host模式下无UDC，adbd（packages/modules/adb/daemon/usb.cpp）
+# 会每秒重试打开functionfs。上游init.usb.rc将vendor.sys.usb.adb.disabled镜像至sys.usb.adb.disabled；
+# 由于vendor.sys.usb.adb.disabled属vendor_default_prop仅init/vendor_init可写，此处按字面值0/1转发
+# USB端口HAL写入的vendor.gaokun3.usbrole.adb_pause，不影响sys.usb.config及TCP/无线调试。
 on property:vendor.gaokun3.usbrole.adb_pause=1
     setprop vendor.sys.usb.adb.disabled 1
 
