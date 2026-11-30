@@ -290,6 +290,7 @@ KPATCHES=(
     kernel/camera/0042-platform-arm64-Add-a-camera-module-prober-for-the-Huawei-Matebook-E-Go.patch
     kernel/camera/0043-media-i2c-Add-a-driver-for-the-Samsung-S5K3L6-sensor.patch
     kernel/camera/0044-media-i2c-s5k3l6-Leave-the-phase-detection-pixels-uncorrected-at-full-size.patch
+    kernel/camera/0045-media-i2c-hi846-Fix-default-and-mode-crop-rectangles.patch
 
     # ─── 8. kernel/audio：ASoC sc8280xp、LPASS 编解码宏、WSA883x 功放、SoundWire 与 Q6APM ───
     # 0007–0008 与 kernel/dts/0016 及 device/huawei/gaokun3/bin/audio-route.sh 配套；
