@@ -25,3 +25,6 @@ dts/arm64-dts-qcom-sc8280xp-add-iris-and-videocc	v7.4-rc3的sc8280xp.dtsi已有�
 dts/arm64-dts-qcom-sc8280xp-mark-the-CDSP-FastRPC-context-banks-dma-coherent	上游3ca6796122将ADSP、CDSP、SLPI的上下文全部标为dma-coherent
 core/remoteproc-qcom-ratelimit-repeat-handover-error	v7.4-rc3的q6v5_handover_interrupt()在首次触发后即关闭handover中断，不再打印该消息
 dts/arm64-dts-qcom-sc8280xp-keep-iris-IOVAs-out-of-the-content-protection-range	上游200473c198（v7.4-rc1）由iris驱动在探测时用dma_iova_try_alloc()保留同一段IOVA（0至0x25800000）；设备树再用iommu-addresses保留时，驱动的保留失败，探测返回-ENOMEM
+drm/drm-msm-fix-sched_prio-inversion-within-a-ring	v7.4-rc5已包含（上游3c3050df314a，与dev的backport逐行一致）
+drm/drm-msm-a6xx-reset-preemption-records-across-suspend	v7.4-rc5已包含（上游034b2e10481f，与dev的backport逐行一致）
+iris/media-iris-reference-count-video-instances	v7.4-rc3起已包含（上游af5f7df6c8b3，dev的补丁即其backport）
