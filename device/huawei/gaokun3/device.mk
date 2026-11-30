@@ -7,9 +7,12 @@ LOCAL_PATH := device/huawei/gaokun3
 # vendor基础组件（vendor_compatibility_matrix.xml、/vendor/bin/sh与toybox_vendor等）
 # 随lineage_gaokun3.mk继承的full_base.mk -> base_vendor.mk一并安装。
 
-# fstab：同时安装至ramdisk（first-stage mount）与vendor分区。
+# fstab：同时安装至正常启动的ramdisk（first-stage mount）与vendor分区。
+# recovery放在boot里（BoardConfig.mk的BOARD_USES_RECOVERY_AS_BOOT），boot镜像的ramdisk即recovery的根目录，
+# 正常启动用的文件在其中的first_stage_ramdisk/（first stage init切进该目录后按/fstab.<hardware>读取）。
+# $(TARGET_COPY_OUT_RAMDISK)不进入这种boot镜像，故直接写目标路径。
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/fstab.gaokun3:$(TARGET_COPY_OUT_RAMDISK)/fstab.gaokun3 \
+    $(LOCAL_PATH)/fstab.gaokun3:$(TARGET_COPY_OUT_RECOVERY)/root/first_stage_ramdisk/fstab.gaokun3 \
     $(LOCAL_PATH)/fstab.gaokun3:$(TARGET_COPY_OUT_VENDOR)/etc/fstab.gaokun3
 
 # 显示配置：亮度-尼特映射与HDR提亮，详见docs/dev/display-color.md。
@@ -20,7 +23,8 @@ PRODUCT_COPY_FILES += \
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/init.gaokun3.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.gaokun3.rc \
     $(LOCAL_PATH)/init.gaokun3.usb.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/hw/init.gaokun3.usb.rc \
-    $(LOCAL_PATH)/ueventd.gaokun3.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc
+    $(LOCAL_PATH)/ueventd.gaokun3.rc:$(TARGET_COPY_OUT_VENDOR)/etc/ueventd.rc \
+    $(LOCAL_PATH)/init.recovery.gaokun3.rc:$(TARGET_COPY_OUT_RECOVERY)/root/init.recovery.gaokun3.rc
 
 # 仅开发构建（GAOKUN3_DEV_BUILD=1）默认开启TCP adb，发布构建不开启（TCP adb监听所有网卡）。
 # 须置于PRODUCT_SYSTEM_EXT_PROPERTIES（init上下文），vendor_init无权写入persist.adb.*属性。
@@ -405,11 +409,11 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/firmware/ath11k/WCN6855/hw2.0/regdb.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/ath11k/WCN6855/hw2.1/regdb.bin
 
 # cfg80211的无线监管数据库（wifi/regdb，wireless-regdb发布包）。cfg80211在/vendor挂载前加载它，
-# 所以安装至ramdisk的/lib/firmware。缺少它时，下发国家码后cfg80211会反复等待CRDA超时约30秒，
+# 所以安装至boot镜像ramdisk根目录的/lib/firmware（见下方ramdisk固件副本一节）。缺少它时，下发国家码后cfg80211会反复等待CRDA超时约30秒，
 # 期间后续的国家码请求都要排队。见wifi/regdb/README.md。
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/wifi/regdb/regulatory.db:ramdisk/lib/firmware/regulatory.db \
-    $(LOCAL_PATH)/wifi/regdb/regulatory.db.p7s:ramdisk/lib/firmware/regulatory.db.p7s
+    $(LOCAL_PATH)/wifi/regdb/regulatory.db:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/regulatory.db \
+    $(LOCAL_PATH)/wifi/regdb/regulatory.db.p7s:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/regulatory.db.p7s
 
 # goldfish命名空间：提供主线nl80211通用Wi-Fi HAL实现libwifi-hal-emu。
 PRODUCT_SOONG_NAMESPACES += device/generic/goldfish
@@ -494,22 +498,27 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/cdspr.jsn:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/cdspr.jsn
 
 # ramdisk固件副本：供remoteproc、GPU与蓝牙驱动在/vendor挂载前的首次probe阶段通过/lib/firmware回退路径加载。
+# remoteproc与cfg80211是内置驱动，在内核执行/init之前就请求固件（实机dmesg约1.3秒，/init约2.1秒），
+# 这时根目录是boot镜像ramdisk的根，即recovery的根目录（BOARD_USES_RECOVERY_AS_BOOT），不是first_stage_ramdisk/，
+# 所以装在$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware。first stage init切进first_stage_ramdisk/之后、/vendor挂载
+# 之前（实机约0.15秒）这两处固件路径都不可见；实机dmesg里这段时间没有固件请求，新结构首次上机时仍须核对
+# 有没有"Direct firmware load ... failed"。
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcadsp8280.mbn:ramdisk/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcadsp8280.mbn \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qccdsp8280.mbn:ramdisk/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qccdsp8280.mbn \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcslpi8280.mbn:ramdisk/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcslpi8280.mbn \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcdxkmsuc8280.mbn:ramdisk/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcdxkmsuc8280.mbn \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin:ramdisk/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin:ramdisk/lib/firmware/qcom/sc8280xp/SC8280XP-HUAWEI-GAOKUN3-tplg.bin \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcvss8280.mbn:ramdisk/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcvss8280.mbn \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/adspr.jsn:ramdisk/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/adspr.jsn \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/adspua.jsn:ramdisk/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/adspua.jsn \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/battmgr.jsn:ramdisk/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/battmgr.jsn \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/cdspr.jsn:ramdisk/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/cdspr.jsn
+    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcadsp8280.mbn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcadsp8280.mbn \
+    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qccdsp8280.mbn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qccdsp8280.mbn \
+    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcslpi8280.mbn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcslpi8280.mbn \
+    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcdxkmsuc8280.mbn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcdxkmsuc8280.mbn \
+    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin \
+    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/SC8280XP-HUAWEI-GAOKUN3-tplg.bin \
+    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcvss8280.mbn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcvss8280.mbn \
+    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/adspr.jsn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/adspr.jsn \
+    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/adspua.jsn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/adspua.jsn \
+    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/battmgr.jsn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/battmgr.jsn \
+    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/cdspr.jsn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/cdspr.jsn
 
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/firmware/qca/wcnhpbtfw21.tlv:ramdisk/lib/firmware/qca/wcnhpbtfw21.tlv \
-    $(LOCAL_PATH)/firmware/qca/wcnhpnv21g.bin:ramdisk/lib/firmware/qca/wcnhpnv21g.bin
+    $(LOCAL_PATH)/firmware/qca/wcnhpbtfw21.tlv:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qca/wcnhpbtfw21.tlv \
+    $(LOCAL_PATH)/firmware/qca/wcnhpnv21g.bin:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qca/wcnhpnv21g.bin
 
 # 硬件Vulkan（Turnip / freedreno on主线msm DRM）：
 # 由scripts/mesa-a17/regen.sh基于external/mesa3d（26.1+）与mesa/hermetic/生成Android.bp并构建

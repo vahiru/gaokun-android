@@ -7,7 +7,7 @@
 # 因此不向shell授予写权限；面向用户的设置项统一写入persist.sys.gaokun3.*（system_prop），再由vendor_init镜像至本类型。
 vendor_public_prop(vendor_gaokun3_prop)
 
-# OTA钩子读取persist.vendor.gaokun3.recovery_entry与persist.vendor.gaokun3.gk3boot。
+# OTA钩子读取persist.vendor.gaokun3.gk3boot。
 get_prop(postinstall, vendor_gaokun3_prop)
 
 # Parts应用（system_app）只读：读取vendor.gaokun3.usbrole.*、vendor.gaokun3.bootentry.*、vendor.gaokun3.pen_*等状态属性以展示提示。

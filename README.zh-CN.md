@@ -78,7 +78,7 @@
 | `super` | 12 GiB | 系统分区，A/B两份 |
 | `userdata` | 剩余全部空间 | 用户数据 |
 
-**修复**：本机没有可用的Android recovery。Android无法启动时，请用Live安装器重新安装Android，可以选择保留用户数据。
+**修复**：Android无法启动时，请用Live安装器重新安装Android，可以选择保留用户数据。
 
 **中国境内下载**：GitHub下载缓慢或无法连接时，系统镜像（`boot.img`、`super.img.zst`）可从镜像站：`https://ota.072172.xyz/install/<build>/<文件名>`下载，`<build>`即该版OTA包去掉`.zip`的文件名，详见[`docs/INSTALL.zh-CN.md`](docs/INSTALL.zh-CN.md#下载)。使用Windows安装器时，可以直接把下载源切换为“R2镜像源”。
 

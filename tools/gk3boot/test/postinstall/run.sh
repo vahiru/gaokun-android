@@ -133,10 +133,10 @@ echo "  P8 vendor 不带入口 ⇒ 不动"
 sc p8 action ""; act p8 "$V1" 0 gk3boot-android-a.conf; go p8
 chk "条目不变、RC=0" '[ "$RC" = 0 ] && [ "$(gk)" = "gk3boot-android-a.conf " ]'
 
-echo "  P9 空间账：可用 42000 KB（够内核、不够内核 + 入口）"
-sc p9 observe "$V1"; FREE_KB=42000 go p9
+echo "  P9 空间账：可用 57360 KB（够内核的 56 MiB、不够内核 + 入口）"
+sc p9 observe "$V1"; FREE_KB=57360 go p9
 chk "observe ⇒ 空间不足、RC=1" '[ "$RC" = 1 ]'
-sc p9 off "$V1"; FREE_KB=42000 go p9
+sc p9 off "$V1"; FREE_KB=57360 go p9
 chk "off ⇒ 照常通过" '[ "$RC" = 0 ]'
 
 echo "  P10 写二进制失败（EFI/gk3boot 是个文件）⇒ 不部署、OTA 照样成功"
@@ -187,12 +187,12 @@ sc f8 action "$V1" "$FB"; OUT=$(GK3_PI_FAIL_CP=fastboot.img.new bash "$H/harness
 chk "RC=0、条目 = +3 ×2、没有 tools、没有 fastboot.img / .new" '[ "$RC" = 0 ] && [ "$(gk)" = "gk3boot-android-a+3.conf gk3boot-android-b+3.conf " ] && [ ! -e "$P/run/esp/EFI/gk3boot/$V1/fastboot.img" ] && ! find "$P/run/esp" -name "*.new" | grep -q .'
 chk "gk3boot.efi 照样写好、日志说没有执行端" '[ -f "$P/run/esp/EFI/gk3boot/$V1/gk3boot.efi" ] && echo "$OUT" | grep -q "只是没有执行端"'
 
-echo "  F9 空间账算上 fastboot.img 的真实大小：可用 43000 KB（够内核 + 入口，不够再加 3000 KB 的执行端）"
-sc f9 action "$V1"; FREE_KB=43000 go f9
+echo "  F9 空间账算上 fastboot.img 的真实大小：可用 58000 KB（够内核 + 入口，不够再加 3000 KB 的执行端）"
+sc f9 action "$V1"; FREE_KB=58000 go f9
 chk "不带执行端 ⇒ 通过" '[ "$RC" = 0 ]'
-sc f9 action "$V1" "$FBBIG"; FREE_KB=43000 go f9
+sc f9 action "$V1" "$FBBIG"; FREE_KB=58000 go f9
 chk "带 3000 KB 执行端 ⇒ 空间不足、RC=1" '[ "$RC" = 1 ] && echo "$OUT" | grep -q "空间不足"'
-sc f9 off "$V1" "$FBBIG"; FREE_KB=43000 go f9
+sc f9 off "$V1" "$FBBIG"; FREE_KB=58000 go f9
 chk "off ⇒ 不算入口、照常通过" '[ "$RC" = 0 ]'
 
 # ── R：救援条目（v1.0 计划 OTA-10 / GUI-10 / INST-17）──────────────────────────────────

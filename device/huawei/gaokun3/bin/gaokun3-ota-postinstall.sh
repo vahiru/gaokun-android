@@ -4,7 +4,7 @@
 # 本机采用UEFI+systemd-boot引导，无法直接加载Android boot分区镜像，因此需将
 # boot_<slot>解包至ESP对应槽位目录（boot分区为源，ESP文件为派生副本）。
 # 双槽BLS条目固定指向各自的slot_a/slot_b目录，更新时仅修改目标槽位文件，不影响回滚。
-# recovery无独立分区，其ramdisk随vendor分发，启用后同样部署至ESP并生成BLS条目。
+# recovery放在boot镜像里（BOARD_USES_RECOVERY_AS_BOOT），随boot分区更新，ESP上不再单独部署。
 # 待独立EFI加载器接管boot镜像解析与选槽后，本脚本及相关派生文件将退役。
 #
 # 参数由update_engine传入（system/update_engine/payload_consumer/postinstall_runner_action.cc）：
@@ -105,40 +105,32 @@ DEST="$MNT/$MID/android/slot_$SUFFIX"
 mkdir -p "$DEST" || fail "mkdir $DEST"
 log "启动项 = ${ENT##*/} → 目标目录 = $DEST"
 
-# 仅在显式开启recovery启动项时才部署约15MB的recovery-ramdisk.img。
-# 未开启时在空间检查前先清理目标槽旧recovery条目及所有未被启动项引用的recovery-ramdisk.img，
-# 不触碰Image/ramdisk.img/gaokun3.dtb，确保回滚不受影响。
-REC_ON=0
-[ "$(getprop persist.vendor.gaokun3.recovery_entry 2>/dev/null)" = "1" ] && REC_ON=1
-if [ "$REC_ON" = 0 ]; then
-    # 先移除目标槽的旧recovery条目，以便解除其对ramdisk的引用并回收空间。
-    REC_ENT_T="$MNT/loader/entries/$MID-recovery-$SUFFIX.conf"
-    [ -f "$REC_ENT_T" ] && rm -f "$REC_ENT_T" && log "recovery 启动项没开 ⇒ 删掉旧的 ${REC_ENT_T##*/}"
-    for sl in a b; do
-        r="$MNT/$MID/android/slot_$sl/recovery-ramdisk.img"
-        [ -f "$r" ] || continue
-        if grep -qs "slot_$sl/recovery-ramdisk.img" "$MNT"/loader/entries/*.conf; then
-            log "slot_$sl 的 recovery-ramdisk.img 还被启动项引用，保留"
-        else
-            rm -f "$r" && log "recovery 启动项没开 ⇒ 删掉 slot_$sl 里用不上的 recovery-ramdisk.img"
-        fi
-    done
-fi
+# 清理旧版本部署在ESP上的recovery（单独的recovery-ramdisk.img与<MID>-recovery-<槽>.conf，调试用，默认未开启）：
+# recovery已放进boot镜像。在空间检查前删除目标槽的旧recovery条目及所有不再被启动项引用的recovery-ramdisk.img；
+# 另一槽的条目及其引用的文件保留至该槽下次更新，不触碰Image/ramdisk.img/gaokun3.dtb，确保回滚不受影响。
+REC_ENT_T="$MNT/loader/entries/$MID-recovery-$SUFFIX.conf"
+[ -f "$REC_ENT_T" ] && rm -f "$REC_ENT_T" && log "recovery已放进boot镜像 ⇒ 删掉旧的${REC_ENT_T##*/}"
+for sl in a b; do
+    r="$MNT/$MID/android/slot_$sl/recovery-ramdisk.img"
+    [ -f "$r" ] || continue
+    if grep -qs "slot_$sl/recovery-ramdisk.img" "$MNT"/loader/entries/*.conf; then
+        log "slot_$sl的recovery-ramdisk.img还被启动项引用，保留"
+    else
+        rm -f "$r" && log "recovery已放进boot镜像 ⇒ 删掉slot_$sl里用不上的recovery-ramdisk.img"
+    fi
+done
 
 # 写入前校验ESP剩余空间（300MiB ESP还需容纳约73MiB的固件Persisted_Capsules.bin），
 # 空间不足则立即中止，避免写出截断的内核镜像。目标槽将被覆盖的旧文件计入可用空间。
 avail_kb=$(df -k "$MNT" | tail -1 | awk '{print $4}')
-# 仅在REC_ON=1会重写recovery-ramdisk.img时才将其计入可覆盖空间。
 OVERWRITE="Image ramdisk.img gaokun3.dtb"
-[ "$REC_ON" = 1 ] && OVERWRITE="$OVERWRITE recovery-ramdisk.img"
 for f in $OVERWRITE; do
     [ -f "$DEST/$f" ] && avail_kb=$((avail_kb + $(stat -c%s "$DEST/$f") / 1024))
 done
 log "可用（含将被覆盖的旧文件）约 ${avail_kb} KB"
-# zboot内核(约13MB)+ramdisk(约13MB)+dtb(0.2MB)+recovery ramdisk(约15MB)约42MB，预留56MiB余量；
-# 不部署recovery时门槛相应减去15MiB。
+# zboot内核(约16MB)+ramdisk(含recovery，约29MB)+dtb(0.2MB)约45MB，按56MiB预留
+# （与安装器的GK3W_ESP_OTA_NEED_KIB相同，installer/backend/src/esp.h）。
 need_kb=57344
-[ "$REC_ON" = 0 ] && need_kb=$((need_kb - 15360))
 # 启用gk3boot时追加本次待写入版本（gk3boot.efi、可选fastboot.img及16KB条目余量）所需空间；
 # 已部署的现役与gk3prev目录已计入df已用量，激活时由HAL回收无引用的旧版本。
 GK3_PROP=persist.vendor.gaokun3.gk3boot
@@ -416,37 +408,6 @@ if [ -f "$LC" ] && grep -qx 'timeout 15' "$LC"; then
     else
         rm -f "$LC.new"; log "⚠️ 没能把 loader.conf 的 timeout 改成 5（菜单仍等 15 秒，不影响启动）"
     fi
-fi
-
-# recovery与系统共用同一Image和gaokun3.dtb，ESP上仅需额外部署recovery-ramdisk.img。
-REC_SRC="$HERE/../boot/recovery-ramdisk.img"
-DST_ENT="$MNT/loader/entries/$MID-recovery-$SUFFIX.conf"
-if [ "$REC_ON" = 0 ]; then
-    # 未启用时跳过部署（旧文件与本槽旧条目已在空间检查前清理）。
-    log "recovery 按默认跳过（persist.vendor.gaokun3.recovery_entry 不是 1；未验证，会复位循环）"
-elif [ -f "$REC_SRC" ]; then
-    log "铺设 recovery ramdisk"
-    if cp "$REC_SRC" "$DEST/.recovery-ramdisk.new" &&
-       mv -f "$DEST/.recovery-ramdisk.new" "$DEST/recovery-ramdisk.img"; then
-        # 条目由本槽直连Android条目派生，仅替换initrd/title/version/sort-key以保持cmdline一致。
-        # 默认禁用（需设置persist.vendor.gaokun3.recovery_entry=1调试）：当前recovery ramdisk在
-        # 本机启动后会进入复位循环且不留pstore记录，未验证通过前不默认生成启动项。
-        SRC_ENT="$ENT"
-        if [ -f "$SRC_ENT" ]; then
-            sed -e "s|^initrd .*|initrd     /$MID/android/slot_$SUFFIX/recovery-ramdisk.img|" \
-                -e "s|^title .*|title      Recovery (gaokun3) — slot _$SUFFIX|" \
-                -e "s|^version .*|version    gaokun3-recovery-$SUFFIX|" \
-                -e "s|^sort-key .*|sort-key   zzrecovery$SUFFIX|" \
-                "$SRC_ENT" > "$DST_ENT" &&
-                log "recovery 条目已写: $MID-recovery-$SUFFIX.conf"
-        else
-            log "警告: 找不到 ${SRC_ENT}，跳过 recovery 条目"
-        fi
-    else
-        log "警告: recovery ramdisk 写入失败，recovery 条目不会更新"
-    fi
-else
-    log "vendor 里没有 recovery-ramdisk.img，跳过 recovery（旧 vendor 会这样）"
 fi
 
 sync
