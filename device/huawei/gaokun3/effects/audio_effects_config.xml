@@ -38,22 +38,10 @@
         <library name="equalizersw" path="libequalizersw.so"/>
         <library name="eraser" path="liberaser.so"/>
         <library name="haptic_generator" path="libhapticgeneratoraidl.so"/>
-        <!-- ★★★ 2026-09-23 深夜：**绝对不要**再把这一行的 path 改成我们自己的库。
-             血泪经过（三小时的坑，全部由此一行引起）：
-               把 loudness_enhancer 的 path 指向 libgaokunhisteneffect.so 之后，
-               HAL 的 Factory::queryEffects() 是按「每个 library 的 descriptor」枚举的，
-               于是 **原厂 LoudnessEnhancer 的 descriptor 从枚举结果里整个消失**；
-               而 LineageOS 的 AudioFX（系统均衡器）每次播放都会按 **type UUID**
-               47382d60-ddd8-11db-bf3a-0002a5d5c51b 去创建 LoudnessEnhancer：
-                   E AudioEffect-JAVA: Error code -3 when initializing AudioEffect.
-                   E AudioFxService: RuntimeException: Cannot initialize effect engine
-                                     for type: 47382d60-... Error: -3
-               更要命的是 AudioPolicyService::startOutput() 里
-               addOutputSessionEffects() 是**顺序执行且一失败即整体中断**，
-               所以我们的 postprocess 效果器虽然被 createEffect/open 了，
-               却永远拿不到随后的 setEnabled(true)（command 0 = START）：
-                   Enabled = n，从无 `meter:`，App 的 PlaybackState 直接变 ERROR(7)。
-             正确做法见下面 <libraries>/<effects> 里的 gaokun_histen 条目。 -->
+        <!-- 不可将loudness_enhancer的path替换为自研库：Factory::queryEffects()按各library
+             的descriptor枚举，替换会导致原厂LoudnessEnhancer缺失，使AudioFX按type UUID
+             创建音效失败（Error -3），进而导致AudioPolicyService::startOutput()中的
+             addOutputSessionEffects()中断，阻止后续postprocess效果器启用。 -->
         <library name="loudness_enhancer" path="libloudnessenhanceraidl.so"/>
         <library name="nssw" path="libnssw.so"/>
         <library name="env_reverbsw" path="libenvreverbsw.so"/>
@@ -65,7 +53,7 @@
         <library name="volumesw" path="libvolumesw.so"/>
         <library name="extensioneffect" path="libextensioneffect.so"/>
         <library name="spatializersw" path="libspatializersw.so"/>
-        <!-- ★ 我们自己的库，用**独立槽位**，不挤占任何原厂条目。 -->
+        <!-- 自研音效库，使用独立条目以免影响原有内置音效。 -->
         <library name="gaokun_histen" path="libgaokunhisteneffect.so"/>
     </libraries>
 
@@ -108,18 +96,9 @@
         <effect name="extension_effect" library="extensioneffect" uuid="fa81dd00-588b-11ed-9b6a-0242ac120002" type="fa81de0e-588b-11ed-9b6a-0242ac120002"/>
         <effect name="acoustic_echo_canceler" library="pre_processing" uuid="bb392ec0-8d4d-11e0-a896-0002a5d5c51b"/>
         <effect name="noise_suppression" library="pre_processing" uuid="c06c8400-8e06-11e0-9cb6-0002a5d5c51b"/>
-        <!-- ★★★ Gaokun Histen —— 自定义名字 + 自定义 type UUID。
-             为什么这样能绕过 kUuidNameTypeMap（crdroid 树里 git 干净、无本地改动，
-             /home/builder/crdroid/hardware/interfaces/audio/aidl/default/EffectConfig.cpp）：
-                 EffectConfig::findUuid() 只有两条路：
-                   ① 若 xml 里的 effect **name** 命中内置表（loudness_enhancer、equalizer…）
-                      → type UUID 被强制成那一个标准值，我们说不上话；
-                   ② 否则，只要 library 带了 type="…" 属性 → 就用我们的 type UUID。
-                 "gaokun_histen" 不在任何内置表里 ⇒ 走路径②。
-             两个 UUID 必须与库 descriptor 完全一致（gaokun_effect.cpp:428 buildDescriptor()，getDescriptor() 在 :571）：
-                   id.type = kTypeUuidText = 9a1c7f30-4a51-4d9b-8f6e-67616f6b756e
-                   id.uuid = implUuid()   = 工厂请求时带进来的那个值（即下面 uuid="…"）
-             ⇒ 所以这一行的 uuid 可以自由选（库只是回显），但 type 必须与库里字面量一致。 -->
+        <!-- 自定义name与type UUID：因"gaokun_histen"不在EffectConfig::findUuid()内置表中，
+             框架直接使用此处声明的type属性。type须与gaokun_effect.cpp中的kTypeUuidText一致，
+             uuid为实现UUID，由库在getDescriptor()中按工厂传入值回显。 -->
         <effect name="gaokun_histen" library="gaokun_histen"
                 uuid="b7e4c9a2-3f18-4d6b-9c05-8a1e7f2d4b93"
                 type="9a1c7f30-4a51-4d9b-8f6e-67616f6b756e"/>
@@ -132,30 +111,12 @@
         </stream>
     </preprocess>
 
-    <!-- ★★★ 走 AIDL effect HAL 的机型上，AudioPolicyEffects **不再**自己解析 audio_effects.xml，
-         而是问 HAL 要 processing 链：
-             frameworks/av/services/audiopolicy/service/AudioPolicyEffects.cpp
-                 status_t loadResult = loadAudioEffectConfig_ll(effectsFactoryHal);
-                 const auto processings = effectsFactoryHal->getProcessings();
-                 loadProcessingChain(processings->postprocess, mOutputStreams);
-         而 HAL 的 processing 来自 **它自己那份 audio_effects_config.xml**
-         （EffectConfig.cpp parseProcessing() 遍历 postprocess → stream → apply，
-           经 stringToProcessingType() 把 "music" 映射成 AudioStreamType::MUSIC）。
-         audio_effects.xml 只剩 fallback：仅当 HAL 查询失败时才被 loadAudioEffectConfigLegacy_l() 读。
-         ⇒ 把 postprocess 写进 audio_effects.xml 是**完全无效**的，症状恰好是
-           「库被 dlopen、queryEffect ok，但 0 Effect Chains、音频不过我们的 FMQ」。
-         链路：postprocess[music] → mOutputStreams[MUSIC] → 每个 output socket 新建
-         audio session 时 addOutputSessionEffects() 按配置里的 **impl UUID**
-         （b7e4c9a2-…，不是 type UUID）createEffect，成功后才 setEnabled(true)。
-         ★ 2026-09-26 维护者：这条链是**试验功能、默认关**。挂在 music 上的只是一个
-           逐比特直通的槽位；Parts 里的开关（persist.sys.gaokun3.histen=1）打开、
-           「处理方式」选华为 Histen（persist.sys.gaokun3.speakerfx.engine=histen；默认的
-           低音增强在音频 HAL 里做，见 speakerfx/）、且输出是内置扬声器时才真的处理。耳机 / 蓝牙 / USB 一律直通 —— 这个
-           postprocess 是按【流】挂的，不按设备，判断在 gaokun_effect.cpp 里。
-         ⚠ 验证顺序：先 persist.vendor.gaokun3.histen.engine=0（只留扬声器链）打开开关，
-           确认外放时出现 `meter: in=… out=…`（= 音频真的流过我们）且整机有声，再放开引擎。
-         （作者开发期的热生效办法：改 KSU 模块 overlay 的 lowerdir 活文件
-           + `echo 3 > /proc/sys/vm/drop_caches` + 重启 audioserver，不必重启整机。） -->
+    <!-- AIDL effect HAL模式下，AudioPolicyEffects通过effectsFactoryHal->getProcessings()
+         从本文件加载postprocess链（旧版audio_effects.xml仅作回退），新建music流会话时
+         由addOutputSessionEffects()按实现UUID创建并启用效果器。
+         此处按流类型挂载，默认逐比特直通；仅当总开关开启（persist.sys.gaokun3.histen=1）、
+         引擎选择Histen（persist.sys.gaokun3.speakerfx.engine=histen，默认低音增强由speakerfx/处理）
+         且输出为内置扬声器时才启用处理，耳机/蓝牙/USB均在gaokun_effect.cpp中判定并直通。 -->
     <postprocess>
         <stream type="music">
             <apply effect="gaokun_histen"/>

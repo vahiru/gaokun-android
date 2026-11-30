@@ -46,13 +46,12 @@ WIN_REF_HZ = 1000.0
 GRID_LO, GRID_HI = 90.0, 16000.0
 GRID_OCT_DIV = 6
 
-# 由 main() 填。eval_preset() 用它来把「残差最大」的格点还原成频率。
-# （残差最大的格点不一定落在 RESID_FREQS 的 19 个mark 上 —— 中高频 RMS 的
-#  真正驱动点常常在两个 mark 之间，只看 mark 会漏掉。见 --worst。）
+# 由main()填充，供eval_preset()将残差最大的连续网格点还原为频率
+# （最大误差点常位于RESID_FREQS各标记点之间，见--worst）。
 GRID_REF = None
 WORST_N = 0
 EQ_UNIT_DB = 0.0801      # 实测中位斜率，仅用于打印换算参考
-EQ_MIN, EQ_MAX = 0, 200  # 实测可用范围（≥204 被 Init 拒，返回 -145）
+EQ_MIN, EQ_MAX = 0, 200  # 实测可用范围（>=204会被Init拒绝并返回-145）
 
 
 def load_csv_rows(path):
@@ -146,10 +145,7 @@ def bell_db(f_grid, fc, gain_db, q, sr=48000.0):
 RESID_FREQS = (90, 113, 143, 180, 227, 300, 400, 587, 800, 1100, 1600,
                2000, 2300, 3000, 3700, 4600, 6000, 10000, 14000)
 
-# ★ 2026-09-25：低频必须单独看。
-# 用户拿《渡口》前几声鼓来听，说「腔体共鸣处理得不够好，就是超重低音那部分」。
-# 一算就明白：默认 RESID_FREQS 从 90 Hz 起，而鼓腔在 60–110 Hz ——
-# **判据的下限之外**，整段失明。要看低音就得把 mark 往下降到 40。
+# 低频专用观察频点：默认RESID_FREQS自90Hz起，无法覆盖40–110Hz低频与腔体共振区间。
 LOW_RESID_FREQS = (40, 50, 60, 70, 80, 90, 100, 113, 143, 180, 227, 260)
 
 
@@ -224,7 +220,7 @@ def eval_preset(A, base, G, tgt, keys, base_val, vals, label,
     ov = float(np.max(np.maximum(0.0, resid[lo_sel])))
     un = float(np.max(np.maximum(0.0, -resid[lo_sel])))
     hr = float(np.sqrt((resid[hi_sel] ** 2).mean()))
-    drive = G + float((A @ x + _b)[mask].max())   # 全链最多抬了多少 dB（含 bell）
+    drive = G + float((A @ x + _b)[mask].max())   # 全链最大峰值增益（dB，含bell）
     over = max(0.0, drive - headroom)
     cost = penalty * ov ** 2 + under_penalty * un ** 2 + hr ** 2 + w_drive * over ** 2
     print("  %-34s 中高频RMS %5.2f  超调 %5.2f  欠补 %5.2f  增益 %5.2f/%.1f  "
@@ -238,7 +234,7 @@ def eval_preset(A, base, G, tgt, keys, base_val, vals, label,
         for j in sorted(order, key=lambda t: float(GRID_REF[t])):
             print("         %6.0f Hz  残差 %+6.2f   (目标 %+6.2f / 预测 %+6.2f)"
                   % (GRID_REF[j], resid[j], tgt[j], tgt[j] + resid[j]))
-        # 逐点贡献 → 谁在吃 RMS
+        # 计算各格点对中高频平方误差的贡献占比
         part = resid[idx] ** 2
         tot = float(part.sum())
         if tot > 1e-9:
@@ -313,8 +309,7 @@ def main():
                     help="评价预设时假定的额外平增益 dB（相对 makeup=+4）。默认 0 = 现场口径")
     a = ap.parse_args()
 
-    # --grid-lo 要在建网格（以及由它派生的 mask）之前生效。
-    # 下面的 mask / band_mask 读的是模块级 GRID_LO，所以改写全局即可。
+    # 在构建网格及派生mask前更新模块级GRID_LO。
     globals()["GRID_LO"] = float(a.grid_lo)
     set_resid_freqs(a.resid_freqs)
 
@@ -334,14 +329,14 @@ def main():
                 base_fc[int(p[0])] = float(p[3])
     live = [k for k in sorted(base_fc) if k not in (0, 9, 10)]
 
-    # ---- Windows 曲线 ----
+    # ---- Windows曲线 ----
     wr = load_csv_rows(a.win)
     wf = np.array([r["freq_hz"] for r in wr])
     w_abs = np.array([r["abs_gain_dB"] for r in wr])
     w_ref = float(np.interp(WIN_REF_HZ, wf, w_abs))
     w_rel = w_abs - w_ref
 
-    # ---- Android / Histen 曲线 + 各槽归一化形状 ----
+    # ---- Android/Histen曲线与各槽归一化形状 ----
     ar = load_csv_rows(a.and_csv)
     af = np.array([r["freq_hz"] for r in ar])
     a_abs = np.array([r["base_db_rel_input"] for r in ar])
@@ -359,12 +354,12 @@ def main():
         shapes[k] = (y1 - y0) / 192.0      # dB per unit
 
     grid = oct_grid(GRID_OCT_DIV, GRID_LO, GRID_HI)
-    globals()["GRID_REF"] = grid          # 供 eval_preset() 的 --worst 用
+    globals()["GRID_REF"] = grid          # 供eval_preset()的--worst使用
     globals()["WORST_N"] = a.worst
     w_g = log_interp(grid, wf, w_rel)
 
-    # ---- 可选：SpeakerChain 里额外加的一个 bell ----
-    # 用来补 1.6–2.0 kHz 那个 8 槽填不满的缺口（见 bell_db 的说明）。
+    # ---- 可选：为SpeakerChain叠加额外bell滤波器 ----
+    # 用于补偿1.6–2.0kHz频段中8个EQ槽无法独立覆盖的缺口（参见bell_db说明）。
     bell_g = np.zeros_like(grid)
     bell_txt = "off"
     for _spec in a.bell:
@@ -376,16 +371,15 @@ def main():
         _t = "%.0f Hz %+.1f dB Q=%.2f" % (_bf, _bg, _bq)
         bell_txt = _t if bell_txt == "off" else bell_txt + " + " + _t
 
-    # ★ 口径修正：Android 最终输出是 SpeakerChain(Histen(..))，HPF 挂在 Histen **之后**。
-    #   Windows 那条曲线里已经含了它自己的低频保护，所以比较时必须把我们的 HPF 也算进来，
-    #   否则会误判成"低频已经很齐、不用动"。
-    a_raw = log_interp(grid, af, a_rel)        # Histen 输出（不含 SpeakerChain）
+    # 口径修正：Android实际输出为SpeakerChain(Histen(...))，HPF位于Histen之后。
+    # Windows曲线已包含其自身低频保护，因此对比时需将本侧HPF计入Android曲线。
+    a_raw = log_interp(grid, af, a_rel)        # Histen输出（不含SpeakerChain）
     hf_db = lr4_hpf_db(grid, a.hpf) if a.hpf else np.zeros_like(grid)
     a_g = a_raw + hf_db + bell_g
     a_ref_eff = a_ref + (float(lr4_hpf_db(np.array([WIN_REF_HZ]), a.hpf)[0]) if a.hpf else 0.0)
     gain_gap = w_ref - a_ref_eff
-    need_shape = w_g - a_g                    # 形状差（决定 EQ）
-    need_abs = need_shape + gain_gap          # 绝对差（决定 PA / makeup）
+    need_shape = w_g - a_g                    # 形状差（决定EQ）
+    need_abs = need_shape + gain_gap          # 绝对差（决定PA/makeup）
     band = [(f, w_g[i], a_g[i], need_shape[i], need_abs[i])
             for i, f in enumerate(grid) if GRID_LO <= f <= 15500]
     mask = (grid >= GRID_LO) & (grid <= 15500)
@@ -424,24 +418,17 @@ def main():
     print("  已在 ±2 dB 内的频段：%d/%d" % (len(ok), len(band)))
 
     # ---- 求解槽值 ----
-    # 两种目标，意义完全不同：
-    #   形状域 need_shape = w_rel - a_rel
-    #       假设"整体增益另外用 PA/makeup 补"，EQ 只负责把形状掰过来。
-    #       问题是 need_shape 在低频是 −12~−13（要砍），在 1–2 kHz 是 +6，呈"上下摆动"；
-    #       8 个槽的削减量不够 ⇒ 4 个槽撞到下界 0，残差 RMS 3.2 dB。
-    #   绝对域 need_abs = need_shape + 整体增益差
-    #       直接问"每个频段还缺多少 dB"，让 EQ 一次补齐、PA/makeup 不动或只微调。
-    #       因为绝对缺口处处 ≥ −1 dB（低频已对齐、其余都偏轻），解是**近似非负**的，
-    #       条件数好得多，也不会逼着去砍本来就刚好的低频。
+    # 两种目标域：
+    #   形状域（need_shape=w_rel-a_rel）：EQ仅修正频响形状，整体增益交由PA/makeup承担。
+    #   绝对域（need_abs=need_shape+整体增益差）：令EQ直接补偿绝对缺口，易推高总增益并压迫限幅器。
     keys = [k for k in live if k in shapes]
     A = np.column_stack([log_interp(grid, af, shapes[k]) for k in keys])
     lb = np.array([-float(base_val[k]) for k in keys])
     ub = np.array([EQ_MAX - float(base_val[k]) for k in keys])
     band_mask = np.array([GRID_LO <= f <= 15500 for f in grid])
 
-    # ---- 旧指标对照：不加守护、全频段等权重最小二乘 ----
-    # 这一段**故意保留**：它就是 2026-09-24 得出"hpf=100 / G=+5.5"的那套算法，
-    # 而用户实测反馈"低音更浑浊"。留着是为了让下次不再踩同一个坑。
+    # ---- 对照：不加低频守护的全频段等权重最小二乘 ----
+    # 保留作对照参考；该指标未惩罚低频超调，易产生低频过厚浑浊的解。
     print("=" * 74)
     print("四、对照：旧指标（全频段等权重最小二乘，**不推荐**）")
     print("   它看不见低频超调的听感代价 ⇒ 会挑出「低音很厚但浑」的解。")
@@ -453,29 +440,10 @@ def main():
                                   for i, k in enumerate(keys)))
     print("   其中 %d/8 个槽撞到限值（0 或 200）⇒ 说明它是在「够不着」的情况下硬凑。" % n_hit)
 
-    # ---- ★★★ 带「低频守护」的求解：平增益 G + EQ ----
-    #
-    # 【教训一】为什么必须加守护（2026-09-24）：
-    #   最初用「全频段等权重的残差 RMS」选参数，选出 hpf=100 / G=+5.5，结果用户听到的是
-    #   **「人声饱满了，但低音更浑浊」**。原因是这个指标**看不见低频超调的听感代价**：
-    #     · LR4 150→100 在 100 Hz 加 +9.6 dB、120 Hz +7.3（HPF 拐点下移的必然结果）
-    #     · makeup +6 dB 又是全频平抬
-    #     · 于是 100–150 Hz 净增 ~+11…+15 dB
-    #   而 Android 的 143 Hz 本来就比 Windows 高约 6 dB（形状域）⇒ 净超 Windows 十几 dB。
-    #   100–150 Hz 正是「浑浊 / 箱声 / 轰」的频段 ⇒ 听感立刻变糊。
-    #   ⇒ 指标必须**不对称**：中高频按平方误差（补不够就是错），
-    #     低频**只惩罚超调**（补不够可以接受，超了就是浑浊）。
-    #
-    # 【教训二】目标域必须是「形状」不是「绝对」（2026-09-24，用户：「预设A整体更干净」）：
-    #   abs 域（旧做法）让 8 个 EQ 槽去补 `need_abs`，而 need_abs = need_shape + 12.27 dB，
-    #   等于**逼着 EQ 承担整体增益**。8 个 bell 给不出平坦的 +12 dB，只会把 +11…+12 dB
-    #   硬塞进它覆盖得到的几个频段（槽3 @2.2 kHz 顶格、槽6 @1.1 kHz 也顶格），结果：
-    #     · 全链最大增益 12.6 dB，而实测限幅器余量只有 6.74 dB ⇒ 必然持续压限幅器
-    #     · 听感 = 「不干净」——这正是用户听到的第二个问题
-    #   ⇒ EQ 只该补**形状**（1 kHz 处天然锚定），整体增益交给 **PA Volume**
-    #     （PA 在 DAC 之后、纯线性，不消耗限幅器余量、不改音色）。
-    #   实测依据：outPeak(make=4)=0.410、outPeak(make=10)=0.817（+6 dB ⇒ ×1.993，线性）
-    #             ceiling=−1 dBFS=0.891 ⇒ 余量 = 20·log10(0.891/0.410) = 6.74 dB
+    # ---- 带低频守护与余量约束的求解（平增益G与EQ） ----
+    # 1. 不对称低频代价：100–150Hz超调易引发低频浑浊，故低频超调重罚、欠补轻罚，中高频按平方误差约束。
+    # 2. 形状域目标与增益余量（headroom）：以1kHz为锚点仅用EQ校正形状，避免EQ承担整体增益而持续触发限幅器；
+    #    实测相对makeup=+4工作点至-1dBFS天花板（0.891）剩余6.74dB线性余量，超出部分施加平方惩罚。
     lo_sel = mask & (grid < a.low_guard)
     hi_sel = mask & (grid >= a.low_guard)
     tgt_abs = w_g + w_ref
@@ -498,7 +466,7 @@ def main():
             c = float(np.sum(r[hi_sel] ** 2))
             c += a.low_penalty * float(np.sum(np.maximum(0.0, r[lo_sel]) ** 2))
             c += a.low_under_penalty * float(np.sum(np.minimum(0.0, r[lo_sel]) ** 2))
-            # drive 项：EQ 峰增益 + bell 峰增益 + G 超出限幅器余量的部分，平方惩罚
+            # drive项：对EQ峰值增益+bell峰值增益+G超出限幅器余量的部分施加平方惩罚
             drive = G + float((A @ x + bell_g)[mask].max())
             c += a.drive_penalty * max(0.0, drive - a.headroom) ** 2
             return c
@@ -565,9 +533,7 @@ def main():
               % (k, base_fc[k], base_val[k], xb[i], newv, (newv - base_val[k]) * EQ_UNIT_DB, note2))
         preset.append("%d=%d" % (k, newv))
 
-    # 该解对应的 EQ 形状（用于评分）。
-    # ★ 第六节用**现场 HPF**（--eval-hpf，默认 = --hpf）重建 base/tgt：
-    #   用户听到的是「当前部署的 hpf + makeup=4」，用最优解自己的 HPF 去评分会串口径。
+    # 使用现场部署HPF（--eval-hpf，默认与--hpf相同）重建第六节评分所用的base与tgt，避免口径不一致。
     ehpf = a.hpf if a.eval_hpf is None else a.eval_hpf
     ag_ev = a_raw + (lr4_hpf_db(grid, ehpf) if ehpf else 0.0) + bell_g
     base_ev = ag_ev if USE_SHAPE else (ag_ev + a_ref)
@@ -588,7 +554,7 @@ def main():
             _c, _ov, _un, _hr, _res = eval_preset(
                 A, base_ev, a.eval_g, tgt_ev, keys, base_val, vals, label, **_ev)
             if a.show_resid:
-                # eval_preset 回的是残差向量；预测 = 残差 + 目标
+                # eval_preset返回残差向量，预测曲线等于残差加目标
                 resid_table(grid, tgt_ev, _res + tgt_ev,
                             a.low_guard, label + "（HPF=%.0f Hz）" % ehpf)
             return _c
@@ -610,15 +576,14 @@ def main():
 
     print("=" * 74)
     print("七、可直接粘贴（设备端）")
-    # ---- 预测残差：部署前先看它到底把哪几段推到了哪里 ----
+    # ---- 预测残差表 ----
     x_sol = np.array([float(int(round(base_val[k] + xb[i]))) - float(base_val[k])
                       for i, k in enumerate(keys)])
     print("  域=%s，HPF=%d，G=%+.1f" % ("shape" if USE_SHAPE else "abs", hpf_best, gbest))
     resid_table(grid, tgt_best, base_best + gbest + A @ x_sol, a.low_guard, "★ 本次求解目标")
-    # 维护者注（2026-09-27，PR #8 审阅）：下面原来打印的是作者工作区的 tools/_tmp/histen-ab.sh
-    # （不在本仓），换成本仓 effect 的旋钮（gaokun_effect.cpp / histen_chain.h）。
-    # 另外三处：①基线数据是哪个场景就先切到哪个场景（部署默认是场景 0，EQ 槽的中心频率随场景变）；
-    # ②HPF 低于部署值 150 Hz 时先看 §九 并做 THD；③PA 的建议值不超过内核上限 23（patches/kernel/audio/0001）。
+    # 输出可直接执行的设备端属性设置命令（对应gaokun_effect.cpp与histen_chain.h）。
+    # 注意：须先切换至基线对应场景（不同场景的EQ中心频率不同）；HPF低于150Hz前须先核查低频净抬升并测THD；
+    # PA建议值不超过内核驱动上限23（patches/kernel/audio/0001）。
     def knob(name, val):
         print('     adb shell su -c "setprop persist.vendor.gaokun3.histen.%s %s"' % (name, val))
     scene_no = scene.split()[1] if scene.startswith("scene ") and len(scene.split()) > 1 else ""
@@ -659,8 +624,7 @@ def main():
     print('     eq: 1=120 7=100 2=50 6=120 3=140 4=140 5=120 8=140')
 
     if a.png:
-        # 用**现场 HPF** 重建曲线，这样图里就是最终方案的样子。
-        # 「Android 绝对」恒为 a_rel + a_ref + hpf —— 与目标域无关，物理量只有一个。
+        # 按现场HPF重建绘图曲线；Android绝对响应恒为a_rel+a_ref+hpf，与求解目标域无关。
         a_abs_ev = ag_ev + a_ref
         band_best = [(f, w_g[i] + w_ref, a_abs_ev[i],
                       w_g[i] - ag_ev[i], (w_g[i] + w_ref) - a_abs_ev[i])
@@ -669,9 +633,8 @@ def main():
                   base_fc, mask, a.low_guard)
         print("\n图已写出 %s" % a.png)
 
-    # ---- §八 bell 参数设计 ----
-    # ⚠ 放在最后：它会临时改写闭包里的 bell_g（guarded() 读的是那个变量），
-    #   所以前面所有输出已经算完再跑，不会串口径。
+    # ---- 第八节：bell参数扫描 ----
+    # 置于末尾执行：扫描过程会临时改写闭包变量bell_g（供guarded()读取），避免影响前序输出。
     if a.bell_scan:
         print("=" * 74)
         print("八、★ bell 参数设计 —— 补 1.6–2.0 kHz（8 槽做不到的那段）")
@@ -719,13 +682,9 @@ def main():
         print("       ceiling/release 五个旋钮。要落地需给 speaker_chain.h 加一段 biquad +")
         print("       3 个 setprop（bell.freq / bell.gain / bell.q），然后重编 effect 模块。")
 
-    # ---- §九 净低频抬升（振膜行程 / 限幅器代价）----
-    # ⚠ 为什么单独做这一节：
-    #   判据里的「增益」列 = G + max(EQ 形状)，它是在**归一化形状**上取的峰，
-    #   **完全看不见 HPF 拐点下移带来的低频电平抬升**。
-    #   而 HPF 150→90 这种改动，在 60 Hz 上是十几 dB 的量级 —— 那是振膜行程，
-    #   是真会把限幅器打起来、把「腔体共鸣」糊掉的东西。
-    #   所以任何动过 HPF 的方案，下发前都必须看这张表。
+    # ---- 第九节：净低频抬升（振膜行程与限幅器评估） ----
+    # 判据中的“增益”列基于归一化形状计算，无法反映HPF拐点下移导致的极低频绝对电平抬升
+    # （如HPF由150Hz降至90Hz时60Hz附近可抬升逾10dB），调整HPF前须对照此表评估行程风险。
     if a.low_lift:
         print("=" * 74)
         print("九、★ 净低频抬升 —— 本解 vs 参考预设（%s @ HPF=%.0f Hz）"

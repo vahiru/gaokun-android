@@ -30,7 +30,7 @@ Huawei MateBook E Go（gaokun3）配备四颗数字麦克风（`DMIC0`–`DMIC3`
 | `tplg-four-channel-capture.py` | 将`audioreach-tplg.bin`中内置麦克风（`MultiMedia4 Capture`）的声道上限从`2`修改为`4` |
 | `patches/kernel/audio/0011`、`0012`（内核） | `0011`使VA后端在前端请求4声道时保留4路；`0012`按源顺序标记采集声道映射，防止ADSP媒体格式转换模块（MFC）按扬声器声场重混四路麦克风信号 |
 | `denoise_protocol.h`、[`../denoise/`](../denoise/README.md) | 采集钩子与NPU降噪守护进程之间的Unix域套接字（`SOCK_SEQPACKET`）协议与服务端实现 |
-| [`../etc/denoise.rc`](../etc/denoise.rc)、`NoiseSuppressionSettingsActivity` | 将「设置 → 提示音和振动」中「高级」分组下的「麦克风降噪」各场景开关镜像至`vendor.gaokun3.denoise.*` |
+| [`../etc/denoise.rc`](../etc/denoise.rc)、`NoiseSuppressionSettingsActivity` | 将“设置 → 提示音和振动”中“高级”分组下的“麦克风降噪”各场景开关镜像至`vendor.gaokun3.denoise.*` |
 
 ## 三、频域固定波束成形算法
 
@@ -97,7 +97,7 @@ adb shell su -c 'cat /proc/asound/card0/pcm3c/sub0/hw_params'
 - **关键日志判据**：
   - `weights: ... loaded`：波束成形系数加载成功；
   - `open: sources 1 -- array (DMIC1,3,2), 1440 frames delay`：普通录音已启用三麦阵列；
-  - `open: sources 7 -- array, mono (DMIC1,3,2), echo cancellation, noise suppression (1 ch), 3310 frames delay`：语音通话已完整启用「阵列 + AEC3 + NPU降噪」管线；
+  - `open: sources 7 -- array, mono (DMIC1,3,2), echo cancellation, noise suppression (1 ch), 3310 frames delay`：语音通话已完整启用“阵列+AEC3+NPU降噪”管线；
   - 录音期间`/proc/asound/card0/pcm3c/sub0/hw_params`显示`channels: 4`。
 - **已知限制**：
   1. 波束成形权重针对屏幕正前方固定优化，未包含自适应旁瓣对消（GSC），且输出左右声道并非物理左右麦克风的直接对应；

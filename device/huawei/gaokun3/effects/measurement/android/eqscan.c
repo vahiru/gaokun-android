@@ -1,56 +1,23 @@
-/* eqscan.c — 离线扫出「每个 EQ 槽管哪个频段」（不出声，纯数据）
+/* eqscan.c：离线扫描各EQ槽对应的频段响应与增益斜率（仅输出WAV数据，不发声）。
  *
- * 为什么需要它：靠耳朵连续 A/B 会失效（听觉适应 + 短期记忆只有几秒 + 响度差掩盖音色差）。
- * 这个工具直接在设备上跑 Histen 引擎，输入对数扫频，把每个 EQ 配置的输出写成 wav，
- * 拉回来做 FFT 就能得到完整的频响曲线 —— 一次跑完，不需要听。
+ * 用法（设备端）：
+ *   ./eqscan <输出目录> [场景号，默认3]
  *
- * 用法（设备上）：
- *   ./eqscan <输出目录> [场景号，默认 3]
+ * 产出文件（<输出目录>/）：
+ *   in.wav：输入对数扫频参考信号
+ *   base.wav：场景表基线输出（不修改任何EQ槽）
+ *   s<NN>_<VVV>.wav：将槽NN（p3索引60+NN）设为VVV、其余保持基线的输出
  *
- * 产出（<输出目录>/）：
- *   in.wav           输入扫频本体（分析时的**参考**，用它相除就免去了解析模型）
- *   base.wav         基线（沿用场景表，不改任何槽）
- *   s<NN>_<VVV>.wav  把槽 NN（= p3 idx(60+NN)）设为 VVV，其余保持基线
- *
- * ══════════════════════════════════════════════════════════════════════════
- * ★★★ 值按【无符号】读！第一版用 -128 / +127 扫，结果两个极值的曲线
- *     几乎逐位相同 —— 因为 -128 存进去是 0x80(=128)、+127 是 0x7f(=127)，
- *     无符号读只差 1 个数。**极值必须取 0 和 255。**
- *
- * 已实测的（2026-09-24，scene=3=LANDSCAPE_TWO）：
- *   - 槽 1..8 有效、槽 0/9/10 改不动
- *   - 槽 n 的频带中心 = 场景表 idx(96+n) 那个频率值（120/560/2200/3700/
- *     4600/1100/220/14000 Hz 与实测 119/545/2170/3600/4530/1090/227/13660 逐个对上）
- *   - 单位 ≈ 0.082 dB/单位（0..255 约合 21 dB），下面 kProbes 就是为标定它
- * ══════════════════════════════════════════════════════════════════════════
- *
- * ══════════════════════════════════════════════════════════════════════════
- * ★★★ 样本格式：int32，音频在**高半字**（`s << 16`）
- *
- *   in  : ((int32)(clamp(f,-1,1) * 32767)) << 16
- *   out :  (int16)(v >> 16)
- *
- *   这是本文件唯一踩过的坑，而且踩得很痛：第一版照 tools/tests/test_histen3.c（作者工作区，不在本仓）
- *   用纯 int16，在设备上**必崩**（SIGSEGV @ libhw_histen_processing.so 的
- *   ImediaSwsS2F，读一个野指针，tombstone 里 x2=480 正是我们的块长）。
- *   histen_chain.h 早就写明了：「喂纯 int16 会让样本流减半、输出白噪声，
- *   是整个移植里最迷惑的失败模式」。test_histen3.c 那套 int16 结论是
- *   **Ubuntu 侧**的旧结论，搬到 Android 不成立。
- *
- *   另外为了让变量最少，这里完全复刻 histen_chain.h 在设备上已验证的做法：
- *   固定一个 480 帧的 int32 输入块，每轮 memcpy 进去再 Apply，
- *   而不是让 p0 在一条大数组上滑动。
- * ══════════════════════════════════════════════════════════════════════════
- *
- * 其余约定（与 histen_chain.h 一致，勿改）：
- *   - cfg.sr = 480（是**帧长**，不是采样率；填 48000 会让 Apply 返回 -35）
- *   - cfg.fl = 真实帧长 480、cfg.ch = 2、cfg.u28 = 0、cfg.u32 = 2
- *   - Init / Apply 第一参数传 **handle 槽的地址**；SetParams 传 **值**
- *   - ★ 每个配置必须【全新零初始化缓冲】：复用缓冲会让参数静默失效
- *
- * ⚠ 扫频幅度取 0.10（-20 dBFS）：引擎内部带正向增益，0.5 会顶到满量程，
- *   削波会压缩基波幅度，测出来的频响就偏了；同时也避开限幅/DRC 的非线性区
- *   （那是非线性区，测的就不是 EQ 了）。结束会打印钳位样本数，非 0 就说明还得降。
+ * EQ参数与引擎ABI约定（须与histen_chain.h一致）：
+ *   - 槽值按无符号字节解析（约0.0801dB/单位）；场景3下槽1..8有效，对应p3[96+n]中心频率
+ *     （120/560/2200/3700/4600/1100/220/14000Hz），槽0/9/10无效；>=204会被Init拒绝并返回-145。
+ *   - 样本格式为int32高半字：输入为((int32)(clamp(f,-1,1)*32767))<<16，输出取(int16)(v>>16)；
+ *     传入紧凑int16会导致引擎内存访问异常（SIGSEGV）。按固定480帧缓冲逐块memcpy并调用Apply。
+ *   - cfg.sr=480（帧长而非采样率，填48000会使Apply返回-35）、cfg.fl=480、cfg.ch=2、cfg.u28=0、cfg.u32=2。
+ *   - Init与Apply首参数传句柄槽地址，SetParams传句柄值；每组配置须使用全新零初始化缓冲区
+ *     （复用缓冲区会导致参数静默失效）。
+ *   - 扫频幅度取0.10（-20dBFS），避免触发引擎正向增益削波或内部DRC/限幅非线性区；
+ *     运行结束后应确认钳位样本数为0。
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -70,8 +37,8 @@ typedef int (*FN_Apply)(void *, void *, int, void *);
 #define DUR     5.0
 #define FRAMES  ((int)(SR * DUR))
 #define AMP     0.10
-/* 维护者注（2026-09-27）：本仓的 ROM 构建把引擎装在 /vendor（device.mk，effects/prebuilt/ 里有文件时）；
- * /system 那条是作者 KernelSU overlay 的布局。与 histen_chain.h 的 kHistenLibPaths 同一个顺序。 */
+/* 引擎搜索顺序与histen_chain.h的kHistenLibPaths一致：优先/vendor（ROM构建安装路径），
+ * 其次/system（兼容外部KernelSU叠加层部署）。 */
 static const char *const kLibPaths[] = {
     "/vendor/lib64/soundfx/libhw_histen_processing.so",
     "/system/lib64/soundfx/libhw_histen_processing.so",
@@ -101,8 +68,7 @@ static void write_wav(const char *path, const int16_t *d, int frames) {
     fclose(f);
 }
 
-/* 对数扫频 20 Hz -> 20 kHz，相位逐样本积分（不能直接算 sin(2πft)，频率会跳）。
- * 直接按 int32 高半字打包，省得中间再转一道。 */
+/* 生成20Hz至20kHz对数扫频，逐样本积分相位以保持频率连续，并直接打包至int32高半字。 */
 static void make_sweep(int32_t *d, int frames) {
     const double f0 = 20.0, f1 = 20000.0, dur = (double)frames / SR;
     double phase = 0.0;
@@ -115,7 +81,7 @@ static void make_sweep(int32_t *d, int frames) {
     }
 }
 
-/* int32 高半字 -> int16，越界钳位并计数（钳位 = 引擎输出已经顶破 int16，结果不可信） */
+/* 将int32高半字转为int16并统计越界钳位样本数（非零表明输出削波，结果失真） */
 static int pack_out(const int32_t *src, int16_t *dst, int n) {
     int clamped = 0;
     for (int i = 0; i < n * 2; i++) {
@@ -127,18 +93,12 @@ static int pack_out(const int32_t *src, int16_t *dst, int n) {
     return clamped;
 }
 
-/* 探头表：要跑哪些 (槽, 值) 组合。改实验设计就改这里。
- *
- * 2026-09-24 已测出的结论（见 android/docs/实测-EQ槽频段映射与增益标定-2026-09-24.md）：
- *   - 槽 1..8 有效，中心 120/220/560/1100/2200/3700/4600/14000 Hz
- *   - 槽 9、10 **确认无效**（基线 100/60，改成 0 输出逐位不变）
- *   - 槽 0 基线就是 0 ⇒ 之前"改成 0 没变化"是废话，必须用非 0 值判，所以下面放 {0,128}
- *   - 值按**无符号**读；1 单位 ≈ 0.0801 dB
- *   - ★ 值 ≥204 被 Init 拒绝、返回 **-145**（200 可、204 不可）⇒ 上限就取 200
- *   - 四个电平 0/64/128/192 已足够拟合（R² ≥ 0.9993） */
+/* 扫描探头表：(槽号, 无符号值)。
+ * 槽1..8使用0/64/128/192四档做线性拟合，另含上限200复核及槽0/9/10有效性验证
+ * （>=204会被Init拒绝返回-145）。 */
 typedef struct { unsigned char slot; unsigned char val; } Probe;
 static const Probe kProbes[] = {
-    /* 频率从低到高：槽 1(120) 7(220) 2(560) 6(1100) 3(2200) 4(3700) 5(4600) 8(14k) */
+    /* 按中心频率升序排列：槽1(120)、7(220)、2(560)、6(1100)、3(2200)、4(3700)、5(4600)、8(14kHz) */
     {1, 0}, {1, 64}, {1, 128}, {1, 192},
     {7, 0}, {7, 64}, {7, 128}, {7, 192},
     {2, 0}, {2, 64}, {2, 128}, {2, 192},
@@ -149,13 +109,12 @@ static const Probe kProbes[] = {
     {8, 0}, {8, 64}, {8, 128}, {8, 192},
     /* 上限附近复核 */
     {1, 200}, {3, 200},
-    /* 槽 0 真伪判定（基线为 0，只能抬起来试）+ 槽 9/10 用合法高值复核 */
+    /* 槽0基线为0，以非零值验证其有效性；同时以合法高值复核槽9/10 */
     {0, 128}, {9, 128}, {10, 128},
 };
 
 int main(int argc, char **argv) {
-    /* ★ stdout 走管道时是全缓冲，进程一崩缓冲就丢 —— 之前正是因此只看到"零输出"，
-     *   误判成 dlopen 失败。改成不缓冲，崩溃前每一行都在。 */
+    /* 禁用stdout缓冲，避免经管道运行时进程异常退出导致日志丢失。 */
     setvbuf(stdout, NULL, _IONBF, 0);
 
     const char *outdir = argc > 1 ? argv[1] : "/data/local/tmp/eqscan";
@@ -174,7 +133,7 @@ int main(int argc, char **argv) {
     printf("[OK] 扫频 %d 帧 (%.1f s @%d Hz) 幅度 %.2f, int32 高半字\n",
            FRAMES, DUR, SR, AMP);
 
-    {   /* 输入参考：把 int32 高半字还原成 int16 写盘，分析脚本拿它当参考 */
+    {   /* 将输入扫频还原为int16写入in.wav，供离线分析脚本作为参考信号 */
         char path[256];
         snprintf(path, sizeof(path), "%s/in.wav", outdir);
         pack_out(src, out, FRAMES);
@@ -211,7 +170,7 @@ int main(int argc, char **argv) {
         for (int i = 96; i <= 105; i++) printf("%u ", b[i]);
         printf("\n");
 
-        /* 落盘给分析脚本用：脚本不该去解析 C 头文件，基线值必须以设备读到的为准 */
+        /* 将设备实际读取的基线参数写入base_eq.txt，供离线分析脚本直接读取 */
         char path[256];
         snprintf(path, sizeof(path), "%s/base_eq.txt", outdir);
         FILE *f = fopen(path, "w");
@@ -230,7 +189,7 @@ int main(int argc, char **argv) {
     const int nblk = FRAMES / BLK;
     int bad = 0, total_clamp = 0;
 
-    /* 0 = 基线；其余按 kProbes 逐条跑。探头表刻意手写：改动它就能换实验设计。 */
+    /* pi=-1时运行基线配置，其余按kProbes依次执行 */
     for (int pi = -1; pi < (int)(sizeof(kProbes) / sizeof(kProbes[0])); pi++) {
         char name[64];
         int slot = -1, val = 0;
@@ -243,7 +202,7 @@ int main(int argc, char **argv) {
         }
         if (slot >= EQLEN) { printf("  [SKIP] %-10s 槽越界\n", name); bad++; continue; }
 
-        /* ★ 全新零初始化缓冲：复用会让参数静默失效 */
+        /* 每组配置须使用全新零初始化缓冲区，复用会导致参数静默失效 */
         void *work = calloc(1, 0x100000);
         void *bufB = calloc(1, 0x100000);
         void *p3   = calloc(1, 0x2000);

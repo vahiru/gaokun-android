@@ -1,47 +1,34 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * gaokun3-mic-smoke —— 从【应用视角】对录音通路做冒烟测试（AAudio）。
+ * gaokun3-mic-smoke：基于AAudio从应用视角执行录音通路冒烟测试。
  *
- * 为什么需要它：tinycap 走的是 ALSA，绕过了音频 HAL 与音频策略 —— #40 修好 ALSA 之后，
- * README 写了"麦克风已修"，而走 AudioRecord 的 App 一直录出 44 字节空文件（#127，Issue #9）。
- * AAudio 的普通模式（PERFORMANCE_MODE_NONE / SHARED）在内部就是 AudioRecord，与 App 同一条路
- * （AudioFlinger → 音频策略选剖面 → HAL → ALSA）；低延迟 + 独占会去试 MMAP。
- * 不需要解锁屏幕、不需要装应用。
+ * AAudio普通模式（PERFORMANCE_MODE_NONE/SHARED）内部经由AudioRecord覆盖完整路径
+ * （AudioFlinger → 音频策略 → HAL → ALSA），区别于绕过框架的tinycap；
+ * 低延迟独占模式用于探测MMAP路径。
  *
- * 用法（adb root 之后，push 到 /data/local/tmp）：
- *   gaokun3-mic-smoke [-r 采样率] [-c 声道数] [-p 预设] [-m none|lowlat] [-s shared|exclusive] [-t 秒] [-T [-k status]] [输出.wav]
+ * 用法（adb root后推送至/data/local/tmp）：
+ *   gaokun3-mic-smoke [-r <采样率>] [-c <声道数>] [-p <预设>] [-m none|lowlat] [-s shared|exclusive] [-t <秒>] [-T [-k <status>]] [<输出.wav>]
  *     预设：generic（默认）| camcorder | recognition | communication | unprocessed | performance
- *   例：gaokun3-mic-smoke -r 44100 -c 1 -t 5 /data/local/tmp/m.wav        # 系统录音机那种请求
- *       gaokun3-mic-smoke -r 16000 -c 1 -p communication -t 5              # VoIP
+ *   示例：
+ *     gaokun3-mic-smoke -r 44100 -c 1 -t 5 /data/local/tmp/m.wav
+ *     gaokun3-mic-smoke -r 16000 -c 1 -p communication -t 5
  *
- * ⚠️ 用【回调】收数据，不用 AAudioStream_read()：普通模式下 read() 内部是 AudioRecord 的阻塞读，给的超时不起作用 ——
- *   2026-09-28 在原版 HAL 上实测：一帧数据都不来时它在 AudioRecord::obtainBuffer() 里一直等（App 录出 44 字节就是这样）。
- *   另有 alarm() 看门狗：停流 / 关流也卡住时打一行 "RESULT: FAIL (卡住 …)" 退出。
+ * 采集方式：采用数据回调而非阻塞的AAudioStream_read()，避免无数据到达时在
+ * AudioRecord::obtainBuffer()中无限阻塞；同时设置alarm()看门狗防止停流或关流挂起。
  *
- * 判据（最后一行 "RESULT: PASS" / "RESULT: FAIL (…)"）：
- *   * 读到的帧数至少是请求时长的 90%（空录音 = 0 帧）
- *   * 没有"静音洞"：所有声道连续 ≥ 20 ms 都【恰好为 0】。真实麦克风的底噪不可能 20 ms 精确为 0，
- *     这种洞只能是 HAL 插的静音（0052 修的那种：约每 8 块丢 1 块，一块 4096 帧 = 85 ms）
- *   * 【开头】的静音（第一个非零样本之前）单独报告、不算洞：2026-09-28 带 0051/0052 实测，每种请求都是开头恰好
- *     170.7 ms（= 2 块 × 4096 帧，logcat 里流刚起时两行 "inserting 4096 frames of silence"），之后 5 秒零洞。
- *     它是流启动时的事，和 Issue #9 那种中途周期性丢块不是一回事；整段全零仍然判 FAIL。
- *   * RMS 只判上限：5 秒平均高于 -8 dBFS 判 FAIL —— 真麦克风在房间里到不了；2026-09-28 原版 HAL 的 MMAP stub
- *     给的是满幅均匀随机数（-4.8 dBFS，理论值 20·log10(1/√3) = -4.77），帧数满、回调多，没有这一条就会判 PASS。
- *     下限不判（安静房间可以很低）
- * ⚠️ 隐私：录下的音频只在给了输出路径时才写文件；不给就只在内存里算完即丢。
+ * 判定标准（末行输出"RESULT: PASS"或"RESULT: FAIL (...)"）：
+ *   - 实收帧数不少于请求时长的90%；
+ *   - 无“静音洞”（所有声道连续>=20ms精确全零，用于检出HAL异常插入静音）；
+ *   - 首个非零样本之前的启动静音单独统计不计作静音洞，但整段全零仍判失败；
+ *   - 5秒平均RMS高于-8dBFS判失败（用于识别MMAP桩返回的满幅均匀随机噪声，理论值-4.77dBFS），
+ *     不设下限；仅在指定输出路径时写入WAV文件。
  *
- * -T 计时（#127 §6，不出声）：录音期间每 1 ms 读一次 ALSA 的 status（-k，默认 /proc/asound/card0/pcm3c/sub0/status，
- *   要 CONFIG_SND_VERBOSE_PROCFS），记下 hw_ptr 何时前进；回调里记每块数据到达的时刻；每 5 ms 调一次 AAudioStream_getTimestamp。
- *   录完打几行 "TIMING:"：
- *   * 交付延迟 D = 回调时刻 − 该块最后一帧在 ALSA 里可读的时刻（hw_ptr 越过它的那一刻）—— 纯软件链路的积压；
- *   * 时间戳误差 E = AAudio 给的时刻 − 那一帧的真实采集时刻（按 hw_ptr 线性回推）—— App 看到的采集时刻偏了多少；
- *   * D、E 按时间切成 10 段各报中位数（卡顿之后积压有没有留下来，看后几段）；ADC 相对 CLOCK_MONOTONIC 的漂移；ALSA 积压（hw_ptr − appl_ptr）。
- *   流里第 F 帧对应硬件第 F − O(F) 帧，O(F) = F 之前 HAL 补进来的静音帧数（开头那段加上中途每个 ≥20 ms 的全零洞）——
- *   中途补一块静音，后面的帧就整体晚一块；只按开头算 O 的话，这一块会被抵消掉、看不出来。
- *   HAL 进程被 SIGSTOP 时，in_0 正阻塞在 pcm_read 里、已拷的那 L 帧（0 ≤ L < 4096）会被 proxy 的整块重读静默丢掉，
- *   不是零、数不出来 —— 之后 D / E 整体偏大 L/48 ms，那一组只能看洞数，不能看 D / E（审查 2026-09-28）。
- *   只有 48 kHz、不重采样的用例帧号对得上，其它用例只报 O 和起采时刻。
- *   这些都以 ALSA 的 DMA 时刻为基准，DSP / codec 流水线那一段静默测不出；但两份 HAL 之间的差不受它影响。
+ * -T计时模式：录音期间每1ms轮询ALSA status（需内核启用CONFIG_SND_VERBOSE_PROCFS）
+ * 记录hw_ptr前进时刻，同时记录回调到达与每5ms的AAudioStream_getTimestamp()样本，
+ * 录后离线计算交付延迟D、时间戳误差E、10段中位数、ADC相对CLOCK_MONOTONIC漂移及ALSA积压。
+ * 帧号映射扣除HAL补入的静音帧数O(F)；仅48kHz未重采样用例可对齐硬件帧号。
+ * 注：对HAL施加SIGSTOP时，proxy重读可能静默丢弃阻塞中的部分帧，导致后续D/E偏大，
+ * 此时应以静音洞计数为准。
  */
 #include <aaudio/AAudio.h>
 #include <fcntl.h>
@@ -64,7 +51,7 @@ static const struct { const char *name; aaudio_input_preset_t v; } kPresets[] = 
     {"performance", AAUDIO_INPUT_PRESET_VOICE_PERFORMANCE},
 };
 
-// 回调把数据拷进这块缓冲；主线程只计时
+// 回调线程写入采样缓冲，主线程负责计时与轮询
 static struct {
     int16_t *pcm;
     int64_t want;
@@ -74,7 +61,7 @@ static struct {
     _Atomic aaudio_result_t error;
 } g;
 
-// -T 计时：回调到达、AAudio 时间戳、ALSA status 三组样本，录完再离线算
+// -T计时模式采集回调到达、AAudio时间戳与ALSA status三组样本，录后离线分析
 #define MAX_CB 65536
 #define MAX_TS 32768
 #define MAX_HW 65536
@@ -93,7 +80,7 @@ static int64_t now_ns(void) {
     return (int64_t)t.tv_sec * 1000000000LL + t.tv_nsec;
 }
 
-// status 里 "键: 数字" 或 "键: 秒.纳秒"；找不到返回 -1
+// 解析status中的“键: 数值”或“键: 秒.纳秒”，未找到返回-1
 static int64_t kv_int(const char *buf, const char *key) {
     const char *p = strstr(buf, key);
     if (!p || !(p = strchr(p, ':'))) return -1;
@@ -109,7 +96,7 @@ static int64_t kv_time(const char *buf, const char *key) {
     return sec * 1000000000LL + ns;
 }
 
-// 读一次 status；RUNNING 且 hw_ptr 变了就记一条。返回 -1 = 文件打不开
+// 读取一次ALSA status；处于RUNNING且hw_ptr变化时记录样本，打开失败返回-1
 static int poll_status(const char *path) {
     char buf[1024];
     int fd = open(path, O_RDONLY | O_CLOEXEC);
@@ -135,19 +122,19 @@ static int cmp_d(const void *a, const void *b) {
     double x = *(const double *)a, y = *(const double *)b;
     return x < y ? -1 : x > y;
 }
-// 排好序的数组的 min / median / max
+// 对数组排序并输出min/median/max统计
 static void mmm(double *v, int n, const char *what, const char *unit) {
     if (n <= 0) { printf("TIMING: %s：没有样本\n", what); return; }
     qsort(v, (size_t)n, sizeof(double), cmp_d);
     printf("TIMING: %s min / median / max = %.1f / %.1f / %.1f %s（%d 个）\n", what, v[0], v[n / 2], v[n - 1], unit, n);
 }
 
-// hw 样本的时刻：status 的 tstamp 合理就用它（上一次 hw_ptr 更新的时刻），否则用读到它的时刻
+// hw样本时刻：优先使用合理的status tstamp（上次hw_ptr更新时刻），否则退回读取时刻
 static int64_t hw_time(int j) {
     const int64_t ts = g_hw[j].tstamp, now = g_hw[j].now;
     return ts > 0 && ts <= now + 1000000 && now - ts < 50000000 ? ts : now;
 }
-// 第一条 hw_ptr >= h 的样本；没有返回 -1
+// 二分查找首条hw_ptr>=h的样本，未找到返回-1
 static int hw_find(int64_t h) {
     int lo = 0, hi = g_nhw - 1, ans = -1;
     while (lo <= hi) {
@@ -160,7 +147,7 @@ static int hw_find(int64_t h) {
 static const int64_t *g_holeStart, *g_holeLen;
 static int g_nholes;
 static int64_t g_lead;
-// 流第 p 帧之前 HAL 补进来的静音帧数；p 落在洞里返回 -1（那是补的零，不对应任何硬件帧）
+// 返回流第p帧之前HAL补入的静音帧数；若p落于静音洞内则返回-1
 static int64_t offset_at(int64_t p) {
     int64_t o = g_lead > 0 ? g_lead : 0;
     if (p < o) return -1;
@@ -171,7 +158,7 @@ static int64_t offset_at(int64_t p) {
     }
     return o;
 }
-// 10 段中位数：t[] 为时刻，v[] 为值
+// 按时间均分10段输出中位数：t[]为时刻，v[]为样本值
 static void windows(const int64_t *t, const double *v, int n, const char *what) {
     if (n < 10) return;
     int64_t t0 = t[0], t1 = t[0];
@@ -197,7 +184,7 @@ static void report_timing(const int16_t *pcm, int64_t got, int arate, int ach, i
         printf("TIMING: %s\n", hwParams[0] ? hwParams : "（没读到 hw_params）");
     }
     const int ncb = atomic_load(&g_ncb) < MAX_CB ? atomic_load(&g_ncb) : MAX_CB;
-    // 起采脉冲：声道 0 连续 >=16 帧 |x| >= 32000
+    // 检测起采脉冲：声道0连续>=16帧满足|x|>=32000
     int64_t pulse = -1;
     for (int64_t i = 0, run = 0; i < got; i++) {
         run = abs(pcm[i * ach]) >= 32000 ? run + 1 : 0;
@@ -208,7 +195,7 @@ static void report_timing(const int16_t *pcm, int64_t got, int arate, int ach, i
     for (int i = 0; i < g_nholes; i++) Oend += g_holeLen[i];
     printf("TIMING: 偏移 O = %lld 帧（开头补的静音）→ 末尾 %lld 帧（加上中途 %d 个洞）· 起采脉冲在第 %lld 帧\n", (long long)O,
            (long long)Oend, g_nholes, (long long)pulse);
-    // trigger_time 与 CLOCK_MONOTONIC 同一个钟才有意义（tinyalsa 用 PCM_MONOTONIC 打开）；差出 10 秒就当不是
+    // 仅当trigger_time与CLOCK_MONOTONIC同源（偏差<=10秒）时采信
     if (g_trigger > 0 && llabs(g_trigger - tReq) > 10000000000LL) {
         printf("TIMING: ⚠️ trigger_time 不像 CLOCK_MONOTONIC（差 %.1f s），不用它\n", (g_trigger - tReq) / 1e9);
         g_trigger = -1;
@@ -255,7 +242,7 @@ static void report_timing(const int16_t *pcm, int64_t got, int arate, int ach, i
     }
     windows(vt, v, n, "时间戳误差 E");
     mmm(v, n, "时间戳误差 E（AAudio 时间戳 − 真实采集时刻）", "ms");
-    // 漂移：跳过第 1 秒，hw_ptr 对时刻做最小二乘
+    // 时钟漂移估算：跳过第1秒，对hw_ptr与时刻做最小二乘拟合
     double sx = 0, sy = 0, sxx = 0, sxy = 0;
     int m = 0;
     int64_t maxBacklog = -1;
@@ -280,7 +267,7 @@ static void report_timing(const int16_t *pcm, int64_t got, int arate, int ach, i
                (hw_time(g_nhw - 1) - hw_time(0)) / 1e9, se > 20 ? "—— 跨度太短，只当噪声看" : "");
     }
     printf("TIMING: ALSA 积压（hw_ptr − appl_ptr）最大 %lld 帧 · hw 样本 %d 个 · 时间戳样本 %d 个\n", (long long)maxBacklog, g_nhw, g_nts);
-    // ALSA 积压随时间：卡顿之后留下的延迟在 ALSA 里（写端没读走）还是在 HAL 下游，看它回没回到平时的水平
+    // 输出ALSA积压随时间变化，以区分卡顿后的残留延迟位于ALSA缓冲还是HAL下游
     n = 0;
     for (int j = 0; j < g_nhw && n < MAX_CB; j++)
         if (g_hw[j].appl >= 0) { vt[n] = hw_time(j); v[n++] = (g_hw[j].hw - g_hw[j].appl) * 1000.0 / fs; }
@@ -393,7 +380,7 @@ int main(int argc, char **argv) {
            AAudioStream_getSharingMode(s) == AAUDIO_SHARING_MODE_EXCLUSIVE ? "独占" : "共享",
            AAudioStream_getFramesPerBurst(s));
     if (arate != rate || ach != ch) {
-        // AAudio 普通模式在客户端这一侧重采样 / 转声道，照理拿到的就是请求的；不一样就照实际的算
+        // AAudio普通模式通常在客户端完成重采样与声道转换，若实际参数不同则按实际值统计
         printf("⚠️ 实际参数与请求不同，按实际参数统计\n");
     }
 
@@ -405,7 +392,7 @@ int main(int argc, char **argv) {
     r = AAudioStream_requestStart(s);
     if (r != AAUDIO_OK) { printf("RESULT: FAIL (requestStart: %s)\n", AAudio_convertResultToText(r)); return 1; }
 
-    // 等到收满，或者超过请求时长 3 秒（一帧都不来时就在这里等满时长）
+    // 等待收满请求帧数，或在超出请求时长3秒后终止
     struct timespec t0, now;
     clock_gettime(CLOCK_MONOTONIC, &t0);
     int statusOk = 1, loops = 0;
@@ -420,7 +407,7 @@ int main(int argc, char **argv) {
                     g_ts[g_nts].now = now_ns(); g_ts[g_nts].pos = pos; g_ts[g_nts].ts = ts; g_nts++;
                 }
             }
-            if (!hwParams[0] && g_nhw > 0) {   // 流跑起来以后读一次 hw_params（同目录）
+            if (!hwParams[0] && g_nhw > 0) {   // 流启动后读取同目录下的hw_params一次
                 char path[256];
                 snprintf(path, sizeof(path), "%s", statusPath);
                 char *slash = strrchr(path, '/');
@@ -457,7 +444,7 @@ int main(int argc, char **argv) {
     printf("数据回调 %d 次\n", atomic_load(&g.callbacks));
     if (got == 0) printf("⚠️ 一帧都没收到 —— App 录出来的就是 44 字节（只有 WAV 头）的空文件\n");
 
-    // RMS、开头静音（第一个非零样本之前）与"静音洞"（之后所有声道连续恰好为 0）
+    // 计算RMS、开头静音（首个非零样本之前）及后续静音洞（全声道连续精确为0）
     static struct { int64_t start, len; } holeList[1024];
     int nHoleList = 0;
     double sum = 0;

@@ -8,7 +8,7 @@
  * <library>/<effect> entries of /vendor/etc/audio_effects_config.xml.
  *
  * ---------------------------------------------------------------------------
- * ★★ EXPERIMENTAL: OFF BY DEFAULT, BUILT-IN SPEAKER ONLY (maintainer, 2026-09-26)
+ * ACTIVATION GATE: OFF BY DEFAULT, BUILT-IN SPEAKER ONLY
  *
  * The effect is registered for every music session, but it only touches audio
  * when ALL of these hold -- otherwise every buffer goes through bit-exact:
@@ -22,80 +22,42 @@
  *      at open() or at the last START.  Turning the switch OFF takes effect
  *      within about a second; turning it ON takes effect on the next playback
  *      (immediately, if this stream had been armed before it was switched off).
- *      That asymmetry is deliberate: arming dlopen()s the Histen engine, which
- *      must not happen on the audio thread, and with the switch off no library
- *      code runs at all.
+ *      Arming dlopen()s the Histen engine, which must not run on the audio
+ *      thread, and with the switch off no engine code runs at all.
  *   3. The output is the built-in speaker (OUT_SPEAKER / OUT_SPEAKER_SAFE with
  *      an empty connection).  The postprocess entry is keyed on the STREAM, not
- *      the device, and on this machine the speaker, wired headphones and wired
- *      headset all hang off the same "primary output" mix port -- so without
- *      this check headphones got the 150 Hz high-pass, the makeup gain and a
- *      speaker tuning.  A Bluetooth speaker is OUT_SPEAKER too, but with a
- *      "bt-a2dp" connection, hence the empty-connection test.  The device list
- *      arrives through Parameter::deviceDescription because the descriptor sets
- *      flags.deviceIndication (Effects.cpp:1459 only forwards it then); the
- *      first one lands right after open() (Threads.cpp:1874).
+ *      the device, and speaker, wired headphones, and wired headset all share
+ *      the "primary output" mix port.  A Bluetooth speaker is OUT_SPEAKER too
+ *      but carries a "bt-a2dp" connection, hence the empty-connection test.
+ *      The device list arrives via Parameter::deviceDescription because the
+ *      descriptor sets flags.deviceIndication (EffectModule only forwards it
+ *      then; AudioFlinger sends the first update right after open()).
  *   4. The stream is stereo.  Histen additionally requires 48 kHz; at any other
  *      rate only the speaker chain runs.
  *
- * Tuning knobs are persist.vendor.gaokun3.histen.* (root setprop; see the
- * README).  Why the switch needs init's mirror at all: the Parts app is a
- * system_app, and coredomain may not set vendor properties
- * (sepolicy/vendor_gaokun3_props.te) -- while this vendor HAL may not read
- * persist.sys.* either, because system_prop is a core_property_type
- * (sepolicy_neverallows rejected exactly that on 2026-09-26; see
- * sepolicy/hal_audio_default.te).  Conversely the original persist.gaokun3.*
- * knob names were default_prop, which no vendor process may ever read
- * (private/property.te:179-184) -- so under enforcing every knob, the old
- * enable=0 safety valve included, would have silently read as unset.
+ * Tuning knobs live under persist.vendor.gaokun3.histen.* (vendor_gaokun3_prop,
+ * root-writable; see README.md). The Parts app (system_app) writes persist.sys.*
+ * which vendor HALs cannot read due to core_property_type neverallows
+ * (sepolicy/hal_audio_default.te), so etc/histen.rc mirrors the switch and
+ * engine selection into vendor.gaokun3.*.
  *
  * ---------------------------------------------------------------------------
- * ★★★ THE ONE ARCHITECTURAL FACT THAT COST A DAY: SUBCLASS EffectImpl.
+ * ARCHITECTURE: SUBCLASS EffectImpl
  *
- * An earlier revision of this file subclassed BnEffect directly and hand-rolled
- * its own FMQs and its own std::thread.  It looked right, it compiled, and it
- * logged:
- *
- *     open: session=98753 ioHandle=13 frames in=4096 out=4096 fmq=8192 floats
- *     command 0 -> state 2            (START, i.e. PROCESSING)
- *     ...and then not a single `meter:` line, ever.
- *
- * Why: the FMQs the framework actually writes into are created by EffectContext,
- * and EffectImpl::open() calls
- *
- *     mImplContext->dupeFmq(ret);      // EffectImpl.cpp -- the LAST step
- *
- * *after* the derived open() has already filled `ret`.  Whatever a hand-rolled
- * open() put in OpenEffectReturn is silently overwritten.  The framework wrote
- * into EffectContext's queues while our worker polled our own, permanently
- * empty, ones.  Nothing logs an error: the framework's waitHalStatusFmq()
- * simply times out, so audio stops dead.
- *
- * The base classes in hardware/interfaces/audio/aidl/default exist precisely to
- * own that machinery, so this file implements only what is genuinely ours:
- *
- *     EffectImpl        owns the FMQ pump, the event flag, the state machine
- *       +-- EffectThread    thread lifecycle + ANDROID_PRIORITY_URGENT_AUDIO
- *       +-- EffectContext   the StatusMQ/DataMQ rings and the work buffer
- *
- * Seven pure virtuals, and nothing else:
+ * Subclass EffectImpl rather than BnEffect directly: EffectImpl::open() calls
+ * mImplContext->dupeFmq(ret) as its last step, overwriting any hand-rolled
+ * FMQs in OpenEffectReturn. Inheriting from EffectImpl delegates FMQ rings,
+ * event flags, the worker thread, and state management to libaudioeffectaidlcommon,
+ * leaving only the seven pure virtual methods below to implement:
  *     getDescriptor / setParameterSpecific / getParameterSpecific /
  *     createContext / releaseContext / getEffectName / effectProcessImpl
  *
- * The three links that make it work:
- *   - EffectContext.cpp, EffectThread.cpp and EffectImpl.cpp are linked
- *     *into this library* (A17: static library `libaudioeffectaidlcommon`,
- *     brought in by `aidlaudioeffectservice_defaults`; up to A16 the filegroup
- *     `":effectCommonFile"` -- see Android.bp).  EffectImpl.cpp therefore also
- *     supplies `destroyEffect` -- this file deliberately does NOT define one,
- *     or the linker would report two.
- *   - EffectImpl::process() is the pump: it waits on the status-FMQ event flag,
- *     takes min(inputMQ->availableToRead(), outputMQ->availableToWrite()), reads
- *     into EffectContext::getWorkBuffer(), calls our effectProcessImpl(), then
- *     writes the result and a status back.  We never touch an FMQ ourselves.
- *   - Every call into us is made with mImplMutex already held, which is what the
- *     REQUIRES(mImplMutex) annotations below assert -- and why the members they
- *     touch are GUARDED_BY it.
+ * Key integration details:
+ *   - libaudioeffectaidlcommon (linked via aidlaudioeffectservice_defaults)
+ *     also supplies `destroyEffect`, so this file intentionally does not define
+ *     it to avoid duplicate symbols.
+ *   - EffectImpl::process() drives the FMQ pump and invokes effectProcessImpl()
+ *     with mImplMutex held (asserted by REQUIRES(mImplMutex) / GUARDED_BY).
  * ---------------------------------------------------------------------------
  *
  * WHY A PLUGIN AND NOT A SERVICE
@@ -107,7 +69,7 @@
  * AServiceManager_addService() call.
  *
  * ---------------------------------------------------------------------------
- * ★ THE SECOND HALF: SpeakerChain (see speaker_chain.h for the measurements).
+ * THE SECOND HALF: SpeakerChain (see speaker_chain.h for the measurements).
  *
  * This file does two jobs that look like one.  Histen is the algorithm; the
  * speaker chain behind it is protection.  They are separate on purpose:
@@ -258,11 +220,9 @@ bool masterOn() {
  * All are strings; an unset or unparsable property means "use the default".
  * ------------------------------------------------------------------------- */
 
-/* A/B knob, read when the chain is armed.  "0" keeps the Histen engine out of
- * the chain (no library code runs against our buffers) while the speaker chain
- * below stays on -- that is what the pre-2026-09-26 `enable=0` did, under a
- * name that no longer suggests a bit-exact wire.  The bit-exact wire is the
- * master switch.  Unset means the engine is used when it is present. */
+/* A/B knob, read when the chain is armed. "0" bypasses the Histen engine while
+ * keeping the speaker protection chain active. Use the master switch for
+ * bit-exact passthrough. Unset enables the engine when present. */
 bool engineEnabled() {
     char buf[PROP_VALUE_MAX] = {0};
     if (__system_property_get(GAOKUN_HISTEN_PROP("engine"), buf) <= 0) return true;
@@ -322,7 +282,7 @@ int readSceneProperty() {
  * peaks it applies roughly 4 dB of gain reduction, and at ordinary listening
  * levels it does nothing at all.  0 dB is the "isolate the high-pass" test;
  * past about +9 dB the limiter starts compressing audibly.
- * Independently measured in PR #8 (measurement/analysis/win_vs_android.py): output
+ * Verified via measurement/analysis/win_vs_android.py: output
  * peak 0.410 at +4 dB and 0.817 at +10 dB (x1.993 for +6 dB, i.e. still linear),
  * so +4 dB sits 6.74 dB under the -1 dBFS ceiling -- consistent with the above. */
 constexpr float kDefaultMakeupDb = 4.0f;
@@ -338,9 +298,8 @@ float readFloatProp(const char* name, float lo, float hi, float fallback) {
     return v;
 }
 
-/* High-pass cutoff.  ⚠ 0 is a *meaningful* value here ("filter off") and it sits
- * below the numeric safety bound, so it is handled before the range check --
- * clamping first would silently turn "off" into 20 Hz. */
+/* High-pass cutoff. 0 means "filter off" and sits below the numeric safety
+ * bound, so handle it before clamping to avoid turning "off" into 20 Hz. */
 float readHpfProp() {
     char buf[PROP_VALUE_MAX] = {0};
     if (__system_property_get(GAOKUN_HISTEN_PROP("hpf"), buf) <= 0) return gaokun::kDefHpfHz;
@@ -351,17 +310,8 @@ float readHpfProp() {
                                  : (v > gaokun::kMaxHpfHz ? gaokun::kMaxHpfHz : v);
 }
 
-/* Makeup gain, in dB.
- *
- * ⚠ There is deliberately NO fall-back to the old `gain` property (then
- * persist.gaokun3.histen.gain), even though that is the knob the pre-DSP-chain
- * builds used.  It is
- * not worth the compatibility: `gain` is a *stale* property on this device (it
- * was left at 0 by an earlier A/B session), and an alias would let that stale 0
- * silently shadow the +4 dB deployment default -- the chain would install
- * looking correct and quietly deliver 4 dB less than intended.  One source of
- * truth is worth more than script compatibility, and the A/B helper writes
- * `makeup` now anyway. */
+/* Makeup gain in dB. Intentionally does not fall back to any legacy "gain"
+ * property so a stale value cannot shadow the +4 dB deployment default. */
 float readMakeupProp() {
     char buf[PROP_VALUE_MAX] = {0};
     if (__system_property_get(GAOKUN_HISTEN_PROP("makeup"), buf) <= 0) return kDefaultMakeupDb;
@@ -450,47 +400,25 @@ AudioUuid implUuid() {
 Descriptor buildDescriptor() {
     Descriptor d{};
     d.common.id.type = parseUuid(kTypeUuidText);
-    d.common.id.uuid = implUuid();   /* ★ the slot's uuid, not one of our own */
+    d.common.id.uuid = implUuid();   /* the slot's uuid, echoed from config */
     d.common.name = "Gaokun Histen";
     d.common.implementor = "gaokun3";
     d.common.cpuLoad = kCpuLoad;
     d.common.memoryUsage = kMemoryUsageKiB;
 
-    /* ★★ INSERT / LAST -- what every AOSP *session* effect declares.
+    /* INSERT / LAST -- standard flags for an AOSP session post-processing effect.
      *
-     * LoudnessEnhancerSw::kDescriptor is the reference shape for a
-     * post-processing effect living in a playback chain: type INSERT.  Flags.aidl
-     * even defaults `type` to INSERT rather than to one of the device types.
+     * INSERT specifies an in-place buffer contract matching EffectContext's FMQs;
+     * declaring POST_PROC in a session chain prevents audio from reaching the
+     * FMQs and silences device output.
      *
-     * The type is not cosmetic -- it decides the buffer contract.  INSERT means
-     * in-place: the chain's own buffer is what flows through our FMQs, which is
-     * exactly what EffectContext sizes.  The device types (PRE_PROC/POST_PROC)
-     * belong to the *device effect* path, which this machine does not use.
-     *
-     * Declaring POST_PROC while sitting in a session chain produced exactly this
-     * on 2026-09-23 18:45: effect created, opened, reached PROCESSING, no crash,
-     * no framework error -- and then no audio ever reached our FMQs (not one
-     * meter line) while the whole device went silent, UI sounds included.
-     * Removing the effect from the config brought the sound straight back, which
-     * is what pinned it on the type.
-     *
-     * insert = LAST: we are a post-processing stage and want to sit after any
-     * AOSP pre-processing.
-     *
-     * flags.volume stays NONE: AOSP's LoudnessEnhancer asks for Volume::CTRL,
-     * which tells AudioFlinger to stop applying the stream volume and leave it to
-     * the effect.  We do not implement volume control, so declaring it would pin
-     * playback at full scale.
-     *
-     * capability is left empty -- AOSP's own LoudnessEnhancerSw does not set it
-     * either, and the framework accepts it (this descriptor is already proven on
-     * the device: the effect appears in `dumpsys media.audio_flinger` with the
-     * right name, flags and uuids). */
+     * insert = LAST places this stage after any AOSP pre-processing.
+     * flags.volume stays NONE because we do not implement volume control.
+     * capability is left empty, matching AOSP LoudnessEnhancerSw. */
     d.common.flags.type = Flags::Type::INSERT;
     d.common.flags.insert = Flags::Insert::LAST;
-    /* ★ Without this AudioFlinger never tells us the output device
-     * (EffectModule only forwards setDevices() to DEVICE_IND effects,
-     * Effects.cpp:1459), and the speaker-only gate would stay closed forever. */
+    /* Required so AudioFlinger's EffectModule forwards setDevices() updates
+     * to the speaker-only gate. */
     d.common.flags.deviceIndication = true;
     return d;
 }
@@ -807,7 +735,7 @@ ndk::ScopedAStatus GaokunHisten::commandImpl(CommandId id) {
  * EffectContext's work buffer -- and, because this is an INSERT effect, with
  * `out` pointing at the *same* buffer.  The contract is:
  *
- *     ★ fmqProduced MUST equal the `samples` we were handed.
+ *     fmqProduced MUST equal the `samples` we were handed.
  *
  * The framework's EffectHalAidl::waitHalStatusFmq() only checks
  *
@@ -843,7 +771,7 @@ IEffect::Status GaokunHisten::effectProcessImpl(float* in, float* out, int sampl
         if (mArmed && mMaster) refreshSpeakerKnobs();
     }
 
-    /* ★ The gate.  Anything short of "armed, switched on, built-in speaker,
+    /* The gate. Anything short of "armed, switched on, built-in speaker,
      * stereo" is a bit-exact wire: with in == out that means not touching the
      * buffer at all.  No metering either -- this is the path every default
      * install takes on every music stream, and it must stay silent in the log

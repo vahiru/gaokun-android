@@ -37,8 +37,8 @@ def design_hilbert():
     f = np.geomspace(*HIL_BAND, 400)
     w = 2 * np.pi * f / FS
 
-    # 一节的极点在 z = -a，低频段时紧贴 z = 1 内侧；a = exp(u) - 1 且 u 有界，
-    # 保证每个 a 都落在 (-1, 0)。
+    # 一阶全通极点位于z=-a，在低频段紧贴z=1内侧；令a=exp(u)-1并约束u范围，
+    # 以保证各系数a均落在(-1,0)内。
     def coeffs(u):
         return np.exp(u) - 1
 
@@ -47,7 +47,7 @@ def design_hilbert():
         d = allpass_phase(a, w) - allpass_phase(b, w)
         return np.degrees(np.angle(np.exp(1j * (d - np.pi / 2))))
 
-    # 初值：极点频率在比 HIL_BAND 稍宽的范围内等比分布，两串交错。
+    # 初值：极点频率在略宽于HIL_BAND的区间内等比分布，并交错分配至两串网络。
     fp = np.geomspace(HIL_BAND[0] / 2, HIL_BAND[1] * 2, 2 * HIL_SECTIONS)
     u0 = np.log(2 * np.pi * fp / FS)
     u0 = np.concatenate([u0[0::2], u0[1::2]])

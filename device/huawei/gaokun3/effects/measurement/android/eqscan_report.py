@@ -36,8 +36,7 @@ except ImportError:
 SR = 48000
 NFFT = 8192
 HOP = 1024
-# 可用值上限。实测 200 可、204 起被引擎 Init 拒 -145（与槽无关），
-# 所以别拿 255 当满量程去算 dB 范围 —— 那会高估 4.4 dB。
+# 可用值上限：实测200有效、>=204会被引擎Init拒绝返回-145，勿按255估算总调节范围。
 EQ_CEIL = 200
 PAT = re.compile(r"^s(\d+)_(\d+)\.wav$", re.I)
 
@@ -52,7 +51,7 @@ def read_wav_mono(path):
         raise SystemExit("[FAIL] %s 不是 16-bit（%d bit）" % (path, sw * 8))
     a = np.frombuffer(raw, dtype="<i2").astype(np.float64)
     if nch > 1:
-        a = a[0::nch]            # ⚠ 必须去交织取左声道（按交织缓冲直接算会把频率减半）
+        a = a[0::nch]            # 去交织取左声道（直接按交织数组计算会导致频率折半）
     return a
 
 
@@ -161,7 +160,7 @@ def main():
     base_eq = read_base_eq(os.path.join(d, "base_eq.txt"))
     print("   基线已读；base_eq.txt 条目 %d" % len(base_eq))
 
-    # 收集 s<slot>_<val>.wav
+    # 收集s<slot>_<val>.wav文件
     probes = {}
     for fn in sorted(os.listdir(d)):
         m = PAT.match(fn)
@@ -198,7 +197,7 @@ def main():
             else (pkf, pkf)
 
         bval = base_eq.get(slot, (None, None, None))[1]
-        # 线性拟合：ΔdB(k) vs (val - 基线值)。拿不到基线值就退化成相对最小电平
+        # 对ΔdB(k)与(val-基线值)做线性拟合；缺少基线值时改以最小测试电平为参考
         ref = bval if bval is not None else min(vals)
         x = np.array([v - ref for v in vals], dtype=float)
         y = np.array([curves[(slot, v)][k] for v in vals], dtype=float)
@@ -228,7 +227,7 @@ def main():
         s = np.array([r["slope"] for r in live], dtype=float)
         print("\n   有效槽 %d 个；dB/单位 中位 %.4f  范围 %.4f..%.4f"
               % (len(live), np.median(s), s.min(), s.max()))
-        # ⚠ 不要写"满量程 0..255"：实测 >=204 会被引擎 Init 拒 -145，可用上限是 200。
+        # 引擎在值>=204时Init返回-145，可用范围按0..200折算而非0..255
         print("   ⇒ 折合 **1 单位 ≈ %.4f dB**；可用 0..%d ≈ %.1f dB"
               % (np.median(s), EQ_CEIL, np.median(s) * EQ_CEIL))
 
@@ -316,7 +315,7 @@ def main():
         png = os.path.join(d, "eqscan.png")
         fig.savefig(png, dpi=110)
         print("[OK] 图 -> %s" % png)
-    except Exception as e:      # 图是加分项，缺 matplotlib 不该让整条流程失败
+    except Exception as e:      # 缺少matplotlib时跳过出图，不影响前序表格与报告输出
         print("[WARN] 出图失败（不影响上面的结论）: %s" % e)
 
     return 0

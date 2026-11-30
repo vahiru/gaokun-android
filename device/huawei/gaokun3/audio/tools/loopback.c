@@ -1,22 +1,23 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * gaokun3-loopback —— 声学回环：扬声器放咔哒声、内置麦克风录回来，量【应用时间戳预测的出声时刻】与【麦克风实际收到的时刻】之差。
+ * gaokun3-loopback：声学回环延迟测试工具。通过扬声器播放短促脉冲并由内置麦克风
+ * 同步录回，测量应用时间戳预测出声时刻与麦克风实际收到时刻之差。
  *
- * 为什么需要它：gaokun3-play-probe（不出声）只能拿 ALSA hw_ptr 当基准，而 audioreach 的 DSP 会预读，hw_ptr 领先真实出声，
- * DSP / codec 那一段测不出（#130 §2）。音游关心的是"声音什么时候真的出来"，这只能靠声学回环。
- * ⚠️ 会出声：每 -i 毫秒一声 2 ms 的 3 kHz 短音，默认 -24 dBFS。宿舍环境，要有人在场、同意才跑。
+ * 区别于不发声的gaokun3-play-probe（仅以ALSA hw_ptr为基准，无法反映audioreach DSP预读
+ * 与codec流水线延迟），声学回环用于评估实际出声时刻的稳定性。
+ * 注意：运行期间会以-i指定间隔播放2ms、3kHz提示音（默认-24dBFS）。
  *
- * 用法（adb root 之后，push 到 /data/local/tmp）：
- *   gaokun3-loopback [-t 秒] [-a dBFS] [-i 间隔ms] [-m none|lowlat] [-u game|media] [-v 打印原始时间戳]
+ * 用法（adb root后推送至/data/local/tmp）：
+ *   gaokun3-loopback [-t <秒>] [-a <dBFS>] [-i <间隔ms>] [-m none|lowlat] [-u game|media] [-v]
  *
- * 做法：输出流（AAudio 共享）在回调里按帧号放咔哒声，第 k 声在应用帧 F_k；输入流（48 kHz 双声道，只取左声道）把麦克风样本按帧号存下来。
- *   主循环每 5 ms 取一次两个流的 AAudioStream_getTimestamp(CLOCK_MONOTONIC)。录完离线算：
- *   * 预测出声时刻 P_k：用帧号离 F_k 最近的那个输出时间戳样本线性外推（应用就是这么算"这一帧什么时候出声"的）；
- *   * 实际收到时刻 R_k：在麦克风数据里用咔哒声模板做互相关找峰值（搜 P_k 前 50 ms 到后 250 ms），峰值帧号按输入时间戳换成时刻；
- *   * e_k = R_k − P_k。e 的【绝对值】还含着采集方向时间戳自己的误差（#127 §7 实测约 21 ms）和几厘米的声程（< 0.5 ms），
- *     所以只当参考；e 在一次运行里、多次运行之间、卡顿前后【稳不稳】才是判据 —— 音游校准一次偏移，之后要它不变。
- *   * 峰值 / 窗内中位数 < 15 的咔哒声判为没检测到（太轻或被噪声盖住），不计入。
- * 最后一行 "RESULT: e_median=… e_p5=… e_p95=… detected=n/N"。
+ * 测量方法：
+ *   输出流按固定帧间隔写入脉冲（第k声位于帧F_k），输入流（48kHz双声道取左声道）同步录制，
+ *   主循环每5ms查询两路的AAudioStream_getTimestamp(CLOCK_MONOTONIC)。离线计算：
+ *   - 预测出声时刻P_k：由帧号最接近F_k的输出时间戳线性外推；
+ *   - 实际到达时刻R_k：在P_k前50ms至后250ms窗内用脉冲模板做互相关定位峰值并换算时刻；
+ *   - 差值e_k = R_k - P_k：绝对值包含采集时间戳固定偏差与声程，以多次及卡顿前后的波动稳定性为判据；
+ *   - 峰值与窗内中位数比值低于15视为未检出，不计入统计。
+ * 末行输出"RESULT: e_median=... e_p5=... e_p95=... detected=n/N"。
  */
 #include <aaudio/AAudio.h>
 #include <math.h>
@@ -34,8 +35,8 @@
 
 static float g_tmpl[CLICK_LEN];
 static int16_t g_click[CLICK_LEN];
-static int64_t g_interval = RATE / 2, g_offset = RATE / 5;  // 第一声在 200 ms
-static int64_t g_outFrames;                                  // 输出回调写过的帧数（只在回调线程里改）
+static int64_t g_interval = RATE / 2, g_offset = RATE / 5;  // 首声偏移200ms
+static int64_t g_outFrames;                                  // 输出回调累计写入帧数（仅在回调线程更新）
 static int16_t *g_mic;
 static int64_t g_micCap, g_micFrames;
 struct tsamp { int64_t pos, ts; };
@@ -69,7 +70,7 @@ static aaudio_data_callback_result_t on_in(AAudioStream *s, void *u, void *data,
     return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
 
-// 用帧号离 f 最近的时间戳样本，把帧号换成 CLOCK_MONOTONIC 时刻（ns）；没有样本返回 -1
+// 由帧号最接近f的时间戳样本换算CLOCK_MONOTONIC时刻（ns），无样本返回-1
 static double frame_to_ns(const struct tsamp *a, int n, double f) {
     int best = -1;
     double bd = 0;
@@ -91,9 +92,9 @@ static double ns_to_frame(const struct tsamp *a, int n, double t) {
     return (double)a[best].pos + (t - (double)a[best].ts) * RATE / 1e9;
 }
 
-// 输入（麦克风）方向：采集时间戳按块更新、每个样本各自抖 ±20 ms 左右 ⇒ 不用"最近的样本"，
-// 而用时刻 t 前后 1 s 内的样本做最小二乘（ts = c0 + c1·pos），既平掉块状抖动、又跟得上 1 s 以上的真实跳变。
-// 输出方向不这样做：卡顿后输出时间戳的跳变正是要量的东西，拟合会把它抹平。
+// 采集方向时间戳按块更新且存在约±20ms抖动，故取时刻t前后1s内样本做最小二乘拟合
+// （ts = c0 + c1*pos），平滑块状抖动同时保留1s以上的真实偏移变化；
+// 输出方向不做拟合，以保留卡顿后输出时间戳的真实跳变。
 static int fit_in(double t, double *c0, double *c1) {
     double sx = 0, sy = 0, sxx = 0, sxy = 0;
     int n = 0;
@@ -143,7 +144,7 @@ static AAudioStream *open_stream(aaudio_direction_t dir, int lowlat, int game, A
 
 int main(int argc, char **argv) {
     int secs = 10, lowlat = 0, game = 1, verbose = 0, opt;
-    setvbuf(stdout, NULL, _IOLBF, 0);  // 崩了也不丢已经打印的行
+    setvbuf(stdout, NULL, _IOLBF, 0);  // 行缓冲stdout，防止异常退出时丢失已输出日志
     double dbfs = -24;
     while ((opt = getopt(argc, argv, "t:a:i:m:u:v")) != -1) {
         switch (opt) {
@@ -158,7 +159,7 @@ int main(int argc, char **argv) {
                 return 2;
         }
     }
-    if (dbfs > -6) dbfs = -6;  // 别太响
+    if (dbfs > -6) dbfs = -6;  // 限制最大测试音量
     const double amp = 32767.0 * pow(10.0, dbfs / 20.0);
     for (int i = 0; i < CLICK_LEN; i++) {
         const double w = 0.5 - 0.5 * cos(2 * M_PI * i / (CLICK_LEN - 1));  // Hann
@@ -175,7 +176,7 @@ int main(int argc, char **argv) {
            AAudioStream_getFramesPerBurst(out), AAudioStream_getBufferSizeInFrames(out),
            AAudioStream_getFramesPerBurst(in), dbfs, (long long)(g_interval * 1000 / RATE));
     AAudioStream_requestStart(in);
-    usleep(300000);  // 让采集先跑起来
+    usleep(300000);  // 等待采集流稳定运行
     AAudioStream_requestStart(out);
     const int64_t tEnd = now_ns() + (int64_t)secs * 1000000000LL;
     while (now_ns() < tEnd) {
@@ -189,7 +190,7 @@ int main(int argc, char **argv) {
         usleep(5000);
     }
     AAudioStream_requestStop(out);
-    usleep(500000);  // 最后一声还在路上
+    usleep(500000);  // 等待末尾脉冲经声学路径到达麦克风
     AAudioStream_requestStop(in);
     AAudioStream_close(out);
     AAudioStream_close(in);
@@ -197,7 +198,7 @@ int main(int argc, char **argv) {
            (long long)g_outFrames, (long long)g_micFrames, g_nOut, g_nIn);
     if (g_nOut < 10 || g_nIn < 10 || g_micFrames < RATE) { printf("RESULT: FAIL (样本不够)\n"); return 1; }
     if (verbose) {
-        // 原始时间戳：每个样本的 (pos, ts) 与 "ts − pos/RATE"（同一条直线上的样本这个值应当不变）
+        // 输出原始时间戳样本(pos, ts)及其截距(ts - pos/RATE)
         for (int i = 0; i < g_nOut; i += g_nOut / 12 + 1)
             printf("RAW out %5d: pos %8lld ts %.3f s  起点 %.3f s\n", i, (long long)g_tsOut[i].pos,
                    g_tsOut[i].ts / 1e9, (g_tsOut[i].ts - g_tsOut[i].pos * 1e9 / RATE) / 1e9);
@@ -215,11 +216,11 @@ int main(int argc, char **argv) {
         if (F + CLICK_LEN > g_outFrames || nclicks >= MAX_CLICKS) break;
         nclicks++;
         const double P = frame_to_ns(g_tsOut, g_nOut, (double)F);
-        // 窗口两端用同一个时间戳样本换算（离 P 最近的那个），宽度固定 500 ms
+        // 搜索窗口基准帧号由输入时间戳换算
         double c0, c1, gc;
         if (fit_in(P, &c0, &c1) == 0) gc = (P - c0) / c1;
         else gc = ns_to_frame(g_tsIn, g_nIn, P);
-        int64_t a = (int64_t)gc - RATE / 20, z = (int64_t)gc + RATE / 4;  // P 前 50 ms 到后 250 ms
+        int64_t a = (int64_t)gc - RATE / 20, z = (int64_t)gc + RATE / 4;  // P前50ms至后250ms
         if (a < 0) a = 0;
         if (z + CLICK_LEN > g_micFrames) z = g_micFrames - CLICK_LEN;
         if (z - a < CLICK_LEN || z - a > RATE / 2) { printf("× "); continue; }
@@ -238,7 +239,7 @@ int main(int argc, char **argv) {
         free(sorted);
         if (verbose) printf("[snr %.0f] ", peak / med);
         if (peak / med < 15) { printf("× "); continue; }
-        // 直达声最早到，房间反射在后：取第一个达到最大峰一半的位置附近的局部最大值，而不是全窗最大值
+        // 优先定位最早到达的直达声而非后续房间反射：取首个达到半峰阈值处的局部极大值
         for (int i = 0; i < nc; i++) {
             if (corr[i] >= 0.5 * peak) {
                 int j = i;

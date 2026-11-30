@@ -1,6 +1,6 @@
 # `audio-measurement`：与Windows的频响对照测量（脚本与数据）
 
-本目录包含扬声器处理链的测量脚本与Windows对照测量数据（不含华为闭源二进制与`sws_config.xml`），用于复查和复现「Windows侧响度更高且低频更足」「整体增益差约12 dB」「116–145 Hz凹陷与185 Hz峰值」等测量结论。音频效果链实现详见[`../README.md`](../README.md)与[`../../../../../docs/dev/audio-video.md`](../../../../../docs/dev/audio-video.md)。
+本目录包含扬声器处理链的测量脚本与Windows对照测量数据（不含华为闭源二进制与`sws_config.xml`），用于复查和复现“Windows侧响度更高且低频更足”“整体增益差约12 dB”“116–145 Hz凹陷与185 Hz峰值”等测量结论。音频效果链实现详见[`../README.md`](../README.md)与[`../../../../../docs/dev/audio-video.md`](../../../../../docs/dev/audio-video.md)。
 
 ## 一、两种测量域
 
