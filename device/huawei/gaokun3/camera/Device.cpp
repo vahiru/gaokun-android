@@ -42,9 +42,9 @@ ndk::ScopedAStatus err(Status s)
 	return ndk::ScopedAStatus::fromServiceSpecificError(static_cast<int32_t>(s));
 }
 
-/* 后摄闪光灯在内核里的名字（patches/kernel/dts/0006：PM8350C 闪光模块 1+4 路 → 一个 LED）。 */
+/* 后摄闪光灯sysfs路径（PM8350C闪光模块1+4路合并为单个LED）。 */
 constexpr char kRearFlashLed[] = "/sys/class/leds/white:flash";
-/* 驱动把brightness换算成电流时除以的满量程（include/linux/leds.h的LED_FULL）。 */
+/* 驱动换算电流所用的满量程常量（对应include/linux/leds.h的LED_FULL）。 */
 constexpr int32_t kLedFull = 255;
 
 bool writeSysfs(const std::string &path, const std::string &value)
@@ -76,7 +76,7 @@ bool Device::init()
 {
 	const libcamera::ControlList &props = cam_->properties();
 
-	/* ── 传感器阵列尺寸 ── */
+	/* 传感器阵列尺寸 */
 	auto pixelArray = props.get(libcamera::properties::PixelArraySize);
 	if (pixelArray) {
 		facts_.pixelArrayW = pixelArray->width;
@@ -85,7 +85,7 @@ bool Device::init()
 		ALOGW("相机没有报 PixelArraySize");
 	}
 
-	/* 有效区优先用 PixelArrayActiveAreas，没有就退回全阵列。 */
+	/* 有效区优先使用PixelArrayActiveAreas，缺失时回退至全阵列。 */
 	auto active = props.get(libcamera::properties::PixelArrayActiveAreas);
 	if (active && !active->empty()) {
 		facts_.activeW = (*active)[0].width;
@@ -136,45 +136,20 @@ bool Device::init()
 		ALOGW("相机没有报 UnitCellSize：不声明物理尺寸，用 Camera1 的应用打不开它");
 	}
 
-	/* ── 朝向 ── */
+	/* 朝向 */
 	auto loc = props.get(libcamera::properties::Location);
 	facts_.frontFacing = !loc || *loc == libcamera::properties::CameraLocationFront;
 
 	/*
-	 * ⚠️★★ 两个"方向"的约定是【相反的】，直接抄数值会差 180°。
-	 *
-	 *   libcamera properties::Rotation = 传感器相对机身的【物理安装角】，
-	 *     用【逆时针】表达（property_ids 原文："the angular difference in the
-	 *     counter-clockwise direction between the camera reference system 'Rc'
-	 *     and the projected scene reference system 'Rp'"；内核
-	 *     Documentation/devicetree/bindings/media/video-interface-devices.yaml
-	 *     的 rotation 属性是同一套文字，libcamera 从这里继承 ——
-	 *     camera_sensor_legacy.cpp 读的就是 V4L2_CID_CAMERA_SENSOR_ROTATION，
-	 *     而那个控件由驱动 v4l2_ctrl_new_fwnode_properties() 从设备树填）。
-	 *
-	 *   ANDROID_SENSOR_ORIENTATION = 把输出图像转正所需的【顺时针】角。
-	 *
-	 *   ⇒ 逆时针换顺时针用 (360 - x) % 360，上游 libcamera 自己的 Android HAL
-	 *     也是这一步（src/android/camera_device.cpp）：
-	 *       "The Android orientation metadata specifies its rotation correction
-	 *        value in clockwise direction whereas libcamera specifies the
-	 *        rotation property in anticlockwise direction."
-	 *     但 x 不能直接用设备树的值，还要先做下面两步。
-	 *
-	 *   ★ 参照系（issue #23、#42）：设备树按【横屏使用】的方向写（与下游Linux内核一致；
-	 *     绑定文档说"上"由使用环境决定，笔记本摄像头的例子写0）：后摄180、前摄0。
-	 *     设备树为面板声明了横屏的安装方向，Android的自然方向也是横屏
-	 *     （接键盘横放时ROTATION_0），两边参照系一致，不需要换算。
-	 *
-	 *   ★ 还要扣掉 libcamera 已经转掉的部分：会话不设 CameraConfiguration::orientation，
-	 *     默认要 Rotate0，管线用 CameraSensor::computeTransform() 去凑。180 能靠
-	 *     水平 + 垂直翻转消掉，后摄 ov13b10 支持翻转，就是被翻转读出的（日志里
-	 *     transform hvflip；后摄的s5k3l6模组同样支持翻转）；90 / 270 要转置，消不掉。
-	 *     前摄 hi846 没有翻转控件；s5k4h7 有，但前摄设备树写的是 0°，不需要翻转。
-	 *
-	 *   ⇒ 本机：后摄180 - 180 = 0、前摄0，SENSOR_ORIENTATION都是0。
-	 *     核对：接键盘横放（ROTATION_0，OrientationEventListener报0）时，应用按Android文档的
-	 *     getJpegOrientation算出的JPEG角是0，即交付的画面横放时本来就是正的。
+	 * 方向约定换算：
+	 * - libcamera的properties::Rotation（来自内核V4L2_CID_CAMERA_SENSOR_ROTATION与设备树
+	 *   rotation属性）表示传感器相对机身的物理安装角，方向为逆时针。
+	 * - ANDROID_SENSOR_ORIENTATION表示将输出图像转正所需的顺时针角度，换算为(360 - x) % 360。
+	 * - 参照系：设备树按横屏方向标注（后摄180°、前摄0°），与本机横屏自然方向（面板rotation，
+	 *   接键盘横放为ROTATION_0）一致，无需额外加减90°/270°。
+	 * - 扣除libcamera翻转：会话默认请求Rotate0，libcamera对支持翻转的后摄（ov13b10/s5k3l6）
+	 *   会以hvflip消去180°（90°/270°需转置无法消去；前摄hi846/s5k4h7安装角为0°无需翻转）。
+	 *   因此本机前后摄最终SENSOR_ORIENTATION均为0°。
 	 */
 	auto rot = props.get(libcamera::properties::Rotation);
 	const int32_t rawRotation = rot ? *rot : 0;
@@ -189,12 +164,9 @@ bool Device::init()
 	}
 
 	/*
-	 * libcamera 用翻转消掉了多少：生成一份配置，和 Session::configureStreams() 一样
-	 * 不设 orientation（会话哪天要设，这里也得跟着改）。validate() 之后 orientation
-	 * 还是 Rotate0，就是设备树的角度整个被消掉了；消不掉时它会把 orientation 改成
-	 * 安装方向，不翻转。
-	 * 不看 validate() 的返回值：管线在检查格式和尺寸之前就算好 orientation，即使因为
-	 * 格式返回 Invalid，这个结果也已经定了，和会话用的格式无关。
+	 * 探测libcamera通过翻转消去的角度：生成与Session::configureStreams()一致的默认配置
+	 * （不指定orientation），管线在检查格式前即确定orientation（与validate()返回值无关）。
+	 * 若结果为Rotate0，说明设备树安装角已由翻转完全消去。
 	 */
 	int32_t undone = 0;
 	auto probe = cam_->generateConfiguration({ libcamera::StreamRole::Viewfinder });
@@ -206,14 +178,7 @@ bool Device::init()
 			undone = ccw;
 	}
 
-	/*
-	 * 不再读 debug.gaokun3.camera.orientation.{rear,front}：那两个属性是给旧换算标定用的，
-	 * 照 #42 设过的旧值（后 270、前 90）在这里会把方向带歪。要试别的角度就改设备树
-	 * （rotation 控件是只读的，运行时改不了）。
-	 *
-	 * 自然方向是横屏（设备树中面板的rotation，见device.mk），与摄像头安装角的参照系相同，
-	 * 不再加竖屏换算的90°/270°；按(360 - 逆时针)换成顺时针。
-	 */
+	/* 设备树安装角与系统横屏自然方向同参照系，扣除libcamera翻转后按(360 - ccw)换算为顺时针。 */
 	const int32_t natural = (ccw - undone + 360) % 360;
 	facts_.orientation = (360 - natural) % 360;
 	ALOGI("%s orientation: mounted %d deg CCW (landscape frame), %d deg undone by libcamera "
@@ -221,22 +186,17 @@ bool Device::init()
 	      name_.c_str(), ccw, undone, natural, facts_.orientation);
 
 	/*
-	 * ── 闪光灯（#110）──
-	 * 只有后摄有；LED 由内核暴露成 /sys/class/leds/white:flash（PM8350C 闪光模块 1+4 路）。
-	 * 节点不在（旧内核 / 旧 dtb）就如实声明没有闪光灯，别让应用点一个不存在的灯。
-	 * ⚠️ 写权限来自 ueventd.gaokun3.rc（brightness 0664 root camera）；HAL 以 cameraserver 跑。
+	 * 闪光灯：仅后摄具备，由内核暴露为/sys/class/leds/white:flash（PM8350C 1+4路），
+	 * 写权限来自ueventd.gaokun3.rc（brightness 0664 root camera）。节点不可写时按无闪光灯声明。
 	 */
 	if (!facts_.frontFacing && access((std::string(kRearFlashLed) + "/brightness").c_str(),
 					  W_OK) == 0)
 		facts_.flashLed = kRearFlashLed;
 
 	/*
-	 * ── 对焦马达 ──
-	 * 只有后摄有 VCM（i2c 1-000c 的 dw9714，内核把它暴露成独立 v4l2 子设备）。
-	 * 这里【只找节点】、不开设备：打开 /dev/v4l-subdevN 本身就会给马达上电
-	 * （dw9714_open → pm_runtime，见 Lens.h），相机还没开的时候不该占着它。真正的 open 在
-	 * Session::init()（有会话才有必要）。
-	 * 前摄（hi846 或 s5k4h7 模组）无马达 ⇒ hasAf 保持 false，元数据如实按定焦声明。
+	 * 对焦马达：仅后摄具备dw9714 VCM（I2C 1-000c，独立V4L2子设备）。此处仅查找节点而不打开，
+	 * 避免提前触发pm_runtime上电（见Lens.h），实际open推迟至Session::init()。
+	 * 前摄（hi846/s5k4h7）无马达，hasAf保持false并按定焦声明。
 	 */
 	if (!facts_.frontFacing && !Lens::findNode().empty()) {
 		facts_.hasAf = true;
@@ -246,10 +206,8 @@ bool Device::init()
 	facts_.pdLayout = !facts_.frontFacing && model ? pdLayoutFor(*model) : nullptr;
 
 	/*
-	 * ── 对外声明的输出尺寸 ──
-	 * ⚠️★ 不要只报满分辨率：会话按最大的那路流向流水线要画面（Session::hwIspFrameSize()），
-	 *    流都不超过半个阵列时流水线选合并模式（后摄 60 fps），否则全尺寸模式（30 fps）。
-	 *    这里给一组【降采样】的尺寸 + 满分辨率（留给静态拍照）。
+	 * 输出尺寸列表：会话按最大流尺寸向管线请求画面（Session::hwIspFrameSize()），流尺寸不超
+	 * 半阵列时可选合并模式（后摄60fps），否则使用全尺寸模式（30fps）。同时提供降采样尺寸与全分辨率。
 	 */
 	auto ratio = [&](int w) {
 		return std::make_pair(w, static_cast<int>(
@@ -311,15 +269,10 @@ bool Device::init()
 }
 
 /*
- * libcamera 配置好之后这个相机能做什么；不开流。
- *
- * 帧率：每种输出尺寸的帧率取决于会话为它要的画面（Session::hwIspFrameSize()）让
- * libcamera 选中的传感器模式：ov13b10 的合并模式能到 60 fps，全尺寸模式 30 fps。把画面
- * 复制到各路流跟得上 60 fps。做法：每种不同的画面尺寸配置一次相机，读 libcamera 允许的
- * 最短帧长；失败的尺寸按 30 fps。
- *
- * 3A 控制：IPA 配置之后才列出它们。管线不给 NV12（不是 qcom-ife）、acquire 失败的相机
- * 一个都不声明。
+ * 通过配置libcamera（不开流）探测相机能力：
+ * - 帧率：按每种去重后的hwIspFrameSize()配置一次相机并读取最短帧长（后摄ov13b10合并模式
+ *   可达60fps，全尺寸模式30fps），失败时回退至30fps。
+ * - 3A控制：IPA在configure后暴露可用控制项；无NV12输出（非qcom-ife管线）或acquire失败时不声明。
  */
 void Device::probeCamera()
 {
@@ -340,8 +293,8 @@ void Device::probeCamera()
 	}
 
 	/*
-	 * 另一个进程（例如调试用的 libcamera 工具）占着相机时等一会儿：探测只在 provider 启动
-	 * 时做一次，cameraserver 读过特性之后就不能再改，没探测到的能力一直缺到 provider 重启。
+	 * 探测仅在provider启动时执行一次，cameraserver读取特性后不会再更新；若相机暂时被其他
+	 * 进程占用，短时重试以避免能力缺失。
 	 */
 	int busy = cam_->acquire();
 	for (int i = 0; busy && i < kAcquireRetries; i++) {
@@ -356,10 +309,7 @@ void Device::probeCamera()
 	}
 
 	auto finish = [&]() {
-		/*
-		 * 手动曝光：用 AE 锁定的那套手动模式，范围取每种配置都满足的。
-		 * ISO 100 对应单位增益。
-		 */
+		/* 手动曝光复用AE锁定的手动模式，范围取所有探测配置的交集；ISO 100对应单位模拟增益。 */
 		if (facts_.aeLock && limits.seen && limits.expMaxUs > limits.expMinUs &&
 		    limits.gainMax >= limits.gainMin && limits.frameMaxUs < INT64_MAX) {
 			facts_.maxFrameDurationNs = limits.frameMaxUs * 1000;
@@ -397,9 +347,8 @@ void Device::probeCamera()
 					auto ci = ctrls.find(&libcamera::controls::FrameDurationLimits);
 					if (ci != ctrls.end()) {
 						/*
-						 * 单位微秒。最高按 60 fps；离 60 fps 不超过 1%
-						 * 就算 60 fps，传感器的标称也是这么算的（ov13b10
-						 * 合并模式最短帧 16.78 ms）。
+						 * 单位微秒；上限按60fps，误差在1%以内即视为60fps
+						 * （如ov13b10合并模式最短帧长16.78ms）。
 						 */
 						const int64_t us = ci->second.min().get<int64_t>();
 						ns = us * 1000 <= kMinFrameDuration60Ns * 101 / 100
@@ -434,7 +383,7 @@ void Device::accumulateLimits(ManualLimits &l)
 	l.seen = true;
 }
 
-/* 相机已配置：看 libcamera 接受哪些 3A 控制 */
+/* 在已配置状态下探测libcamera支持的3A控制项 */
 void Device::probe3aControls()
 {
 	const auto &ctrls = cam_->controls();
@@ -478,13 +427,13 @@ ndk::ScopedAStatus Device::getCameraCharacteristics(CameraMetadata *out)
 ndk::ScopedAStatus Device::getPhysicalCameraCharacteristics(const std::string &,
 							    CameraMetadata *)
 {
-	/* 不是逻辑多摄，没有物理子相机。 */
+	/* 非逻辑多摄，无物理子相机。 */
 	return err(Status::ILLEGAL_ARGUMENT);
 }
 
 ndk::ScopedAStatus Device::getResourceCost(CameraResourceCost *out)
 {
-	out->resourceCost = 100;     /* 两个相机共用一条 libcamera 管线，同一时间只能开一个 */
+	out->resourceCost = 100;     /* 前后摄共用同一libcamera管线，同时仅可打开一个 */
 	out->conflictingDevices.clear();
 	return ndk::ScopedAStatus::ok();
 }
@@ -492,9 +441,7 @@ ndk::ScopedAStatus Device::getResourceCost(CameraResourceCost *out)
 ndk::ScopedAStatus Device::isStreamCombinationSupported(const StreamConfiguration &cfg,
 							bool *out)
 {
-	/* 与 Session::configureStreams 同一个判据（Metadata.h），也与静态元数据的
-	 * MAX_NUM_OUTPUT_STREAMS 一致。⚠️ PR #6 初版把这里从 <=1 悄悄改成 <=2，
-	 * 既不看格式也不看路数构成，与声明的 {0,2,1} 互相矛盾。 */
+	/* 与Session::configureStreams()共用同一判据（Metadata.h），与MAX_NUM_OUTPUT_STREAMS一致。 */
 	std::string why;
 	*out = streamCombinationSupported(cfg, facts_, &why);
 	if (!*out)
@@ -514,7 +461,7 @@ ndk::ScopedAStatus Device::open(const std::shared_ptr<ICameraDeviceCallback> &cb
 		ALOGE("Session::init 失败");
 		return err(Status::INTERNAL_ERROR);
 	}
-	/* 相机被占用期间手电筒不可用（框架的约定）；灯由会话按请求控制。 */
+	/* 相机占用期间手电筒不可用（框架约定），闪光灯改由会话按请求控制。 */
 	inUse_ = true;
 	if (!facts_.flashLed.empty()) {
 		resetTorchLocked();
@@ -548,10 +495,9 @@ bool Device::setLedLevel(int32_t level)
 	if (facts_.flashLed.empty())
 		return false;
 	/*
-	 * 第level档取不小于level/kTorchMaxLevel × 255的最小brightness：驱动按
-	 * brightness × 最大电流 / LED_FULL(255)向下取整，取整后正好是该档的电流（Metadata.h）。
-	 * 驱动除以的是常量LED_FULL而不是max_brightness；设备树没有max-brightness属性，
-	 * 所以max_brightness也是255，写入值不会被LED core截断。
+	 * 第level档取不小于level/kTorchMaxLevel×255的最小brightness：驱动按
+	 * brightness×最大电流/LED_FULL(255)向下取整，结果精确对应目标档位电流（见Metadata.h）。
+	 * 设备树未设max-brightness，max_brightness默认为255，不会被LED core截断。
 	 */
 	const int32_t brightness = (level * kLedFull + kTorchMaxLevel - 1) / kTorchMaxLevel;
 	return writeSysfs(facts_.flashLed + "/brightness", std::to_string(brightness));
@@ -568,16 +514,15 @@ ndk::ScopedAStatus Device::openInjectionSession(
 ndk::ScopedAStatus Device::setTorchMode(bool on)
 {
 	/*
-	 * 手电筒（快捷设置的那块砖、以及 CameraManager.setTorchMode）。
-	 * 契约（ICameraDevice.aidl）：没有闪光灯 → OPERATION_NOT_SUPPORTED；
-	 * 相机正被会话占用 → CAMERA_IN_USE；成功后必须经 provider 回调报状态。
+	 * 手电筒控制契约（ICameraDevice.aidl）：无闪光灯返回OPERATION_NOT_SUPPORTED，
+	 * 相机被占用返回CAMERA_IN_USE，成功后需经provider回调上报状态。
 	 */
 	std::lock_guard<std::mutex> lk(mutex_);
 	if (facts_.flashLed.empty())
 		return err(Status::OPERATION_NOT_SUPPORTED);
 	if (inUse_)
 		return err(Status::CAMERA_IN_USE);
-	/* 开灯用当前档位：亮着时就是turnOnTorchWithStrengthLevel设的档，灭着时是默认档。 */
+	/* 开启时使用当前档位（亮起时为turnOnTorchWithStrengthLevel所设档位，关闭后复位为默认档）。 */
 	if (!setLedLevel(on ? torchLevel_ : 0))
 		return err(Status::INTERNAL_ERROR);
 	torchOn_ = on;
@@ -593,9 +538,8 @@ ndk::ScopedAStatus Device::setTorchMode(bool on)
 ndk::ScopedAStatus Device::turnOnTorchWithStrengthLevel(int32_t level)
 {
 	/*
-	 * 设定档位，灯灭着就同时开灯（ICameraDevice.aidl）。档位范围由HAL检查：cameraserver
-	 * 原样转发，越界要返回ILLEGAL_ARGUMENT。只有灭→亮才报状态；亮着时改档位，
-	 * cameraserver自己广播onTorchStrengthLevelChanged。
+	 * 设定手电筒档位并在关闭时同时点亮（ICameraDevice.aidl）。cameraserver原样转发档位，
+	 * 越界由HAL返回ILLEGAL_ARGUMENT。仅灭→亮时上报状态，亮起状态下调档由cameraserver自行广播。
 	 */
 	std::lock_guard<std::mutex> lk(mutex_);
 	if (facts_.flashLed.empty())
@@ -644,7 +588,7 @@ ndk::ScopedAStatus Device::isStreamCombinationWithSettingsSupported(
 ndk::ScopedAStatus Device::getSessionCharacteristics(const StreamConfiguration &,
 						     CameraMetadata *out)
 {
-	/* 会话特性与静态特性一致（我们没有随配置变化的能力）。 */
+	/* 会话特性与静态特性一致（无随流配置变化的特性）。 */
 	std::lock_guard<std::mutex> lk(mutex_);
 	out->metadata = characteristics_;
 	return ndk::ScopedAStatus::ok();

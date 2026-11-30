@@ -1,15 +1,12 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * gaokun3 相机 HAL —— 亮度锐化（反锐化掩模，带门限）。
+ * gaokun3相机HAL：带门限的反锐化掩模亮度锐化与亮度降噪。
  *
- * 硬件 ISP 的锐化在 IPE 里，要经 ICP 才能用；IFE 输出的 NV12 没有锐化。这里在缩放到
- * 输出分辨率之后，只对 Y 平面做：out = y + amount × coring(y − blur(y))。blur 是二项式
- * 核（FAST 3×3，HIGH_QUALITY 5×5）；coring 把幅度不超过门限的差值压成 0、
- * 更大的减去门限，小幅的起伏（多半是噪点）不放大。门限取 threshold 与这幅图
- * 噪声估计（estimateNoise()）的约 2 倍中较大的一个：原尺寸照片的每像素噪声比
- * 缩小后的预览大得多，固定门限挡不住。增益越高，amount 越小。
- *
- * 拍照另有亮度降噪（denoiseLuma()，3×3 ε 滤波，门限按噪声估计）。
+ * 硬件ISP锐化位于IPE（需经ICP使用），IFE输出的NV12未锐化。本模块在缩放至输出
+ * 分辨率后仅处理Y平面：out = y + amount × coring(y − blur(y))。blur采用二项式核
+ * （FAST为3×3，HIGH_QUALITY为5×5）；coring抑制不超过门限的微幅起伏以防放大噪声。
+ * 门限取配置值与噪声估计estimateNoise()约2倍的较大者，随增益提高同步降低amount。
+ * 拍照另提供亮度降噪denoiseLuma()（3×3 ε滤波，门限按噪声估计计算）。
  */
 #pragma once
 
@@ -19,33 +16,33 @@
 namespace gaokun3 {
 
 struct SharpenParams {
-	int radius = 0;        /* 0 = 不锐化；1 = 3×3，2 = 5×5 */
-	int amountQ4 = 0;      /* 强度，乘 16 */
+	int radius = 0;        /* 0表示不锐化；1为3×3，2为5×5 */
+	int amountQ4 = 0;      /* Q4定点数强度（实际强度乘16） */
 	int threshold = 0;     /* 门限，亮度级 */
 };
 
 /*
- * 按 ANDROID_EDGE_MODE 与这一帧的模拟增益选参数。debugScale 乘在强度上
- * （调试属性 debug.gaokun3.camera.sharpen，盲测用；0 = 关）。
+ * 根据ANDROID_EDGE_MODE与当前帧模拟增益选择锐化参数；debugScale乘在强度上
+ * （来自调试属性debug.gaokun3.camera.sharpen，0表示关闭）。
  */
 SharpenParams sharpenParams(uint8_t edgeMode, double gain, double debugScale);
 
 /*
- * 从 src（行宽 ss）读 w×h 的亮度，锐化后写到 dst（行宽 ds）。src 与 dst 不能重叠；
- * dst 只写不读（可以是 gralloc 的映射）。scratch 跨帧复用，免得每帧分配。
+ * 读取src（行宽ss）的w×h亮度平面，锐化后写入dst（行宽ds）。src与dst不可重叠；
+ * dst仅写不读（适用于gralloc映射）；scratch跨帧复用以避免逐帧分配。
  */
 void sharpenLuma(const uint8_t *src, int ss, uint8_t *dst, int ds, int w, int h,
 		 const SharpenParams &p, std::vector<uint16_t> &scratch);
 
 /*
- * 亮度噪声的标准差（亮度级）：Immerkær 的 3×3 拉普拉斯差分掩模在抽样点上的绝对值
- * 取中位数，按高斯噪声换算。纹理多的地方偏大，取中位数让平坦处说了算。
+ * 估计亮度噪声标准差（亮度级）：对采样点计算Immerkær 3×3拉普拉斯差分绝对值的
+ * 中位数并按高斯分布换算，以平坦区域为主导抑制纹理干扰。
  */
 double estimateNoise(const uint8_t *y, int stride, int w, int h);
 
 /*
- * 3×3 ε 滤波：每个像素取与它相差不超过 t 的邻居（含自己）的平均，平坦处的噪点被
- * 平均掉，边缘两侧差值大于 t 不受影响。按行分给 4 个线程。src 与 dst 不能重叠。
+ * 3×3 ε滤波：对与中心像素差值不超过t的邻域像素（含自身）求均值，在平滑平坦区域
+ * 噪声的同时保留幅度大于t的边缘。按行拆分为4线程并行处理；src与dst不可重叠。
  */
 void denoiseLuma(const uint8_t *src, int ss, uint8_t *dst, int ds, int w, int h, int t);
 

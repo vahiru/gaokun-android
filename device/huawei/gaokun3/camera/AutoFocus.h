@@ -1,20 +1,12 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 /*
- * gaokun3 相机 HAL —— 自动对焦（对比度检测 CDAF，全尺寸模式下加相位检测）。
+ * gaokun3相机HAL：自动对焦（对比度检测CDAF，全尺寸模式下辅以相位检测PDAF）。
  *
- * ★ 信号：马达是内核暴露的 v4l2 子设备（dw9714），由 HAL 自己搜索。清晰度分数取 AF 区域里
- *   亮度的梯度能量，或者 libcamera 从 IFE 对焦统计算出的 FocusFoM（见 onFrame()）；全尺寸
- *   模式下另有 RAW 里后摄 PD 像素算出的相位错位（见下面 Phase detection 一段）。
- *
- * ★ 判据与曝光无关：梯度能量除以亮度均值的平方，AGC 换曝光、增益时比值不动 ——
- *   否则"越亮越清晰"会把马达一路推到曝光最好而画面最糊的位置。
- *
- * ★ 搜索：**确定性扫描**（不是爬山）。按 kCoarseStep 粗扫搜索范围，
- *   再在最高分点附近按 kFineStep 细扫。
- *   ⚠️ 曾经用粗到细爬山，实测会卡死：起始点往一侧探到更差后反向，只是从
- *   那一侧往回挪，峰在另一侧的整片区域从未被探索（收敛到 896/34.9，而真峰
- *   在 320/347）。行程这么短、帧率这么高，没有理由用局部算法。
- *   每个探测点的 (位置, 分数) 都会打进日志，标定与排障直接看日志。
+ * - 信号：VCM为独立V4L2子设备（dw9714），由HAL直接控制。清晰度分数取AF区域亮度梯度能量或
+ *   libcamera从IFE统计输出的FocusFoM（见onFrame()）；全尺寸模式下结合后摄RAW PD像素计算相位错位。
+ * - 曝光不变性：梯度能量除以亮度均值平方，避免AGC调整曝光与增益时误导搜索方向。
+ * - 确定性扫描：按kCoarseStep粗扫搜索范围后在峰值附近按kFineStep细扫（避免局部爬山算法陷入
+ *   错误一侧）。每个采样点的位置与分数均记录日志以便标定排障。
  *
  * Search range and order: the sweep covers kLensLow..kLensHigh, not the whole
  * travel. Below about 100 the lens does not move at all (it rests on its stop:
@@ -69,35 +61,23 @@ class AutoFocus {
 public:
 	void attach(Lens *lens);
 
-	/* 马达可用 = 有节点且能写。不可用时对焦相关元数据一律按"定焦"如实报。 */
+	/* 马达可用即存在节点且可写；不可用时对焦相关元数据按定焦上报。 */
 	bool ready() const;
 
-	/* 来自请求（粘滞：请求里没带就沿用上一次）。ANDROID_CONTROL_AF_MODE_* */
+	/* 来自捕获请求的粘滞设置（ANDROID_CONTROL_AF_MODE_*），请求缺省时沿用上次值。 */
 	void setMode(uint8_t androidAfMode);
-	/* ANDROID_CONTROL_AF_TRIGGER_*；START 起一次单次对焦，CANCEL 取消锁定。 */
+	/* ANDROID_CONTROL_AF_TRIGGER_*；START启动单次对焦或锁定，CANCEL取消锁定。 */
 	void trigger(uint8_t androidAfTrigger);
 
-	/* 喂一帧（libcamera 输出的 NV12 的 Y 平面，w×h，行宽 stride 字节）。
-	 * sceneStable：AE 是否已经收敛（由会话按"连续 N 帧亮度稳定"给出）。
-	 * ⚠️ 为什么必须等它：我们唯一的信号就是帧本身，AGC 还在爬的时候整帧的
-	 *    gamma/对比度都在变，锐度分数会跟着漂 —— 实测同一马达位置（1020）
-	 *   在 AGC 收敛前后能差 3 倍（612 → 211），那样的"曲线"里根本没有焦点信息。 */
 	/*
-	 * 分数的来源：
-	 * - 硬件 ISP 的 NV12：增益不高时用 AF 区域里亮度的梯度能量（gradientEnergy()），
-	 *   增益高（≥ kFoMGainOn，回到 ≤ kFoMGainOff 才换回）且有 FocusFoM 时用 hwScore，
-	 *   即硬件 ISP 对焦统计在 AF 区域上算出的 FocusFoM。逐点钉住马达测得：亮处
-	 *   文字上梯度能量偏离峰 20 码低 7–9%，FocusFoM 只低 2–3%；暗处（ISO 1550）白墙上
-	 *   没有焦点信号，梯度能量被噪声主导，画面一变就跳 2–3 倍，FocusFoM 约 1.4 倍。块平均
-	 *   的拉普拉斯对文字只差约 5%（块平均把细节平均掉了），不用。
-	 * 两种量纲不同，离焦时也有一层噪声的底，所以“可对焦”指峰值至少是最低采样点（不低于
-	 * kHwFloor）的 kHwMinRise 倍；重扫按相对变化，绝对下限为 kHwFloor。连续 kHwSourceFrames 帧换了来源才切换并重新搜索，偶尔一帧缺统计只跳过
-	 * 那一帧。
-	 */
-	/*
-	 * view：pixels 显示的是整个视场的哪一块（x0、y0、x1、y1，比例；nullptr = 整个）。
-	 * IFE 变焦时显示路径只显示视场里的一块，AF 区域（按整个视场给）在打分前换算到这幅
-	 * 画面上；相位（RAW）与 FocusFoM 按整个视场，不受影响。
+	 * 输入一帧NV12的Y平面（w×h，行宽stride字节）推进对焦状态机。
+	 * - sceneStable：由会话提供的AE稳定标志；AGC收敛期间画面对比度剧烈漂移，必须跳过不稳定帧。
+	 * - 分数来源：低增益用AF区域亮度梯度能量（gradientEnergy()），高增益（≥kFoMGainOn，回落至
+	 *   ≤kFoMGainOff切回）且具备IFE统计时改用hwScore（FocusFoM）。亮处文字场景梯度能量对离焦更敏感，
+	 *   暗处高增益下FocusFoM抗噪更稳。两类分数量纲不同，连续kHwSourceFrames帧变更后才切换并重搜；
+	 *   可对焦判据为峰值至少达到最低采样点（不低于kHwFloor）的kHwMinRise倍。
+	 * - view：pixels对应的全视场比例区域（x0, y0, x1, y1；nullptr表示全视场）。IFE变焦时将全视场
+	 *   AF区域换算至当前画面；相位（RAW）与FocusFoM始终基于全视场，不受影响。
 	 */
 	void onFrame(const uint8_t *pixels, int w, int h, int stride, bool sceneStable,
 		     const RawFrame *raw = nullptr, double hwScore = -1.0, double gain = 1.0,
@@ -106,20 +86,14 @@ public:
 	/* AF region as fractions of the frame (x0, y0, x1, y1), or none: the
 	 * central 70%. A change starts a new search. */
 	void setRegion(float x0, float y0, float x1, float y1);
-	/*
-	 * 应用没给区域：取画面可见部分（x0, y0, x1, y1，画面的比例；不变焦时是
-	 * 整幅）中间的 70%。
-	 */
+	/* 请求未指定AF区域时，取画面可见区域（比例坐标x0, y0, x1, y1）中心70%。 */
 	void clearRegion(float x0 = 0.0f, float y0 = 0.0f, float x1 = 1.0f, float y1 = 1.0f);
-	/*
-	 * 手动对焦（AF 模式 OFF）：镜头移到这个距离（屈光度，LENS_FOCUS_DISTANCE），
-	 * 刻度同 focusDistance()，像搜索一样分步移动。
-	 */
+	/* 手动对焦（AF_MODE_OFF）：将镜头分步移动至指定屈光度（刻度同focusDistance()）。 */
 	void setManualFocus(float diopters);
-	/* 当前的 AF 区域 (x0, y0, x1, y1)，画面的比例。 */
+	/* 获取当前AF区域（全视场比例坐标x0, y0, x1, y1）。 */
 	void region(float out[4]) const;
 
-	/* 结果元数据。 */
+	/* 结果元数据查询。 */
 	uint8_t afState() const;
 	/*
 	 * Whether the RAW frame that comes with the frame about to be passed to
@@ -132,7 +106,7 @@ public:
 	 * phase, else nullptr. */
 	void setPhaseLayout(const PdLayout *layout);
 	uint8_t lensState() const;
-	float focusDistance() const;      /* 屈光度（1/m），UNCALIBRATED 下的标称值 */
+	float focusDistance() const;      /* 屈光度（1/m），UNCALIBRATED标称值 */
 
 private:
 	enum class Mode : uint8_t {
@@ -142,27 +116,26 @@ private:
 		ContinuousVideo,
 	};
 
-	bool shouldScan() const;          /* 当前模式下该不该跑搜索 */
+	bool shouldScan() const;          /* 当前模式下是否应运行搜索 */
 	void startScan();
-	/* byPhase：相位错位收敛了（这本身要求场景有纹理）。 */
+	/* byPhase为true表示由相位错位收敛触发（隐含场景具备足够纹理）。 */
 	void finishScan(bool byPhase = false);
-	/* 最高分能否说明这个场景可以对焦。 */
+	/* 判断最高分是否表明当前场景可对焦。 */
 	bool focusable(double best) const;
-	bool apply(int pos);              /* 挪马达并记 justMoved_；失败返回 false */
+	bool apply(int pos);              /* 写入马达位置并置justMoved_；失败返回false */
 	bool moveTo(int pos);             /* apply() in steps of at most kMaxJump */
 	/* tap: the app's own region (a tap), not the default one */
 	void regionChanged(bool tap);
 	void applyRegion(float x0, float y0, float x1, float y1, bool tap);
 
-	/* viewW：画面宽度占整个视场的比例（IFE 变焦时 < 1），差分距离按整个视场的等效宽度取 */
+	/* viewW为当前画面占全视场宽度比例（IFE变焦时<1），差分步长按全视场等效宽度计算 */
 	static double gradientEnergy(const uint8_t *y, int w, int h, int stride,
 				     const float region[4], double viewW = 1.0);
 	void buildSweep();
 
-	/* 搜索参数。 */
 	/*
-	 * 扫描范围与步长（马达码值）。后摄马达在 0–128 推不动（弹簧预压，这一段 FoM
-	 * 完全相同），从 128 起扫，第一个点才真的动了镜头。
+	 * 扫描范围与步长（马达码值）。后摄dw9714在0–128受弹簧预压影响镜头不移动，
+	 * 从128起扫以避开无效死区与端点止位撞击。
 	 */
 	static constexpr int kLensLow = 128;
 	static constexpr int kLensHigh = 900;
@@ -172,7 +145,7 @@ private:
 	/* Coarse sweep stops early after kDropPoints points below kDropRatio of the peak. */
 	static constexpr double kDropRatio = 0.75;
 	static constexpr int kDropPoints = 2;
-	static constexpr int kMaxMoves = 24;        /* 兜底：探测次数上限 */
+	static constexpr int kMaxMoves = 24;        /* 单次搜索最大移动次数上限 */
 	/*
 	 * Phase detection. On a textured target at 30-50 cm the ov13b10's disparity
 	 * is zero at the contrast peak, about 300 codes per unit above it and about
@@ -193,55 +166,44 @@ private:
 	static constexpr double kPdRescan = 0.15;   /* about 45-100 codes */
 	static constexpr int kPdMaxSteps = 4;
 	/*
-	 * 相位判定合焦后用对比度精调（混合对焦）：相位的容差 kPdDone 约合 20–40 码，而屏幕
-	 * 文字上偏离峰 20 码清晰度就掉约 25%（逐点钉住马达测得），只靠相位拍出来发虚。
-	 * 在相位的结果两侧各采一个点（±kFineStep），峰不在中间就沿更高的一侧细扫到峰，
-	 * 再抛物线细调。三点里最好的不比最差的高出 kPdConfirmRise 倍（没有纹理，比如
-	 * 白墙）：对比度靠不住，不再细扫，停在相位的结果附近（仍按这三点的抛物线细调，
-	 * 最多半步）。连续模式里因画面变化而重搜、相位在原位置
-	 * 就判定合焦时不精调：镜头不动，放着不动时不会反复前后挪。
+	 * 混合对焦精调：相位容差kPdDone约对应20–40码，文字场景偏离20码清晰度即显著下降，
+	 * 因此在相位结果±kFineStep处采点精调（三点相对涨幅不足kPdConfirmRise时视为无纹理，
+	 * 仅做三点抛物线微调）。连续模式重搜若相位在原位即判定合焦则不移动镜头。
 	 */
 	static constexpr double kPdConfirmRise = 1.04;
 	/*
-	 * 硬件分数：峰值至少是最低采样点的这么多倍才算可对焦。后摄实测（FocusFoM，
-	 * 1920x1080）：没有纹理时只有噪声，逐帧比值 1.02–1.03，扫描中 AE 漂移时可到约
-	 * 1.1；光滑乳胶漆白墙 1.23–1.36（看最低采样点落在哪）；室内场景约 2.4 倍，文字页
-	 * 约 5.3 倍。取 1.15，在噪声与弱纹理之间。
+	 * 硬件分数可对焦判据：峰值须达最低采样点的kHwMinRise倍。无纹理噪声比值约1.02–1.1，
+	 * 弱纹理白墙约1.23–1.36，常规场景2.4以上，取1.15区分噪声与弱纹理。
 	 */
 	static constexpr double kHwMinRise = 1.15;
 	/*
-	 * 硬件分数的绝对下限：最低采样点按不低于它算（全为 0 的曲线不能算合焦），也是连续
-	 * 模式重扫的绝对下限。实测的噪声底都远高于它（暗处增益 15.5 时 272–279，白纸贴住
-	 * 镜头 90–92，白墙 36–40），只在 FoM 约为 0（过曝、没有统计）时起作用。
+	 * 硬件分数绝对下限：防止全零曲线误判合焦，并作为连续模式重扫的绝对变化下限
+	 * （常规噪声底36–280远高于此，仅在过曝或统计缺失时生效）。
 	 */
 	static constexpr double kHwFloor = 10.0;
-	/* 分数来源连续换了这么多帧才切换。 */
+	/* 连续kHwSourceFrames帧变更分数来源后才切换。 */
 	static constexpr int kHwSourceFrames = 3;
 	/*
-	 * 改用 FocusFoM / 换回梯度能量的模拟增益，带回差。只有真正暗（约 ISO 1000 以上）才
-	 * 改用 FocusFoM：取 4.5/3.5 时室内灯光下的增益正落在附近，十几秒里来回切五六次，
-	 * 每次都重新搜索。
+	 * FocusFoM与梯度能量切换的模拟增益滞回阈值：仅暗光（约ISO 1000以上）启用FocusFoM，
+	 * 避免室内常规光照下频繁往复切换触发重搜。
 	 */
 	static constexpr double kFoMGainOn = 10.0;
 	static constexpr double kFoMGainOff = 6.0;
-	/* gradientEnergy() 在 AF 区域里最多抽这么多个样本（全尺寸画面也不到 1 ms） */
+	/* gradientEnergy()在AF区域内最大采样点数（全尺寸画面耗时<1ms） */
 	static constexpr long kGradSamples = 100000;
-	/* 连续模式重扫：相对收敛后基准分数变化超过 30%（涨跌都算），且至少 kHwFloor，
-	 * 连续 kRescanFrames 帧。 */
+	/* 连续模式重扫条件：相对基准分数变化超过30%且不小于kHwFloor，持续kRescanFrames帧。 */
 	static constexpr double kRescanRel = 0.30;
 	static constexpr int kRescanFrames = 4;
 	/*
 	 * Requests after a START in a continuous mode within which a switch to AUTO
 	 * keeps that search (setMode()), and after a tap's region change within
 	 * which a CONTINUOUS_VIDEO START lets that scan finish (trigger()). CameraX
-	 * switched to AUTO in the next request (30 ms, provider log 11-04
-	 * 04:00:54); a repeating request queued in between must not drop the tap.
+	 * switches to AUTO in the next request; a repeating request queued in between
+	 * must not drop the tap.
 	 */
 	static constexpr int kStartCarryRequests = 3;
-	static constexpr float kMinFocusDiopters = 10.0f;  /* 与 Metadata.cpp 声明一致 */
-	/* ⚠️ 流水线延迟：setPosition 之后相机流水线里还有 3–4 帧是旧位置曝的，
-	 * 立刻用下一帧的分数就等于把"位置"和"分数"错配。必须等几帧再采样。 */
-	/* 4: after moves of 50 codes or more the score was often still rising on the third frame. */
+	static constexpr float kMinFocusDiopters = 10.0f;  /* 与Metadata.cpp声明一致 */
+	/* 流水线稳定帧数：写入马达后管线内仍有3–4帧旧位置曝光，需跳过kSettleFrames帧再采样。 */
 	static constexpr int kSettleFrames = 4;
 
 	Lens *lens_ = nullptr;
@@ -252,9 +214,7 @@ private:
 
 	bool scanning_ = false;
 	bool converged_ = false;
-	/* 探测点序列（粗扫最多 9 点 → 峰两侧细扫）与游标。
-	 * ★ 用确定性扫描而不是爬山：爬山是局部的，实测会卡在"先探到坏的那一侧"
-	 *   （反向也只是从那一侧往回挪），峰在另一侧整片探索不到。 */
+	/* 确定性探测点序列（粗扫最多9点后在峰值两侧细扫）与当前游标。 */
 	std::vector<int> sweep_;
 	int sweepIdx_ = 0;
 	bool fineDone_ = false;
@@ -274,55 +234,50 @@ private:
 	double pdLastD_ = 0.0;
 	bool pdRescanOk_ = true;         /* the last phase search settled: trust it for rescans */
 	/*
-	 * 镜头停下的位置上的相位错位：按相位重扫看错位离它多远，而不是离 0 多远。精调可以
-	 * 把镜头停在离相位零点几十码的对比度峰上，那里错位并不为零；拿 0 比，停在峰上时相位
-	 * 一直报失焦、一轮接一轮地重扫。
-	 * 取自把镜头放到这里的那次搜索：搜索中每个采样点量到的可信错位记在 pdAt_，
-	 * finishScan() 取最终位置的值（在两个读数之间时线性插值，夹不住时取最佳采样点的值）。
-	 * 不能等收敛后再量：那时画面可能已经变了（转向、锁定期间重新构图），失焦的错位成了
-	 * 基准就不再重扫。按相位收敛却一个读数也用不上时，这次不按相位重扫（pdRescanOk_）；
-	 * 没按相位收敛、被 START 打断时取 0。
+	 * 收敛位置的相位错位基准：对比度精调可能停在偏离相位零点几十码的对比度峰上，
+	 * 连续模式相位重扫须相对pdRef_而非0比较，避免在峰位反复触发重扫。
+	 * 基准取自本次搜索各采样点记下的可信错位pdAt_（在finishScan()中对最终位置插值，
+	 * 避免收敛后再测量时被已变化的画面污染）；无可用读数时禁用本次相位重扫（pdRescanOk_=false）。
 	 */
 	double pdRef_ = 0.0;
-	std::map<int, double> pdAt_;     /* 这次搜索在各采样位置量到的可信错位 */
+	std::map<int, double> pdAt_;     /* 本次搜索在各采样位置测得的可信相位错位 */
 	/*
-	 * 打分画面显示的是整个视场的哪一块（IFE 变焦，见 onFrame()）：变了以后画面的分数不能
-	 * 再和之前的比。viewSettle_：还要等几帧视场不变；viewRestart_：等完重新开始这次搜索。
+	 * 打分画面对应的全视场比例区域（IFE变焦时变化）：视场改变后跳过viewSettle_帧，
+	 * 若搜索进行中则在稳定后按viewRestart_重新搜索。
 	 */
 	float lastView_[4] = { 0.0f, 0.0f, 1.0f, 1.0f };
 	int viewSettle_ = 0;
 	bool viewRestart_ = false;
 	/*
-	 * 这次搜索是中途重新开始的（变焦或分数来源变了）：不是“已合焦时的连续重扫”，
-	 * 不走“相位在原位判合焦就不动镜头”的捷径，照常精调。startScan() 清零。
+	 * 本次搜索因变焦或分数来源变化而中途重启：不走连续重扫的原位免精调捷径，照常精调。
+	 * startScan()时清零。
 	 */
 	bool restarted_ = false;
-	/* 搜索中推迟的默认区域（跟着变焦走），重新开始搜索前先换上 */
+	/* 搜索期间推迟生效的默认AF区域（随变焦更新），重启搜索前应用 */
 	float pendingDefault_[4] = {};
 	bool hasPendingDefault_ = false;
 	static constexpr float kViewEps = 0.005f;
 	static constexpr int kViewSettleFrames = 2;
-	bool pdConfirm_ = false;         /* 这次搜索在用对比度确认相位的结果 */
-	int pdDonePos_ = -1;             /* 相位判定合焦的位置，-1 = 没有 */
+	bool pdConfirm_ = false;         /* 正在用对比度精调确认相位结果 */
+	int pdDonePos_ = -1;             /* 相位判定合焦的位置，-1表示无 */
 	int moveTarget_ = -1;            /* where a stepped move is heading, -1 = none */
-	int manualPos_ = -1;             /* AF 模式 OFF 时要求的镜头位置，-1 = 无 */
-	int scoreSource_ = 0;            /* 0 还没定，1 FocusFoM，2 梯度能量 */
-	bool highGain_ = false;          /* 增益高：有 FocusFoM 时用它 */
-	int otherSource_ = 0;            /* 连续几帧的分数来自另一种来源 */
+	int manualPos_ = -1;             /* AF_MODE_OFF时目标镜头位置，-1表示无 */
+	int scoreSource_ = 0;            /* 0未定，1为FocusFoM，2为梯度能量 */
+	bool highGain_ = false;          /* 高增益标志：有FocusFoM时优先使用 */
+	int otherSource_ = 0;            /* 连续收到另一种分数来源的帧数 */
 	/* AF region in fractions of the frame; default the central 70%. */
 	float region_[4] = { 0.15f, 0.15f, 0.85f, 0.85f };
-	bool defaultRegion_ = true;      /* region_ 是默认区域，不是应用给的 */
-	/* ★ 调试口：`debug.gaokun3.camera.af.hold <pos>` 把马达钉在某个位置、不搜对焦。
-	 *   标定"这个马达到底动没动 / 焦点在哪"必须靠它 —— 自动搜索的曲线分不清
-	 *   "焦点变了"和"AGC 漂了"。置 -1 或空串恢复正常 AF（见 AutoFocus.cpp）。 */
+	bool defaultRegion_ = true;      /* region_为默认区域而非应用指定区域 */
+	/* 调试属性debug.gaokun3.camera.af.hold用于将马达固定在指定位置以离线标定对焦曲线，
+	 * 置-1或空串恢复正常AF（见AutoFocus.cpp）。 */
 	bool hold_ = false;
 	int holdPos_ = -1;
 	int stableSeen_ = 0;
-	int settle_ = 0;                 /* 还要等几帧才能采信这一帧的分数 */
+	int settle_ = 0;                 /* 距离可采信清晰度分数还需等待的帧数 */
 	int moves_ = 0;
 	double bestScore_ = 0.0;
 	int bestPos_ = 0;
-	double refScore_ = -1.0;         /* 收敛后第一帧稳定画面的分数；<0 = 还没取 */
+	double refScore_ = -1.0;         /* 收敛后首帧稳定画面分数，<0表示尚未采样 */
 	bool justMoved_ = false;
 	int stable_ = 0;
 	uint8_t lensState_ = ANDROID_LENS_STATE_STATIONARY;
