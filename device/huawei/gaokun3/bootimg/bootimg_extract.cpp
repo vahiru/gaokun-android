@@ -7,7 +7,9 @@
  * 以boot分区作为唯一数据源。头结构直接使用树内<bootimg.h>（bootimg_headers），避免手写偏移。
  *
  * 用法：gaokun3-bootimg-extract <boot分区或镜像文件> <输出目录>
- * 输出：<输出目录>/{Image,ramdisk.img,gaokun3.dtb,cmdline.txt}
+ * 输出：<输出目录>/{Image,ramdisk.img,gaokun3.dtb,cmdline.txt}；标准输出另有一行first_stage_ramdisk=yes|no：
+ * ramdisk里有没有first_stage_ramdisk/（recovery放在boot里，BOARD_USES_RECOVERY_AS_BOOT），有时直连条目要加
+ * androidboot.force_normal_boot=1（判据与gk3boot.efi相同，均为libgk3core的gk3_ramdisk_scan）。
  */
 #include <errno.h>
 #include <fcntl.h>
@@ -17,6 +19,10 @@
 #include <unistd.h>
 
 #include <bootimg.h>
+#include <gk3core.h>
+
+#include <memory>
+#include <vector>
 
 namespace {
 
@@ -160,6 +166,15 @@ int main(int argc, char** argv) {
              reinterpret_cast<const char*>(hdr.cmdline), BOOT_EXTRA_ARGS_SIZE,
              reinterpret_cast<const char*>(hdr.extra_cmdline));
     char cpath[1024];
+    // ramdisk结构：解不开时按没有first_stage_ramdisk/处理，与gk3boot.efi相同
+    {
+        std::vector<uint8_t> rd(hdr.ramdisk_size);
+        std::unique_ptr<uint8_t[]> work(new uint8_t[GK3_RD_WORK_SIZE]);
+        unsigned found = 0;
+        if (ReadExact(fd, ramdisk_off, rd.data(), rd.size()))
+            (void)gk3_ramdisk_scan(rd.data(), rd.size(), work.get(), GK3_RD_FIRST_STAGE, &found, nullptr);
+        printf("first_stage_ramdisk=%s\n", (found & GK3_RD_FIRST_STAGE) ? "yes" : "no");
+    }
     snprintf(cpath, sizeof(cpath), "%s/cmdline.txt", dir);
     FILE* cf = fopen(cpath, "w");
     if (cf != nullptr) {

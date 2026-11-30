@@ -17,6 +17,8 @@ typedef struct {
     size_t len;
     gk3_bootimg b;
     char cmdline[GK3_BOOT_ARGS_SIZE + GK3_BOOT_EXTRA_ARGS_SIZE + 1];
+    int first_stage;            /* ramdisk里有first_stage_ramdisk/（recovery放在boot里，BOARD_USES_RECOVERY_AS_BOOT）：
+                                 * 直连条目要加androidboot.force_normal_boot=1，否则启动的是recovery */
 } gk3w_boot;
 
 typedef enum {
@@ -27,7 +29,7 @@ typedef enum {
     GK3W_BOOT_BAD_CMDLINE,      /* 命令行里有非 ASCII 或控制字符 */
 } gk3w_boot_err;
 
-/* 体检 bi->img[0, bi->len)，填好 bi->b 与 bi->cmdline */
+/* 体检bi->img[0, bi->len)，填好bi->b、bi->cmdline与bi->first_stage */
 gk3w_boot_err gk3w_boot_check(gk3w_boot *bi);
 /* 给日志与 `!!` 的英文说明（末尾带"disk not touched"） */
 const char *gk3w_boot_strerror(gk3w_boot_err e);

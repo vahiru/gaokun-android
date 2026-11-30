@@ -154,8 +154,13 @@ esac
 [ "$avail_kb" -gt "$need_kb" ] || \
     fail "ESP 空间不足（需约 $((need_kb / 1024)) MB）。清掉 <ESP>/$MID/android/ 下的 *.bak-* 再试"
 
-# 解包工具内部采用临时文件原子替换，并逐段校验长度。
-"$EXTRACT" "$BOOT_DEV" "$DEST" || fail "从 $BOOT_DEV 解包失败"
+# 解包工具内部采用临时文件原子替换，并逐段校验长度。输出中的first_stage_ramdisk=yes表示recovery放在boot里
+# （ramdisk带first_stage_ramdisk/，判据与gk3boot.efi相同），直连条目正常启动须带androidboot.force_normal_boot=1。
+XOUT=$("$EXTRACT" "$BOOT_DEV" "$DEST"); XRC=$?
+printf '%s\n' "$XOUT"
+[ "$XRC" = 0 ] || fail "从$BOOT_DEV解包失败"
+FNB=0
+case "$XOUT" in *first_stage_ramdisk=yes*) FNB=1 ;; esac
 
 # 将boot.img中的cmdline同步至目标槽直连条目的options行，保证BOARD_KERNEL_CMDLINE变更随OTA生效。
 # 采用临时文件原子替换；若cmdline.txt缺失或为空则保留原options。
@@ -165,6 +170,13 @@ if [ -s "$DEST/cmdline.txt" ] && [ -f "$ENT" ]; then
         *" androidboot.slot_suffix="*) ;;                       # 避免重复添加slot_suffix
         *) NEWCMD="$NEWCMD androidboot.slot_suffix=_$SUFFIX" ;;
     esac
+    # 直连条目不经过gk3boot.efi，由条目自身携带正常启动参数（与gk3boot.efi、gk3-fastbootd、安装器相同）
+    if [ "$FNB" = 1 ]; then
+        case " $NEWCMD " in
+            *" androidboot.force_normal_boot="*) ;;
+            *) NEWCMD="$NEWCMD androidboot.force_normal_boot=1" ;;
+        esac
+    fi
     if awk -v cmd="$NEWCMD" '/^options[[:space:]]/ { print "options    " cmd; next } { print }'            "$ENT" > "$ENT.new" && grep -q "^options " "$ENT.new"; then
         mv -f "$ENT.new" "$ENT"
         log "启动项 options 已同步为 boot.img 的 cmdline（$(wc -c < "$DEST/cmdline.txt") 字节）"
@@ -266,8 +278,36 @@ gk3_tools() {   # 同步gk3boot-tools.conf：action且_gfb=1时指向$GV，否�
     fi
     return 0
 }
+# recovery放在boot里（FNB=1）时，只有认得这种结构的入口才能把新槽正常启动起来：它的二进制里有
+# androidboot.force_normal_boot这个参数名（core/src/cmdline.c）。不认得的入口经它开机只会进recovery，新槽开不了机，
+# HAL也就没有机会激活.staged。所以在部署的任何一步之前，先删掉指向这类入口的gk3prev条目（systemd-boot在入口计数
+# 用完后会落到它）与现役条目、.staged：之后新版写成了就直接启用，没写成（vendor不带入口、写ESP失败等）则由直连条目
+# 启动新槽（直连条目上面已加了参数）。删了现役条目时置_grepl=1。
+gk3_rab_guard() {
+    _grepl=0
+    [ "$FNB" = 1 ] || return 0
+    for _ge in "$GK3_ENT"/gk3prev-android-*; do
+        [ -f "$_ge" ] || continue
+        _gp=$(sed -n 's/^efi[[:space:]][[:space:]]*//p' "$_ge" | head -1 | tr -d '\r' | sed 's/[[:space:]]*$//')
+        grep -qF androidboot.force_normal_boot "$MNT$_gp" 2>/dev/null && continue
+        rm -f "$_ge" && log "统一启动入口：${_ge##*/}指向的入口不认得recovery放在boot里的结构，删掉"
+    done
+    _gold=0
+    for _ge in "$GK3_ENT"/gk3boot-android-*.conf; do
+        [ -f "$_ge" ] || continue
+        _gp=$(sed -n 's/^efi[[:space:]][[:space:]]*//p' "$_ge" | head -1 | tr -d '\r' | sed 's/[[:space:]]*$//')
+        grep -qF androidboot.force_normal_boot "$MNT$_gp" 2>/dev/null || _gold=1
+    done
+    if [ "$_gold" = 1 ]; then
+        rm -f "$GK3_ENT"/gk3boot-android-*.conf "$GK3_ENT"/gk3boot-android-*.conf.staged
+        _grepl=1
+        log "统一启动入口：现役入口不认得recovery放在boot里的结构，删掉它的条目（不暂存新版）"
+    fi
+    return 0
+}
 gk3_deploy() {
     GK3_ENT="$MNT/loader/entries"
+    gk3_rab_guard
     case "$GK3_MODE" in
         off)
             _gn=0
@@ -330,15 +370,20 @@ gk3_deploy() {
     fi
 
     if [ "$_ghave" = 0 ]; then
+        # 计数：第一次部署为3（连续3次没开机完成改走直连条目，与没有入口时相同）。替换不认得新结构的旧入口时为8：
+        # 旧入口原先已祝福、不计数，新槽起不来时靠入口扣tries（7次）回落到旧槽；计数若先用完，systemd-boot改走
+        # 直连条目，而直连条目不扣tries，坏掉的新槽就回不去了。8大于7，回落先于计数用完发生。
+        _gcnt=3
+        [ "$_grepl" = 1 ] && _gcnt=8
         for _gx in a b; do
-            if ! gk3_put "$GK3_ENT/gk3boot-android-$_gx+3.conf" active "$_gx" "$GV" "$_gobs"; then
-                rm -f "$GK3_ENT/gk3boot-android-a+3.conf" "$GK3_ENT/gk3boot-android-b+3.conf"
+            if ! gk3_put "$GK3_ENT/gk3boot-android-$_gx+$_gcnt.conf" active "$_gx" "$GV" "$_gobs"; then
+                rm -f "$GK3_ENT/gk3boot-android-a+$_gcnt.conf" "$GK3_ENT/gk3boot-android-b+$_gcnt.conf"
                 log "⚠️ 统一启动入口：写条目失败，撤掉这次写的条目 —— 直连条目照常可用"
                 return 0
             fi
         done
         rm -f "$GK3_ENT"/gk3boot-android-*.conf.staged
-        log "统一启动入口：第一次部署 ${GV}（${GK3_MODE}）：gk3boot-android-{a,b}+3.conf —— 重启后经入口启动；连续 3 次没开机完成会自动改走直连条目"
+        log "统一启动入口：部署 ${GV}（${GK3_MODE}）：gk3boot-android-{a,b}+$_gcnt.conf —— 重启后经入口启动；连续 $_gcnt 次没开机完成会自动改走直连条目"
         gk3_tools
     elif [ "$_gsame" = 1 ]; then
         rm -f "$GK3_ENT"/gk3boot-android-*.conf.staged

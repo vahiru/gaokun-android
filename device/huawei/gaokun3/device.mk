@@ -641,6 +641,11 @@ GAOKUN3_GK3BOOT_EFI := $(LOCAL_PATH)/prebuilt-gk3boot/gk3boot.efi
 GAOKUN3_GK3BOOT_VER := $(LOCAL_PATH)/prebuilt-gk3boot/version
 GAOKUN3_GK3BOOT_FB  := $(LOCAL_PATH)/prebuilt-gk3boot/fastboot.img
 ifneq ($(and $(wildcard $(GAOKUN3_GK3BOOT_EFI)),$(wildcard $(GAOKUN3_GK3BOOT_VER))),)
+# recovery放在boot里（BoardConfig.mk的BOARD_USES_RECOVERY_AS_BOOT）：认不得这种结构的gk3boot.efi不会加
+# androidboot.force_normal_boot=1，经它的每次正常启动都会进入recovery。二进制里没有这个参数名就停止构建。
+ifneq ($(shell grep -qaF androidboot.force_normal_boot $(GAOKUN3_GK3BOOT_EFI) && echo yes),yes)
+$(error $(GAOKUN3_GK3BOOT_EFI) predates recovery-as-boot (no androidboot.force_normal_boot): rebuild it from tools/gk3boot, see prebuilt-gk3boot/README.md)
+endif
 PRODUCT_COPY_FILES += \
     $(GAOKUN3_GK3BOOT_EFI):$(TARGET_COPY_OUT_VENDOR)/boot/gk3boot/gk3boot.efi \
     $(GAOKUN3_GK3BOOT_VER):$(TARGET_COPY_OUT_VENDOR)/boot/gk3boot/version

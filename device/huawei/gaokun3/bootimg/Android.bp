@@ -6,6 +6,8 @@ cc_binary {
     host_supported: true,
     // 使用树内boot镜像头定义，避免手写字段偏移。
     header_libs: ["bootimg_headers"],
+    // ramdisk是否带recovery（first_stage_ramdisk/）的判断与gk3boot.efi共用gk3_ramdisk_scan。
+    static_libs: ["libgk3core"],
     vendor: true,
     cflags: [
         "-Wall",

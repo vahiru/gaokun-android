@@ -19,6 +19,8 @@ H=$G/test/postinstall
 export GK3_PI_WORK=$G/build/postinstall-test
 P=$GK3_PI_WORK; rm -rf "$P"; mkdir -p "$P"
 EFI=$P/fake.efi; { printf 'MZ'; head -c 3000 /dev/zero | tr '\0' x; } > "$EFI"
+# 认得recovery放在boot里的结构的入口：二进制里有androidboot.force_normal_boot（postinstall据此判断）
+EFIRAB=$P/fake-rab.efi; { printf 'MZ'; head -c 3000 /dev/zero | tr '\0' y; printf 'androidboot.force_normal_boot'; } > "$EFIRAB"
 # 执行端 fastboot.img 的替身：gzip 魔数开头（HAL 要认）；FBBIG 用来测空间账（约 3000 KB）
 FB=$P/fake-fastboot.img; { printf '\037\213\010'; head -c 65536 /dev/zero | tr '\0' f; } > "$FB"
 FBBIG=$P/fake-fastboot-big.img; { printf '\037\213\010'; head -c 3072000 /dev/zero | tr '\0' g; } > "$FBBIG"
@@ -56,8 +58,16 @@ act d1 "$V1" 1 gk3boot-android-b.conf gk3prev-android-b.conf
 cp "$P/sc-d1/esp/loader/entries/$MID-android-b.conf" "$P/sc-d1/esp/loader/entries/X$MID-android-b.conf"
 go d1
 chk "RC=0、选中的是直连条目" '[ "$RC" = 0 ] && echo "$OUT" | grep -q "启动项 = $MID-android-b.conf"'
-chk "直连条目 options 同步、内核写进 slot_b" 'grep -q "^options    console=tty0 foo=bar androidboot.slot_suffix=_b" "$E/$MID-android-b.conf" && [ "$(cat "$P/run/esp/$MID/android/slot_b/Image")" = IMAGE ]'
+chk "直连条目options同步（旧结构的ramdisk：不加force_normal_boot）、内核写进slot_b" 'grep -qx "options    console=tty0 foo=bar androidboot.slot_suffix=_b" "$E/$MID-android-b.conf" && [ "$(cat "$P/run/esp/$MID/android/slot_b/Image")" = IMAGE ]'
 chk "gk3boot / gk3prev 条目没被碰（vendor 不带入口）" 'grep -q "^options    gk3.observe=1 gk3.hint=b" "$E/gk3boot-android-b.conf" && [ -f "$E/gk3prev-android-b.conf" ]'
+
+echo "  D2解包器报first_stage_ramdisk=yes（recovery放在boot里）⇒ 直连条目多一项androidboot.force_normal_boot=1；已带的不重复"
+sc d2 observe ""
+OUT=$(GK3_PI_FIRST_STAGE=yes bash "$H/harness.sh" "$SH" "$P/sc-d2" 1 2>&1); RC=$(echo "$OUT" | LC_ALL=C sed -n 's/^RC=//p')
+chk "RC=0、options = cmdline + slot_suffix + force_normal_boot" '[ "$RC" = 0 ] && grep -qx "options    console=tty0 foo=bar androidboot.slot_suffix=_b androidboot.force_normal_boot=1" "$E/$MID-android-b.conf"'
+sc d2b observe ""
+OUT=$(GK3_PI_FIRST_STAGE=yes GK3_PI_CMDLINE="console=tty0 androidboot.force_normal_boot=1" bash "$H/harness.sh" "$SH" "$P/sc-d2b" 1 2>&1); RC=$(echo "$OUT" | LC_ALL=C sed -n 's/^RC=//p')
+chk "RC=0、cmdline里已带force_normal_boot时不重复" '[ "$RC" = 0 ] && grep -qx "options    console=tty0 androidboot.force_normal_boot=1 androidboot.slot_suffix=_b" "$E/$MID-android-b.conf"'
 
 echo "  P1 没设属性（off）、ESP 上没有入口 ⇒ 什么都不做"
 sc p1 "" "$V1"; go p1
@@ -86,6 +96,30 @@ echo "  P5 vendor 是新版 V2、ESP 上现役 V1 ⇒ V2 目录 + .staged，V1 �
 sc p5 action V2; act p5 "$V1" 0 gk3boot-android-a.conf gk3boot-android-b.conf; go p5
 chk "V1、V2 目录都在" '[ -f "$P/run/esp/EFI/gk3boot/$V1/gk3boot.efi" ] && [ -f "$P/run/esp/EFI/gk3boot/V2/gk3boot.efi" ]'
 chk ".staged 指 V2、现役仍指 V1" 'grep -qF "/EFI/gk3boot/V2/gk3boot.efi" "$E/gk3boot-android-b.conf.staged" && grep -qF "/EFI/gk3boot/$V1/" "$E/gk3boot-android-b.conf"'
+
+echo "  P5b recovery放在boot里、现役V1与gk3prev不认得这种结构 ⇒ 不暂存，直接启用V2（+8，多于tries），删掉旧现役与gk3prev"
+sc p5b action V2; cp "$EFIRAB" "$P/sc-p5b/vendor/boot/gk3boot/gk3boot.efi"
+act p5b "$V1" 0 gk3boot-android-a.conf gk3boot-android-b.conf gk3prev-android-b.conf
+OUT=$(GK3_PI_FIRST_STAGE=yes bash "$H/harness.sh" "$SH" "$P/sc-p5b" 1 2>&1); RC=$(echo "$OUT" | LC_ALL=C sed -n 's/^RC=//p')
+chk "RC=0、条目 = V2的+8 ×2，没有.staged与gk3prev" '[ "$RC" = 0 ] && [ "$(gk)" = "gk3boot-android-a+8.conf gk3boot-android-b+8.conf " ] && grep -qF "/EFI/gk3boot/V2/gk3boot.efi" "$E/gk3boot-android-b+8.conf"'
+chk "直连条目带force_normal_boot" 'grep -qx "options    console=tty0 foo=bar androidboot.slot_suffix=_b androidboot.force_normal_boot=1" "$E/$MID-android-b.conf"'
+
+echo "  P5e recovery放在boot里、现役V1不认得、新vendor不带入口 ⇒ 删掉旧入口的条目，由直连条目启动新槽"
+sc p5e action ""; act p5e "$V1" 0 gk3boot-android-a.conf gk3boot-android-b.conf gk3prev-android-b.conf
+OUT=$(GK3_PI_FIRST_STAGE=yes bash "$H/harness.sh" "$SH" "$P/sc-p5e" 1 2>&1); RC=$(echo "$OUT" | LC_ALL=C sed -n 's/^RC=//p')
+chk "RC=0、没有gk3条目、直连条目带force_normal_boot" '[ "$RC" = 0 ] && [ -z "$(gk)" ] && grep -qx "options    console=tty0 foo=bar androidboot.slot_suffix=_b androidboot.force_normal_boot=1" "$E/$MID-android-b.conf"'
+
+echo "  P5c recovery放在boot里、现役V1认得、gk3prev V0不认得 ⇒ 照常暂存V2，只删gk3prev"
+sc p5c action V2; cp "$EFIRAB" "$P/sc-p5c/vendor/boot/gk3boot/gk3boot.efi"
+act p5c "$V1" 0 gk3boot-android-a.conf gk3boot-android-b.conf; cp "$EFIRAB" "$P/sc-p5c/esp/EFI/gk3boot/$V1/gk3boot.efi"
+act p5c V0 0 gk3prev-android-b.conf
+OUT=$(GK3_PI_FIRST_STAGE=yes bash "$H/harness.sh" "$SH" "$P/sc-p5c" 1 2>&1); RC=$(echo "$OUT" | LC_ALL=C sed -n 's/^RC=//p')
+chk "RC=0、现役 + .staged ×2，gk3prev删掉" '[ "$RC" = 0 ] && [ "$(gk)" = "gk3boot-android-a.conf gk3boot-android-a.conf.staged gk3boot-android-b.conf gk3boot-android-b.conf.staged " ] && grep -qF "/EFI/gk3boot/$V1/" "$E/gk3boot-android-b.conf"'
+
+echo "  P5d 旧结构（first_stage_ramdisk=no）、现役V1不认得新结构 ⇒ 照常暂存，gk3prev不动"
+sc p5d action V2; cp "$EFIRAB" "$P/sc-p5d/vendor/boot/gk3boot/gk3boot.efi"
+act p5d "$V1" 0 gk3boot-android-a.conf gk3boot-android-b.conf gk3prev-android-b.conf; go p5d
+chk "RC=0、现役 + .staged ×2 + gk3prev" '[ "$RC" = 0 ] && [ "$(gk)" = "gk3boot-android-a.conf gk3boot-android-a.conf.staged gk3boot-android-b.conf gk3boot-android-b.conf.staged gk3prev-android-b.conf " ]'
 
 echo "  P6 off、ESP 上有现役 / +3 / gk3prev / .staged ⇒ 条目全删、目录留着"
 sc p6 off "$V1"; act p6 "$V1" 0 gk3boot-android-a.conf gk3boot-android-b+3.conf gk3prev-android-a.conf gk3boot-android-b.conf.staged; go p6

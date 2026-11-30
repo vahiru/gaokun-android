@@ -46,12 +46,25 @@ ok "ASan 版编出来了"
 echo "═══ 0. 发布目录 ═══"
 REL=$W/rel; mkdir -p "$REL" "$W/expect"
 python3 - "$REL" "$W/expect" <<'PYEOF'
-import os, struct, sys
+import gzip, os, struct, sys
 rel, exp = sys.argv[1], sys.argv[2]
 P = 4096
 al = lambda x: (x + P - 1) // P * P
 kern = b"MZ" + os.urandom(300000)
-ramd = os.urandom(123457)
+# ramdisk：recovery放在boot里的结构（BOARD_USES_RECOVERY_AS_BOOT），按mkbootfs的排序写newc cpio再gzip。
+# 直连条目因此要多一项androidboot.force_normal_boot=1（期望写进expect/options-extra，check_install.py拼上）
+def newc(ents):
+    out = b""
+    for i, (name, mode, data) in enumerate(ents + [("TRAILER!!!", 0, b"")]):
+        nm = name.encode() + b"\0"
+        out += ("070701" + "".join("%08x" % v for v in (300000 + i, mode, 0, 0, 1, 0, len(data), 0, 0, 0, 0, len(nm), 0))).encode() + nm
+        out += b"\0" * (-len(out) % 4) + data
+        out += b"\0" * (-len(out) % 4)
+    return out + b"\0" * (-len(out) % 256)
+ramd = gzip.compress(newc([("first_stage_ramdisk", 0o40755, b""), ("first_stage_ramdisk/init", 0o100755, os.urandom(60000)),
+                           ("init", 0o100755, os.urandom(60000)), ("system", 0o40755, b""), ("system/bin", 0o40755, b""),
+                           ("system/bin/recovery", 0o100755, os.urandom(3000))]), mtime=0)
+open(os.path.join(exp, "options-extra"), "w").write(" androidboot.force_normal_boot=1")
 dtb = b"\xd0\x0d\xfe\xed" + os.urandom(20001)
 cmd = ("androidboot.hardware=gaokun3 androidboot.boot_devices=soc@0/1c20000.pcie init=/init console=tty0 "
        "clk_ignore_unused efi=noruntime " + " ".join("gk3.pad%02d=%s" % (i, "x" * 12) for i in range(25)))
