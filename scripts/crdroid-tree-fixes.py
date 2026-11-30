@@ -29,6 +29,7 @@ import tempfile
 
 # patches/android/下的目录 -> 源码树中的项目路径
 PROJECTS = {
+    "angle": "external/angle",
     "build-make": "build/make",
     "drm-hwcomposer": "external/drm_hwcomposer",
     "frameworks-av": "frameworks/av",
