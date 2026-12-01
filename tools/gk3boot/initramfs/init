@@ -3,6 +3,7 @@
 #
 # 由 gk3boot.efi 用【和 Android 同一个内核】（boot_x 里的 Image）+ 本 initramfs 引导，cmdline 带
 #   panic=10 gk3.mode=fastboot gk3.why=<…> gk3.slot=<a|b> gk3.bootver=<ver> gk3.disk=<misc 的 PARTUUID>
+#   [gk3.serialno=<整机序列号>]
 # （tools/gk3boot/core/src/cmdline.c gk3_cmdline_fastboot）。
 #
 # 分工：本文件只管"环境 + 界面"——挂文件系统、USB 角色与 gadget、不挂起、空闲关机、tty1 文本菜单、
@@ -83,16 +84,19 @@ mkdir -p "$RUN"
 : > "$LOG"
 
 # cmdline。gk3.* 带点，内核不会把它们当环境变量传进来，只能自己解析。
-WHY=; SLOT=; DISK=; BOOTVER=; MODE=
+WHY=; SLOT=; DISK=; BOOTVER=; MODE=; SERIAL=
 for arg in $(cat /proc/cmdline); do
     case "$arg" in
-        gk3.mode=*)    MODE=${arg#gk3.mode=} ;;
-        gk3.why=*)     WHY=${arg#gk3.why=} ;;
-        gk3.slot=*)    SLOT=${arg#gk3.slot=} ;;
-        gk3.disk=*)    DISK=${arg#gk3.disk=} ;;
-        gk3.bootver=*) BOOTVER=${arg#gk3.bootver=} ;;
+        gk3.mode=*)     MODE=${arg#gk3.mode=} ;;
+        gk3.why=*)      WHY=${arg#gk3.why=} ;;
+        gk3.slot=*)     SLOT=${arg#gk3.slot=} ;;
+        gk3.disk=*)     DISK=${arg#gk3.disk=} ;;
+        gk3.bootver=*)  BOOTVER=${arg#gk3.bootver=} ;;
+        gk3.serialno=*) SERIAL=${arg#gk3.serialno=} ;;
     esac
 done
+# 整机序列号由gk3boot从SMBIOS取（与Android的adb序列号相同）；没传或含意外字符时用gaokun3，与gk3-fastbootd的缺省值一致
+case "$SERIAL" in ""|*[!A-Za-z0-9._-]*) SERIAL=gaokun3 ;; esac
 [ -n "$WHY" ] || WHY=menu
 case "$SLOT" in a|b) ;; *) SLOT=? ;; esac
 
@@ -188,7 +192,7 @@ gadget_setup() {
     echo 0x0100 > "$G/bcdDevice"
     echo 0x0200 > "$G/bcdUSB"
     mkdir -p "$G/strings/0x409"
-    echo gaokun3     > "$G/strings/0x409/serialnumber"   # 与 Android 的 adb 序列号一致（init.gaokun3.usb.rc）
+    echo "$SERIAL"   > "$G/strings/0x409/serialnumber"   # gk3.serialno（见上），与gk3-fastbootd的getvar serialno一致
     echo HUAWEI      > "$G/strings/0x409/manufacturer"
     echo MateBookEGo > "$G/strings/0x409/product"
     mkdir -p "$G/configs/b.1/strings/0x409"
@@ -362,14 +366,15 @@ do_poweroff() {
     early_fail "poweroff -f returned"
 }
 
-# 离开菜单回 Android 之前：why=recovery / prompt_wipe 的 BCB 由执行端清，
+# 离开菜单回Android之前：why=recovery / prompt_wipe / recovery_loop的BCB由执行端清（recovery_loop
+# gk3boot进来之前已经清过，这里补一次是为了它没清成的情况），
 # 不清的话 gk3boot 下次还会把机器送回这里。why=wipe 只在用户【明确拒绝】擦除时清（$1 = declined）；
 # 擦除失败后从菜单重启则不清 —— 让 gk3boot 的 3 次上限去记 wipe_failed、通知 Android。
 reboot_to_android() {
     local w=$WHY
     [ "$w" = wipe ] && [ "$1" != declined ] && w=
     case "$w" in
-        recovery|prompt_wipe|wipe)
+        recovery|prompt_wipe|wipe|recovery_loop)
             if fbd_sub --clear-bcb; then
                 log "bcb: cleared"
             else
@@ -388,7 +393,8 @@ why_text() {
         fastboot)    echo "fastboot requested (adb reboot fastboot, or the boot menu entry)" ;;
         wipe)        echo "factory reset requested by Android" ;;
         prompt_wipe) echo "Android failed to start repeatedly (RescueParty)" ;;
-        recovery)    echo "recovery requested - this device has no Android recovery, use this menu" ;;
+        recovery)    echo "recovery requested - the boot image has no Android recovery, use this menu" ;;
+        recovery_loop) echo "Android recovery started 3 times without finishing the request" ;;
         bootloop)    echo "Android did not finish booting several times in a row" ;;
         noslot)      echo "no bootable slot" ;;
         merging)     echo "an update is merging and the active slot cannot boot" ;;

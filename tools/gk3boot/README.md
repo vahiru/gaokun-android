@@ -113,11 +113,20 @@ tools/gk3boot/
    - `bootonce-bootloader` / `boot-fastboot`：分派至执行端（`why=bootloader` / `why=fastboot`），进入前清空BCB。
    - `boot-recovery`：解析`recovery`字段行（首行跳过程序名）：
      - 含`--fastboot` → `why=fastboot`（进入前清空BCB）
-     - 含`--wipe_data` → `why=wipe`（保留BCB交由执行端擦除完成后清理；同一SHA-1连续分派满3次仍未清除则第4次由入口清空并记`wipe_failed`）
-     - 含`--prompt_and_wipe_data` → `why=prompt_wipe`（保留BCB交由执行端RescueParty界面处理）
-     - 其他参数 → `why=recovery`（进入前清空BCB）
+     - 含`--wipe_data`、`--prompt_and_wipe_data`或其他参数，且选中槽的`boot_x`带recovery（见下）→ 不加`androidboot.force_normal_boot=1`启动该`boot_x`，即进入AOSP recovery；BCB保持原样，由recovery执行请求后清除。不扣减`tries_remaining`，不计`boot_streak`。同一SHA-1连续交给recovery满3次仍未清除，第4次先清空BCB、进入执行端菜单（`why=recovery_loop`）并记`recovery_loop`事件；执行端不可用时由入口清空BCB、记同一事件后正常启动Android。两种情况下分派计数都清零。
+     - `boot_x`不带recovery（旧结构，或无法识别）时：
+       - 含`--wipe_data` → `why=wipe`（保留BCB交由执行端擦除完成后清理；同一SHA-1连续分派满3次仍未清除则第4次由入口清空并记`wipe_failed`）
+       - 含`--prompt_and_wipe_data` → `why=prompt_wipe`（保留BCB交由执行端RescueParty界面处理）
+       - 其他参数 → `why=recovery`（进入前清空BCB）
    - `boot-quiescent`或未知非空命令：清空BCB并记`bcb_dropped`，正常启动Android。
    - **首跑迁移（`gk3_rec_migrate`）**：当`gk3.dispatch=1`首次启用（GK3记录无`migrated`位）时，若`misc`中存在历史遗留BCB，只清空不执行，置`migrated`位并记`bcb_dropped`，防止历史残留的`--wipe_data`在升级后意外触发擦除。
+5. **`boot_x`是否带recovery（`gk3_ramdisk_scan`）**：ROM以`BOARD_USES_RECOVERY_AS_BOOT`构建时，`boot_x`的ramdisk就是recovery的ramdisk，正常启动用的文件位于其中的`first_stage_ramdisk/`。first stage init只在cmdline带`androidboot.force_normal_boot=1`时切入该目录启动Android，否则进入recovery；旧结构的ramdisk没有这个目录，带上该参数反而无法启动。按AOSP的约定，`boot_x`自身的cmdline不含这个参数，由引导程序决定是否添加。因此`gk3boot.efi`解压ramdisk、查看文件名：
+   - 正常启动只看`first_stage_ramdisk/`，有则追加该参数（与first stage init的判据相同）。
+   - recovery类请求还要求根目录下有`system/bin/recovery`，两者都有才交给recovery，否则照旧进执行端。
+   - 直连启动项不经过`gk3boot.efi`，写这些条目的程序按同一判据（同一个`gk3_ramdisk_scan`）在`options`中加上该参数：OTA postinstall（经`gaokun3-bootimg-extract`输出的`first_stage_ramdisk=yes`）、执行端`flash:boot_x`后的ESP同步、Live安装器与Windows安装器。
+   - 认不得这种结构的旧版`gk3boot.efi`不加该参数，经它启动带recovery的`boot_x`只会进入recovery。因此新`boot_x`带recovery时，OTA postinstall在部署之前先删除指向这类旧入口的现役条目、`.staged`与`gk3prev`条目，再直接启用新版（带`+8`计数，多于tries的7次，新槽起不来时入口自己的回落先于计数用完发生）；新版没能部署时由已带该参数的直连条目启动新槽。设备树在`prebuilt-gk3boot/gk3boot.efi`不支持该结构时停止构建。
+   - 支持构建系统可选的两种压缩：gzip（缺省）与lz4 legacy（`BOARD_RAMDISK_USE_LZ4`），以及不压缩的newc cpio；多个gzip成员、多份cpio首尾相接时按内核解initramfs的方式依次读取。修改ramdisk的压缩方式前须先让`gk3boot.efi`支持新格式，否则会按旧结构处理：正常启动不加该参数，启动后进入的是recovery。
+   - 解压使用64 KiB环形窗口，不需要整份解压的内存，要找的文件名都已见到即停止；不核对gzip的CRC32（整份`boot_x`已核对过SHA-1）。mkbootfs按名字排序写入条目，`first_stage_ramdisk/`排在前面，正常启动只需解压几KB；旧结构要解压整份才能确定没有该目录（实机上约0.2秒，只在回落到旧槽、刷入旧镜像时出现）。recovery类请求要解压到`system/bin/recovery`，`/lib/firmware`等排在它前面的内容也要解压。
 
 ## 3. `gk3boot.efi`引导模式与交接机制
 
@@ -143,8 +152,9 @@ tools/gk3boot/
    - 将dtb拷贝至`EfiACPIReclaimMemory`并通过`InstallConfigurationTable(&EfiDtbTableGuid, ...)`注册。
    - 在新句柄上安装`EFI_DEVICE_PATH_PROTOCOL`（`LINUX_EFI_INITRD_MEDIA_GUID`）与`EFI_LOAD_FILE2_PROTOCOL`，由内核EFI Stub回调拉取ramdisk（Android启动时为`boot_x`的ramdisk；进入执行端时为`\EFI\gk3boot\<ver>\fastboot.img`）。
 3. **拼接cmdline**：
-   - Android路径：以`boot_x`内置cmdline为底，剔除冲突键后追加`androidboot.slot_suffix=_<a|b> androidboot.bootloader=gk3boot-<ver> androidboot.gk3boot.mode=<observe|action> androidboot.gk3boot.event=<...> androidboot.gk3boot.entry=<...> androidboot.gk3boot.streak=<N> [androidboot.gk3boot.dispatch=1]`。
-   - 执行端路径：剔除`androidboot.*`与`init=`，追加`panic=10 gk3.mode=fastboot gk3.why=<...> gk3.slot=<a|b> gk3.bootver=<ver> gk3.disk=<misc PARTUUID> gk3.esp=<ESP PARTUUID> [gk3.dispatch=1] [gk3.fbtcp=1]`。
+   - Android路径：以`boot_x`内置cmdline为底，剔除冲突键后追加`androidboot.slot_suffix=_<a|b> androidboot.bootloader=gk3boot-<ver> androidboot.gk3boot.mode=<observe|action> androidboot.gk3boot.event=<...> androidboot.gk3boot.entry=<...> androidboot.gk3boot.streak=<N> [androidboot.gk3boot.dispatch=1] [androidboot.serialno=<整机序列号>] [androidboot.force_normal_boot=1]`。`boot_x`内置cmdline里的`androidboot.force_normal_boot`总是剔除，只在`boot_x`带recovery且不是进入recovery时追加（见§2.4第5条）。
+   - 执行端路径：剔除`androidboot.*`与`init=`，追加`panic=10 gk3.mode=fastboot gk3.why=<...> gk3.slot=<a|b> gk3.bootver=<ver> gk3.disk=<misc PARTUUID> gk3.esp=<ESP PARTUUID> [gk3.dispatch=1] [gk3.fbtcp=1] [gk3.serialno=<整机序列号>]`。
+   - 整机序列号：启动时从固件的SMBIOS表取（`core/src/smbios.c`），先Type 1再Type 3，取舍规则与`device/huawei/gaokun3/bin/gaokun3-serialno.sh`相同。init把`androidboot.serialno`转成`ro.boot.serialno`与`ro.serialno`，recovery不挂载vendor，也靠它得到序列号；执行端用`gk3.serialno`作USB序列号与`getvar serialno`。取不到可用的值时（两项都不可用，或先取到的那一项超过63个字符）不传，Android由上面那个脚本决定，执行端用缺省值`gaokun3`。
 4. **启动内核**：对kernel切片调用`LoadImage(FALSE, ImageHandle, (EFI_DEVICE_PATH *)&kernel_dp, kernel_buf, kernel_sz, &kimg)`（`kernel_dp`为含`GK3_PAYLOAD_GUID`的Vendor Media Device Path），设置`LoadedImage->LoadOptions`为UTF-16LE cmdline，然后调用`StartImage(kimg, ...)`（UEFI看门狗随内核EFI Stub调用`ExitBootServices`自动关闭）。
 
 ### 3.3 Fail-Open故障退回机制
@@ -213,7 +223,7 @@ HAL在正常开机时先以**只读**方式挂载ESP比对文件状态；若条�
 - **`flash:super`与`set_active`守卫**：
   - 刷写`super`首片（偏移`< 1 MiB`）后解析LpMetadata，若当前active槽无逻辑分区而另一槽有，则自动按`set_active`规则切换active槽。
   - `set_active:<a|b>`要求：①VAB状态非`MERGING`；②目标槽`boot_x`为SHA-1校验通过的有效`boot.img`；③`super`的LpMetadata中目标槽至少含一个后缀为`_<x>`的逻辑分区；④目标槽当前可启动或本会话刚刷写过`boot_x`；⑤ESP上`slot_<x>`内核三件套齐全。
-- **恢复出厂与擦除（`erase:userdata|metadata` / `--wipe-data`）**：
+- **恢复出厂与擦除（`erase:userdata|metadata` / `--wipe-data`）**：`boot_x`带recovery时，Android发起的清除数据由recovery执行（§2.4），这里的流程在`boot_x`为旧结构、recovery连续3次未完成请求（`why=recovery_loop`后从菜单选择），或用户从菜单手动选择时使用：
   - VAB守卫：当`merge_status == MERGING`或处于待验证的新槽`SNAPSHOTTED`状态时拒绝擦除，清空BCB中的wipe请求并在GK3记录中写入`refused_merging`事件。
   - 免确认条件：`gk3.why=wipe`、GK3记录已有`migrated`标记、`dispatch_why == GK3_BCB_WIPE`且`dispatch_count > 0`、BCB确为`wipe`且其SHA-1与`gk3boot.efi`分派时记录的`dispatch_digest`一致。满足时自动擦除并重启；从菜单手动进入、未迁移或摘要不匹配时均返回退出码`3`，由`/init`弹出二次确认界面（默认高亮`Cancel`）。
   - 擦除顺序：对`userdata`执行`BLKDISCARD`并将首尾各1 MiB写零读回，对`metadata`整块写零读回；两分区均确认完成后最后清空BCB，保证中途断电下次开机可重入完成擦除。
@@ -236,7 +246,7 @@ HAL在正常开机时先以**只读**方式挂载ESP比对文件状态；若条�
 ### 7.1 宿主单元测试与脚本测试（无需Docker）
 
 ```bash
-# 编译libgk3core、gk3-misc与fastbootd并运行全部宿主测试（test_core在Linux下430条断言，macOS含实机向量466条）
+# 编译libgk3core、gk3-misc与fastbootd并运行全部宿主测试（test_core在Linux下641条断言，macOS含实机向量677条）
 make -C tools/gk3boot check
 
 # 运行gk3-misc init与子命令独立校验测试
@@ -248,7 +258,7 @@ make -C tools/gk3boot fbd-unit
 # 运行boot_control HAL (Gk3Boot.cpp) 宿主场景测试（32个场景、94条断言，含ASan+UBSan）
 make -C tools/gk3boot hal-test
 
-# 运行gaokun3-ota-postinstall.sh多shell（mksh/dash/ksh）与HAL交叉测试（163条断言）
+# 运行gaokun3-ota-postinstall.sh多shell（mksh/dash/ksh）与HAL交叉测试（184条断言）
 make -C tools/gk3boot postinstall-test
 ```
 
@@ -261,13 +271,13 @@ bash scripts/gk3boot/test-probe.sh
 # 运行gk3boot.efi观察模式与动作模式QEMU端到端测试
 bash scripts/gk3boot/test-boot.sh
 
-# 在arm64容器内运行gk3-fastbootd协议、白名单、sparse、LP与VAB守卫测试（静态版 + ASan/UBSan版各252条）
+# 在arm64容器内运行gk3-fastbootd协议、白名单、sparse、LP与VAB守卫测试（静态版 + ASan/UBSan版各253条）
 bash scripts/gk3boot/test-fastbootd.sh
 
 # 打包fastboot.img并在QEMU下运行11个initramfs界面、USB枚举与按键场景
 bash scripts/gk3boot/test-initramfs.sh
 
-# 运行gk3boot.efi + fastboot.img + gk3-fastbootd + 双系统QEMU端到端场景（默认24个，传入BOOTIMG时含实机镜像共25个）
+# 运行gk3boot.efi + fastboot.img + gk3-fastbootd + 双系统QEMU端到端场景（默认26个，传入BOOTIMG时含实机镜像共27个）
 bash scripts/gk3boot/test-executor.sh all
 ```
 

@@ -7,7 +7,8 @@ macOS 上不带 ESP 镜像也能跑（只出 ESP 目录树，给 --esp-dir 用�
         （mkfs.vfat + mtools，内容照安装器：loader.conf + <mid>-android-{a,b}.conf 直连条目 + <mid>/android/slot_x/）。
         其余分区填可辨认的图案（每个 4 KiB 块开头写 "<分区名>:<块号>"），好查"白名单外一个字节都没动"。
         DIR/manifest.json 记下各分区的号、起止 LBA、PARTUUID。
-  fbd_fixture.py mkboot  --tag T --out F            header v2 boot.img（借 qemu/fixture.py 的 mkbootimg，id 按 mkbootimg 算）
+  fbd_fixture.py mkboot  --tag T --out F [--rab]    header v2 boot.img（借qemu/fixture.py的mkbootimg，id按mkbootimg算；
+                                                    --rab：ramdisk带first_stage_ramdisk/，直连条目要加force_normal_boot）
   fbd_fixture.py extract BOOT DIR                   照 gaokun3-bootimg-extract 解出 Image / ramdisk.img / gaokun3.dtb / cmdline.txt
   fbd_fixture.py mksuper --out F --size N --slots a|b|ab|none [--seed N]
         LP 元数据 v10.2（几何区 + 2 个元数据槽，SHA-256 照 liblp/reader.cpp 算）+ 后面 N 字节里一半随机数据一半零
@@ -40,7 +41,7 @@ import zlib
 HERE = os.path.dirname(os.path.abspath(__file__))
 GK3 = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(GK3, "qemu"))
-from fixture import mkbootimg  # noqa: E402  header v2 的那一份实现（gk3boot QEMU 夹具共用）
+from fixture import cpio_newc, mkbootimg  # noqa: E402  header v2 / newc的那一份实现（gk3boot QEMU夹具共用）
 
 MISC_VEC = os.path.join(GK3, "test", "vectors", "misc-20261005-1791053208.bin")
 MID = "8a29534fa802480d9fbb71aa18c01d7b"
@@ -259,9 +260,18 @@ def write_part(disk, p, off, data):
 
 
 def cmd_mkboot(a):
+    import gzip
     rnd = random.Random(a.tag)
+    if a.rab:   # recovery放在boot里：ramdisk是带first_stage_ramdisk/与system/bin/recovery的gzip newc cpio
+        ramdisk = gzip.compress(cpio_newc([
+            ("first_stage_ramdisk", 0o040755, b"", 0, 0),
+            ("first_stage_ramdisk/init", 0o100755, bytes(rnd.getrandbits(8) for _ in range(100000)), 0, 0),
+            ("system", 0o040755, b"", 0, 0), ("system/bin", 0o040755, b"", 0, 0),
+            ("system/bin/recovery", 0o100755, bytes(rnd.getrandbits(8) for _ in range(100000)), 0, 0)]), mtime=0)
+    else:       # 旧结构（解不开的随机数据，gk3_ramdisk_scan当作没有first_stage_ramdisk/）
+        ramdisk = b"\x1f\x8b" + bytes(rnd.getrandbits(8) for _ in range(300000))
     img, _ = mkbootimg(b"MZ\0\0zimg" + hashlib.sha256(a.tag.encode()).digest() * 20000,
-                       b"\x1f\x8b" + bytes(rnd.getrandbits(8) for _ in range(300000)),
+                       ramdisk,
                        bytes.fromhex("d00dfeed") + bytes(rnd.getrandbits(8) for _ in range(50000)),
                        boot_cmdline(a.tag), a.tag.encode()[:16])
     open(a.out, "wb").write(img)
@@ -577,6 +587,7 @@ def main():
     p = sp.add_parser("mkboot")
     p.add_argument("--tag", required=True)
     p.add_argument("--out", required=True)
+    p.add_argument("--rab", action="store_true", help="ramdisk带recovery（BOARD_USES_RECOVERY_AS_BOOT的结构）")
     p = sp.add_parser("extract")
     p.add_argument("boot")
     p.add_argument("dir")

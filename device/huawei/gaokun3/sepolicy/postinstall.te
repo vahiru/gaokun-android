@@ -28,7 +28,7 @@ allow postinstall boot_block_device:blk_file r_file_perms;
 # 以下权限已由核心策略或其他文件提供，无需重复声明：
 # - 执行/system/bin/sh、toybox、gaokun3-bootimg-extract及写日志管道：见system/sepolicy/private/postinstall.te；
 # - df读取ESP剩余空间（statfs）：domain对fs_type:filesystem的getattr为全局权限；
-# - 读取persist.vendor.gaokun3.recovery_entry与persist.vendor.gaokun3.gk3boot：见sepolicy/vendor_gaokun3_props.te。
+# - 读取persist.vendor.gaokun3.gk3boot：见sepolicy/vendor_gaokun3_props.te。
 
 # 静音toybox umount卸载后对块设备发出的LOOP_CLR_FD（0x4c01）ioctl：ESP非loop设备，该调用本就返回ENXIO，不影响卸载。
 dontaudit postinstall gaokun3_esp_block_device:blk_file ioctl;

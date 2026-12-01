@@ -12,11 +12,18 @@ const char *gk3_disp_name(gk3_disp_action a)
     case GK3_DISP_CLEAR: return "clear";
     case GK3_DISP_EXECUTOR: return "executor";
     case GK3_DISP_WIPE_CAP: return "wipe_cap";
+    case GK3_DISP_RECOVERY: return "recovery";
+    case GK3_DISP_RECOVERY_LOOP: return "recovery_loop";
     }
     return "?";
 }
 
-void gk3_dispatch_plan(const gk3_bcb_info *bi, uint8_t *rec, uint8_t slot, gk3_disp_plan *out)
+bool gk3_bcb_for_recovery(gk3_bcb_kind k)
+{
+    return k == GK3_BCB_RECOVERY || k == GK3_BCB_WIPE || k == GK3_BCB_PROMPT_WIPE;
+}
+
+void gk3_dispatch_plan(const gk3_bcb_info *bi, uint8_t *rec, uint8_t slot, bool recovery, gk3_disp_plan *out)
 {
     gk3_memset(out, 0, sizeof(*out));
     out->why = bi->kind;
@@ -48,6 +55,16 @@ void gk3_dispatch_plan(const gk3_bcb_info *bi, uint8_t *rec, uint8_t slot, gk3_d
         break;
     }
     out->count = gk3_rec_dispatch_enter(rec, bi->kind, slot, bi->digest);
+    if (recovery && gk3_bcb_for_recovery(bi->kind)) {
+        /* recovery自己读BCB、做完再清（recovery.cpp的FinishRecovery）。它启动时把读到的参数按同样的格式写回BCB
+         * （recovery_main.cpp的get_args），没做完就重启（崩溃、断电）时摘要不变，计数接着涨：到上限就不再交给它，
+         * 免得一直循环。安装更新时它会改写参数（--retry_count），那条路径的重试次数由recovery自己限制。
+         * adb reboot recovery写的BCB只有command，recovery第一次启动时把recovery字段补成"recovery\n"，
+         * 摘要变一次，所以这种请求最多交给recovery 4次 */
+        out->clear_bcb_first = out->count > GK3_RECOVERY_MAX_ENTRIES;
+        out->action = out->clear_bcb_first ? GK3_DISP_RECOVERY_LOOP : GK3_DISP_RECOVERY;
+        return;
+    }
     /* 只有免确认的 wipe 有上限；prompt_wipe 永不自动清（要人按键确认） */
     out->action = bi->kind == GK3_BCB_WIPE && out->count > GK3_WIPE_MAX_ENTRIES ? GK3_DISP_WIPE_CAP
                                                                                  : GK3_DISP_EXECUTOR;

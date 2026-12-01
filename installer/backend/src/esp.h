@@ -71,8 +71,10 @@ gk3w_backup_action gk3w_install_backup_decide(const uint8_t *cur, size_t cur_len
 /* 这个 EFI 程序是不是 systemd-boot：带 "#### LoaderInfo: systemd-boot "（systemd-boot 自己留的版本标记） */
 int gk3w_is_systemd_boot(const uint8_t *b, size_t n);
 
-/* loader/entries/<mid>-android-<slot>.conf 的全文。返回写入的长度，out 不够返回 -1。 */
-int gk3w_esp_android_entry(char *out, size_t cap, const char *mid, char slot, const char *cmdline);
+/* loader/entries/<mid>-android-<slot>.conf的全文。force_normal_boot（gk3w_boot.first_stage）：options最后加
+ * androidboot.force_normal_boot=1。返回写入的长度，out不够返回-1。 */
+int gk3w_esp_android_entry(char *out, size_t cap, const char *mid, char slot, const char *cmdline,
+                           int force_normal_boot);
 
 typedef struct {
     uint64_t esp_size_mib;      /* ESP 分区大小 */

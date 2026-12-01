@@ -53,8 +53,8 @@ Each entry follows the same format: **Symptom** (what you will run into), **Caus
 ## 2. Unsupported or incomplete features
 
 ### "Erase all data" in Settings has not been tested
-* **Symptom**: "Erase all data (factory reset)" in Settings is carried out by fastboot mode after a restart, but this has not been tested on a real machine, so there is no guarantee that your data is fully erased.
-* **Cause**: this feature normally relies on Android recovery, which cannot start on this machine, so fastboot mode in the boot menu carries it out instead.
+* **Symptom**: "Erase all data (factory reset)" in Settings is carried out by Android recovery after a restart, but this has not been tested on a real machine, so there is no guarantee that your data is fully erased.
+* **Cause**: Android recovery previously could not start on this machine. It is now installed together with the boot image and started by the boot manager when needed; this combination has not been tested on a real machine yet.
 * **What to do**: erase your data with "Reinstall Android" in the Live installer, which wipes user data by default; see the [FAQ](FAQ.md#erasing-your-data).
 
 ### File transfer over USB: no prompt, and USB 2.0 speed only

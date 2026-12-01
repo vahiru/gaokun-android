@@ -24,13 +24,13 @@ void test_cmdline(void)
     CHECK(strncmp(want, "initrd=", 7) == 0, "实机 cmdline 以 initrd= 开头");
     p = strchr(want, ' ');
     {
-        gk3_android_args a = {0, NULL, NULL, NULL, NULL, NULL, NULL};
+        gk3_android_args a = {0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false};
         CHECK_EQ(gk3_cmdline_android(base, &a, out, sizeof(out)), GK3_OK);
         CHECK_STR(out, p ? p + 1 : "");
     }
     /* 入口的完整追加（§4.3.1 的顺序） */
     {
-        gk3_android_args a = {1, "gk3boot-1.0.0", "fallback", "gk3boot-android-b+2-1.conf", NULL, NULL, NULL};
+        gk3_android_args a = {1, "gk3boot-1.0.0", "fallback", "gk3boot-android-b+2-1.conf", NULL, NULL, NULL, NULL, false};
         char *tail;
         CHECK_EQ(gk3_cmdline_android(base, &a, out, sizeof(out)), GK3_OK);
         tail = strstr(out, " androidboot.slot_suffix=");
@@ -42,7 +42,7 @@ void test_cmdline(void)
     }
     /* 观察模式（E4）：mode 排在最后；base 里混进来的旧 gk3boot.* 键被换掉 */
     {
-        gk3_android_args a = {0, "gk3boot-0.1.0-e4.g5c13441", "none", "gk3boot-e4.conf", "observe", NULL, NULL};
+        gk3_android_args a = {0, "gk3boot-0.1.0-e4.g5c13441", "none", "gk3boot-e4.conf", "observe", NULL, NULL, NULL, false};
         char *tail;
         CHECK_EQ(gk3_cmdline_android(base, &a, out, sizeof(out)), GK3_OK);
         tail = strstr(out, " androidboot.slot_suffix=");
@@ -57,7 +57,7 @@ void test_cmdline(void)
     }
     /* 动作模式（S5 后续）：streak 排在 mode 之后；旧的 streak 被换掉；值照样过滤 */
     {
-        gk3_android_args a = {1, "gk3boot-0.2.0", "fallback", "gk3boot-android-b+2-1.conf", "action", "4", NULL};
+        gk3_android_args a = {1, "gk3boot-0.2.0", "fallback", "gk3boot-android-b+2-1.conf", "action", "4", NULL, NULL, false};
         char *tail;
         CHECK_EQ(gk3_cmdline_android("x androidboot.gk3boot.streak=9 y", &a, out, sizeof(out)), GK3_OK);
         tail = strstr(out, " androidboot.slot_suffix=");
@@ -71,7 +71,7 @@ void test_cmdline(void)
     }
     /* S15：分派开着时多一项 androidboot.gk3boot.dispatch=1（排最后；旧的被换掉）；不给就不出现 */
     {
-        gk3_android_args a = {0, "gk3boot-0.3.0", "none", "gk3boot-android-a.conf", "action", "1", "1"};
+        gk3_android_args a = {0, "gk3boot-0.3.0", "none", "gk3boot-android-a.conf", "action", "1", "1", NULL, false};
         char *tail;
         CHECK_EQ(gk3_cmdline_android("x androidboot.gk3boot.dispatch=0 y", &a, out, sizeof(out)), GK3_OK);
         tail = strstr(out, " androidboot.slot_suffix=");
@@ -85,7 +85,7 @@ void test_cmdline(void)
     }
     /* base 里已有的同名键被替换，不会出现两个 */
     {
-        gk3_android_args a = {0, NULL, NULL, NULL, NULL, NULL, NULL};
+        gk3_android_args a = {0, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false};
         CHECK_EQ(gk3_cmdline_android("a=1  androidboot.slot_suffix=_b\tb=2 androidboot.slot_suffixes=x", &a, out, sizeof(out)), GK3_OK);
         CHECK_STR(out, "a=1 b=2 androidboot.slot_suffixes=x androidboot.slot_suffix=_a");
         CHECK_EQ(gk3_cmdline_android("foo=\"a b\" bar", &a, out, sizeof(out)), GK3_OK);
@@ -96,9 +96,24 @@ void test_cmdline(void)
         a.slot = 2;
         CHECK_EQ(gk3_cmdline_android(base, &a, out, sizeof(out)), GK3_EINVAL);
     }
+    /* androidboot.force_normal_boot：base里的总是去掉（recovery靠"不带它"进入），要时由入口加在最后 */
+    {
+        gk3_android_args a = {1, NULL, NULL, NULL, NULL, NULL, NULL, NULL, false};
+        CHECK_EQ(gk3_cmdline_android("a=1 androidboot.force_normal_boot=1 b=2 androidboot.force_normal_boot=0", &a, out,
+                                     sizeof(out)), GK3_OK);
+        CHECK_STR(out, "a=1 b=2 androidboot.slot_suffix=_b");
+        a.force_normal_boot = true;
+        CHECK_EQ(gk3_cmdline_android("a=1 androidboot.force_normal_boot=1 b=2", &a, out, sizeof(out)), GK3_OK);
+        CHECK_STR(out, "a=1 b=2 androidboot.slot_suffix=_b androidboot.force_normal_boot=1");
+        a.serialno = "GK3TEST01";
+        a.bootloader = "gk3boot-1.0";
+        CHECK_EQ(gk3_cmdline_android("x", &a, out, sizeof(out)), GK3_OK);
+        CHECK_STR(out, "x androidboot.slot_suffix=_b androidboot.bootloader=gk3boot-1.0 androidboot.serialno=GK3TEST01 "
+                       "androidboot.force_normal_boot=1");
+    }
     /* 值里不准有空白 / 引号（不给注入机会） */
     {
-        gk3_android_args a = {0, "gk3boot 1.0", NULL, NULL, NULL, NULL, NULL};
+        gk3_android_args a = {0, "gk3boot 1.0", NULL, NULL, NULL, NULL, NULL, NULL, false};
         CHECK_EQ(gk3_cmdline_android(base, &a, out, sizeof(out)), GK3_EINVAL);
         a.bootloader = NULL;
         a.entry = "x\"y";
@@ -109,7 +124,7 @@ void test_cmdline(void)
 
     /* 执行端（§4.4.1）：规则同 LiveCD 启动项的过滤，再去 deferred_probe_timeout */
     {
-        gk3_fastboot_args f = {"bootloader", 0, "1.0.0", "53912ab2-33ac-49d2-a099-94fed8664a26", NULL, false, false};
+        gk3_fastboot_args f = {"bootloader", 0, "1.0.0", "53912ab2-33ac-49d2-a099-94fed8664a26", NULL, false, false, NULL};
         CHECK_EQ(gk3_cmdline_fastboot(base, &f, out, sizeof(out)), GK3_OK);
         CHECK_STR(out, "iommu.passthrough=0 iommu.strict=0 printk.devkmsg=on console=tty0 clk_ignore_unused "
                        "pd_ignore_unused arm64.nopauth efi=noruntime fbcon=rotate:1 "

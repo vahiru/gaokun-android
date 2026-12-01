@@ -263,6 +263,7 @@ const char *gk3_ev_name(gk3_ev_code c)
     case GK3_EV_INTENT_DROPPED: return "intent_dropped";
     case GK3_EV_TO_WINDOWS: return "to_windows";
     case GK3_EV_DEFAULT_SET: return "default_set";
+    case GK3_EV_RECOVERY_LOOP: return "recovery_loop";
     }
     return "?";
 }

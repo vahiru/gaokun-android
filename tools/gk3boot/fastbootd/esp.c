@@ -11,7 +11,8 @@
  *     is_direct_entry / KPATH 两段、安装器选 machine-id 目录的规则（installer/backend/src/linux/apply.c 的 esp_pick_mid）、gk3boot.c 的 direct_cb 同一规则。
  *   · 写文件：.<名字>.new → fsync → 丢缓存读回逐字节比对 → rename → fsync 目录；写前按"新文件合计 − 将被覆盖的旧文件"
  *     核对空闲空间。
- *   · 条目 options = boot.img 的 cmdline（头 cmdline + extra 直接相接）+ " androidboot.slot_suffix=_<x>"（已带则不加），
+ *   · 条目options = boot.img的cmdline（头cmdline + extra直接相接）+ " androidboot.slot_suffix=_<x>"（已带则不加）
+ *     [+ " androidboot.force_normal_boot=1"（ramdisk里有first_stage_ramdisk/，即recovery放在boot里；已带则不加）]，
  *     与 postinstall 的 cmdline 同步一节逐字节相同；没有 options 行就不改（同 postinstall 的 grep 守卫）。
  *   · loader.conf 的 default：第一行 default 换成 "default *-android-<x>.conf"，其余 default 行删掉，没有就追加
  *     —— EspSlot.cpp:SetEspDefaultSlot。
@@ -491,7 +492,7 @@ int fb_esp_sync_slot(fb_esp *e, unsigned slot, const uint8_t *img, size_t img_le
     }
     /* options：cmdline 去掉 \r\n 后 + slot_suffix（postinstall 的 case 判重） */
     {
-        char opt[sizeof(cmd)], probe[sizeof(cmd) + 2];
+        char opt[sizeof(cmd) + 64], probe[sizeof(cmd) + 2];
         size_t o = 0;
         for (long i = 0; i < cl; i++)
             if (cmd[i] != '\r' && cmd[i] != '\n')
@@ -499,7 +500,18 @@ int fb_esp_sync_slot(fb_esp *e, unsigned slot, const uint8_t *img, size_t img_le
         opt[o] = 0;
         snprintf(probe, sizeof(probe), " %s ", opt);
         if (!strstr(probe, " androidboot.slot_suffix="))
-            snprintf(opt + o, sizeof(opt) - o, " androidboot.slot_suffix=_%c", 'a' + slot);
+            o += (size_t)snprintf(opt + o, sizeof(opt) - o, " androidboot.slot_suffix=_%c", 'a' + slot);
+        /* 与gk3boot.efi同一判据（gk3_ramdisk_scan）：直连条目不经过gk3boot，参数要写在条目里 */
+        {
+            unsigned found = 0;
+            void *work = malloc(GK3_RD_WORK_SIZE);
+            if (work) {
+                (void)gk3_ramdisk_scan(img + b->ramdisk_off, b->ramdisk_size, work, GK3_RD_FIRST_STAGE, &found, NULL);
+                free(work);
+            }
+            if ((found & GK3_RD_FIRST_STAGE) && !strstr(probe, " androidboot.force_normal_boot="))
+                snprintf(opt + o, sizeof(opt) - o, " androidboot.force_normal_boot=1");
+        }
         int r = rewrite_options(ent, opt, err, err_len);
         if (r < 0)
             return -1;

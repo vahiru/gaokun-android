@@ -123,6 +123,39 @@ const char *gk3_guid_name(const EFI_GUID *g)
     return NULL;
 }
 
+/* SMBIOS规范3.x第5.2节：3.x入口在0x0c给表的最大长度（u32）、0x10给表地址（u64）；
+ * 2.x入口在0x16给表长（u16）、0x18给表地址（u32）。3.x入口的地址或长度不合理时再看2.x入口
+ * （同Linux dmi_scan.c的dmi_scan_machine）。入口的校验和不核对。 */
+static bool smbios_plausible(uint64_t addr, uint64_t n, const uint8_t **tbl, size_t *len)
+{
+    if (!addr || !n || n > 1024 * 1024)
+        return false;
+    *tbl = (const uint8_t *)(uintptr_t)addr;
+    *len = (size_t)n;
+    return true;
+}
+
+bool gk3_efi_smbios_table(const uint8_t **tbl, size_t *len)
+{
+    const uint8_t *ep3 = NULL, *ep2 = NULL;
+    *tbl = NULL;
+    *len = 0;
+    if (!gk3_st)
+        return false;
+    for (UINTN i = 0; i < gk3_st->NumberOfTableEntries && i < 64; i++) {
+        EFI_CONFIGURATION_TABLE *t = &gk3_st->ConfigurationTable[i];
+        if (gk3_guid_eq(&t->VendorGuid, &gk3_guid_smbios3))
+            ep3 = t->VendorTable;
+        else if (gk3_guid_eq(&t->VendorGuid, &gk3_guid_smbios))
+            ep2 = t->VendorTable;
+    }
+    if (ep3 && !gk3_memcmp(ep3, "_SM3_", 5) && smbios_plausible(gk3_le64(ep3 + 0x10), gk3_le32(ep3 + 0x0c), tbl, len))
+        return true;
+    if (ep2 && !gk3_memcmp(ep2, "_SM_", 4) && smbios_plausible(gk3_le32(ep2 + 0x18), gk3_le16(ep2 + 0x16), tbl, len))
+        return true;
+    return false;
+}
+
 /* ------------------------------------------------------------------ libc 替身 */
 
 void *memcpy(void *dst, const void *src, size_t n)

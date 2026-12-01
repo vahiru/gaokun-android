@@ -1253,7 +1253,7 @@ static int write_esp(apply_ctx *c)
                 return -1;
         }
         snprintf(relp, sizeof relp, "loader/entries/%s-android-%c.conf", c->esp.mid, sl);
-        n = gk3w_esp_android_entry(entry[sl - 'a'], sizeof entry[0], c->esp.mid, sl, c->bi.cmdline);
+        n = gk3w_esp_android_entry(entry[sl - 'a'], sizeof entry[0], c->esp.mid, sl, c->bi.cmdline, c->bi.first_stage);
         if (n < 0)
             return gk3l_err_kv(c->T, "esp-write", "esp", c->esp_dev, "internal error: cannot generate the boot entry", 0), -1;
         if (esp_put(&elog, relp, (const uint8_t *)entry[sl - 'a'], (size_t)n, 0))

@@ -702,7 +702,7 @@ int gk3w_cmd_apply(int argc, wchar_t **argv)
                     goto out;
             }
             snprintf(relp, sizeof relp, "loader/entries/%s-android-%c.conf", esp.mid, sl);
-            n = gk3w_esp_android_entry(entry, sizeof entry, esp.mid, sl, bi.cmdline);
+            n = gk3w_esp_android_entry(entry, sizeof entry, esp.mid, sl, bi.cmdline, bi.first_stage);
             if (n < 0) {
                 gk3w_err(T, "esp-write", "internal error: cannot generate the boot entry", 0);
                 goto out;

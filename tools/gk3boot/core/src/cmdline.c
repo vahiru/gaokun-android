@@ -107,7 +107,8 @@ gk3_err gk3_cmdline_android(const char *base, const gk3_android_args *a, char *o
     static const char *const ours[] = {
         "androidboot.slot_suffix", "androidboot.bootloader",
         "androidboot.gk3boot.event", "androidboot.gk3boot.entry", "androidboot.gk3boot.mode",
-        "androidboot.gk3boot.streak", "androidboot.gk3boot.dispatch",
+        "androidboot.gk3boot.streak", "androidboot.gk3boot.dispatch", "androidboot.serialno",
+        "androidboot.force_normal_boot",
     };
     sbuf b = {out, out_len, 0, false};
     const char *p = base, *t;
@@ -121,7 +122,7 @@ gk3_err gk3_cmdline_android(const char *base, const gk3_android_args *a, char *o
         return GK3_EINVAL;
     if ((a->bootloader && !value_ok(a->bootloader)) || (a->event && !value_ok(a->event)) ||
         (a->entry && !value_ok(a->entry)) || (a->mode && !value_ok(a->mode)) || (a->streak && !value_ok(a->streak)) ||
-        (a->dispatch && !value_ok(a->dispatch)))
+        (a->dispatch && !value_ok(a->dispatch)) || (a->serialno && !value_ok(a->serialno)))
         return GK3_EINVAL;
     while ((n = next_token(&p, &t)) != 0) {
         bool drop = false;
@@ -145,6 +146,10 @@ gk3_err gk3_cmdline_android(const char *base, const gk3_android_args *a, char *o
         kv(&b, "androidboot.gk3boot.streak", a->streak);
     if (a->dispatch)
         kv(&b, "androidboot.gk3boot.dispatch", a->dispatch);
+    if (a->serialno)
+        kv(&b, "androidboot.serialno", a->serialno);
+    if (a->force_normal_boot)
+        kv(&b, "androidboot.force_normal_boot", "1");
     return b.overflow ? GK3_ENOSPC : GK3_OK;
 }
 
@@ -159,7 +164,7 @@ gk3_err gk3_cmdline_fastboot(const char *base, const gk3_fastboot_args *a, char 
         return GK3_ENOSPC;
     out[0] = 0;
     if (a->slot > 1 || !value_ok(a->why) || !value_ok(a->bootver) || !value_ok(a->disk) ||
-        (a->esp && !value_ok(a->esp)))
+        (a->esp && !value_ok(a->esp)) || (a->serialno && !value_ok(a->serialno)))
         return GK3_EINVAL;
     while ((n = next_token(&p, &t)) != 0) {
         /* 同 LiveCD 启动项的过滤（installer/tools/build/build-iso.sh 的 live_cmdline）：去掉只给 Android 的；再去掉
@@ -183,6 +188,8 @@ gk3_err gk3_cmdline_fastboot(const char *base, const gk3_fastboot_args *a, char 
         kv(&b, "gk3.dispatch", "1");
     if (a->fbtcp)
         kv(&b, "gk3.fbtcp", "1");
+    if (a->serialno)
+        kv(&b, "gk3.serialno", a->serialno);
     return b.overflow ? GK3_ENOSPC : GK3_OK;
 }
 

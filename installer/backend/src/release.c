@@ -44,6 +44,13 @@ gk3w_boot_err gk3w_boot_check(gk3w_boot *bi)
     for (long i = 0; i < n; i++)
         if ((unsigned char)bi->cmdline[i] < 0x20 || (unsigned char)bi->cmdline[i] > 0x7e)
             return GK3W_BOOT_BAD_CMDLINE;
+    /* 与gk3boot.efi同一判据（gk3_ramdisk_scan）：解不开时按没有处理，gk3boot也是这样 */
+    {
+        static unsigned char work[GK3_RD_WORK_SIZE];
+        unsigned found = 0;
+        (void)gk3_ramdisk_scan(bi->img + bi->b.ramdisk_off, bi->b.ramdisk_size, work, GK3_RD_FIRST_STAGE, &found, NULL);
+        bi->first_stage = !!(found & GK3_RD_FIRST_STAGE);
+    }
     return GK3W_BOOT_OK;
 }
 

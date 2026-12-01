@@ -110,7 +110,7 @@ Whether "Bug report" in Developer options works on this machine has not been tes
 
 ### How do I factory reset? How do I erase my data before selling or sending the machine for repair?
 
-"Erase all data (factory reset)" in Settings is carried out by fastboot mode after a restart, but this has not been tested on a real machine yet, so please do not rely on it for now.
+"Erase all data (factory reset)" in Settings is carried out by Android recovery after a restart, but this has not been tested on a real machine yet, so please do not rely on it for now.
 
 Erase your data as follows:
 

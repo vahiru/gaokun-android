@@ -41,8 +41,13 @@ shasum -a 256 device/huawei/gaokun3/prebuilt-gk3boot/fastboot.img
 | 属性值 | `boot_control` HAL（[`Gk3Boot.cpp`](../boot_control/Gk3Boot.cpp)，开机完成时） | OTA `postinstall`（[`gaokun3-ota-postinstall.sh`](../bin/gaokun3-ota-postinstall.sh)） |
 |---|---|---|
 | `off` / 未设置 | 清理全部`gk3boot-*`与`gk3prev-*`条目（含`gk3boot-tools.conf`）及`EFI/gk3boot/<ver>/`目录（保留`log/`） | 移除启动条目，目录留待新槽位HAL回收 |
-| `observe` | 部署本槽位版本，设`gk3.observe=1`（仅计算决策、不修改`misc`）；不生成`gk3boot-tools.conf` | 若ESP尚无入口则直接部署`+3`条目；若已有旧版则仅铺设目录与`.staged`标记 |
+| `observe` | 部署本槽位版本，设`gk3.observe=1`（仅计算决策、不修改`misc`）；不生成`gk3boot-tools.conf` | 若ESP尚无入口则直接部署`+3`条目；若已有旧版则仅铺设目录与`.staged`标记（新`boot_x`带recovery而旧版不支持该结构时例外，见下） |
 | `action` | 部署本槽位版本，设`gk3.observe=0 gk3.dispatch=1`（扣减`tries_remaining`、自动回滚、启用BCB分派、写入GK3记录）；存在`fastboot.img`时一并生成`gk3boot-tools.conf` | 同上，并在首次部署或版本一致时同步生成`gk3boot-tools.conf` |
+
+recovery放在boot镜像里（`BOARD_USES_RECOVERY_AS_BOOT`）时，只有二进制里带`androidboot.force_normal_boot`的`gk3boot.efi`能正常启动`boot_x`，旧版启动后进入的是recovery：
+
+- [`device.mk`](../device.mk)在本目录的`gk3boot.efi`不带该参数名时停止构建，避免打包旧版。
+- OTA `postinstall`在新`boot_x`带recovery时，先删除指向不带该参数名的入口的现役条目、`.staged`与`gk3prev`条目，再直接启用新版（`+8`条目，多于tries的7次）；新版没能部署时由已带该参数的直连条目启动新槽。
 
 ESP上常态最多保留两个版本目录（当前生效版本与`gk3prev`上一版本）；OTA写入新槽位后、新槽位首次开机完成前最多暂存三个版本（含`.staged`），待HAL激活新版本时自动回收最旧目录。
 

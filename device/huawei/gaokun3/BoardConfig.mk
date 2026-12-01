@@ -18,14 +18,23 @@ TARGET_BOARD_PLATFORM     := sc8280xp
 TARGET_BOOTLOADER_BOARD_NAME := gaokun3
 
 # 引导与recovery
-# 本机采用UEFI + systemd-boot，无Android bootloader及独立recovery分区。
+# 本机采用UEFI + systemd-boot + gk3boot.efi，无Android bootloader及独立recovery分区。
 TARGET_NO_BOOTLOADER := true
-# 构建独立的recovery.img（不能启用BOARD_USES_RECOVERY_AS_BOOT，否则build/make/core/board_config.mk会关闭
-# BUILDING_BOOT_IMAGE）。recovery无独立分区，其ramdisk由AndroidBoard.mk提取并随vendor经OTA下发至ESP。
+# recovery放在boot镜像里：boot.img按recovery的规则构建（build/make/core/board_config.mk在此时关闭
+# BUILDING_BOOT_IMAGE、打开BUILDING_RECOVERY_IMAGE，产物仍名为boot.img），ramdisk的根目录是recovery，
+# 正常启动用的文件在first_stage_ramdisk/。first stage init见到androidboot.force_normal_boot=1才切进该目录
+# 启动Android，否则进入recovery。按AOSP的约定该参数不写进BOARD_KERNEL_CMDLINE，由引导程序添加：
+# gk3boot.efi与各处写直连启动项的程序（OTA postinstall、gk3-fastbootd、安装器）检查ramdisk后添加，
+# gk3boot.efi对boot-recovery、清除数据与RescueParty的请求不加该参数（tools/gk3boot/README.md §2.4）。
+BOARD_USES_RECOVERY_AS_BOOT := true
 TARGET_NO_RECOVERY   := false
-BOARD_RECOVERYIMAGE_PARTITION_SIZE := 67108864
 # 复用主fstab，避免维护双份配置发生漂移。
 TARGET_RECOVERY_FSTAB := device/huawei/gaokun3/fstab.gaokun3
+# minui只支持4字节像素格式，未设置时按RGB565分配缓冲区，清屏越界导致recovery反复崩溃。
+TARGET_RECOVERY_PIXEL_FORMAT := RGBX_8888
+# recovery空闲时调暗屏幕所用的背光节点（主线msm DSI背光，两种面板相同）。
+TARGET_RECOVERY_UI_BRIGHTNESS_FILE := /sys/class/backlight/ae96000.dsi.0/brightness
+TARGET_RECOVERY_UI_MAX_BRIGHTNESS_FILE := /sys/class/backlight/ae96000.dsi.0/max_brightness
 BOARD_USES_GENERIC_KERNEL_IMAGE := false
 
 # 构建标准Android boot.img并纳入A/B OTA（刷入boot_a/boot_b）。
@@ -44,7 +53,7 @@ BOARD_MKBOOTIMG_ARGS += --header_version $(BOARD_BOOT_HEADER_VERSION)
 # 注意变量名为BOARD_INCLUDE_DTB_IN_BOOTIMG（非BOOT_IMG），误拼会在lunch阶段报错。
 BOARD_INCLUDE_DTB_IN_BOOTIMG := true
 BOARD_PREBUILT_DTBIMAGE_DIR := device/huawei/gaokun3/prebuilt-boot/dtb
-# 定义分区大小以启用boot.img生成（实际内容约27MB，64MiB留有余量）。
+# boot.img（含recovery）的上限：内核约16MB、ramdisk约30MB（recovery约15MB、/lib/firmware约12MB），64MiB留有余量。
 BOARD_BOOTIMAGE_PARTITION_SIZE := 67108864
 
 # 内核命令行
@@ -120,7 +129,7 @@ AB_OTA_PARTITIONS += \
     product \
     vendor
 
-# postinstall钩子将boot与recovery文件部署至ESP目标槽目录（由update_engine的postinstall_runner_action.cc
+# postinstall钩子将boot镜像的内核、ramdisk与DTB部署至ESP目标槽目录（由update_engine的postinstall_runner_action.cc
 # 传入目标槽位号与状态fd）。POSTINSTALL_OPTIONAL_vendor设为false，确保ESP空间不足（共300MiB）等异常时
 # 中止OTA，防止出现新system配旧内核的不一致状态。
 AB_OTA_POSTINSTALL_CONFIG +=     RUN_POSTINSTALL_vendor=true     POSTINSTALL_PATH_vendor=bin/gaokun3-ota-postinstall.sh     FILESYSTEM_TYPE_vendor=ext4     POSTINSTALL_OPTIONAL_vendor=false
@@ -168,7 +177,7 @@ BOARD_WPA_SUPPLICANT_PRIVATE_LIB := lib_driver_cmd_gaokun3
 # 须配合gaokun3_wlanap（bin/gaokun3-wlan-ap.sh）预建wlan1。
 WIFI_HAL_INTERFACE_COMBINATIONS := {{{STA}, 1}, {{AP}, 1}}, {{{STA}, 1}, {{P2P}, 1}}
 
-# 允许通过PRODUCT_COPY_FILES安装ELF格式文件（ramdisk/lib/firmware下的.mbn固件与预编译vendor库）。
+# 允许通过PRODUCT_COPY_FILES安装ELF格式文件（boot镜像ramdisk中/lib/firmware下的.mbn固件与预编译vendor库）。
 BUILD_BROKEN_ELF_PREBUILT_PRODUCT_COPY_FILES := true
 
 # crDroid / LineageOS板级配置
