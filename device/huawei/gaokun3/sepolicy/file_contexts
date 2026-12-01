@@ -65,6 +65,10 @@
 # libcamera日志目录（由gaokun3-camera.rc的LIBCAMERA_LOG_FILE指定）
 /data/vendor/camera(/.*)?   u:object_r:gaokun3_camera_vendor_data_file:s0
 
+# 人脸HAL：模型与TFLite原生库在只读分区（按绝对路径System.load），模板与日志在数据分区。
+/vendor/etc/facehal(/.*)?           u:object_r:facehal_vendor_configs_file:s0
+/data/vendor/gaokun3/facehal(/.*)?  u:object_r:facehal_vendor_data_file:s0
+
 # FastRPC节点：仅匹配fastrpc-adsp/-cdsp/-sdsp，有意将未使用的fastrpc-cdsp-secure保留为通用device类型。
 /dev/fastrpc-[a-z]+      u:object_r:gaokun3_fastrpc_device:s0
 

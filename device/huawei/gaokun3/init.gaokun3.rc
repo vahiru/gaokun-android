@@ -70,6 +70,9 @@ on late-fs
 
 on post-fs-data
     mkdir /data/vendor 0771 root root
+    # 人脸HAL的模板与日志（face/README.md）。
+    mkdir /data/vendor/gaokun3/facehal 0770 system system
+    restorecon /data/vendor/gaokun3/facehal
 
 # 内置ath11k驱动在/vendor挂载前probe因缺少固件失败，挂载后重新bind并创建AP接口。
 on post-fs-data

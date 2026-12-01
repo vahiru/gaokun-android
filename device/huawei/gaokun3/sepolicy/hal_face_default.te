@@ -1,0 +1,37 @@
+# 软件人脸HAL：app_process加载/vendor/framework/gaokun3-facehal.jar，以system身份运行。
+#
+# 与native HAL不同，进程是app_process而不是本模块的可执行文件，规则分四块：启动、
+# 注册、相机、自有数据。尚未在整机上跑过avc，收紧时按dmesg的avc逐条处理，
+# 不要放宽成permissive。
+
+type hal_face_default, domain;
+hal_server_domain(hal_face_default, hal_face)
+
+# 模型与TFLite原生库（/vendor/etc/facehal，file_contexts标为本类型）。
+type facehal_vendor_configs_file, file_type;
+# 模板与日志（/data/vendor/gaokun3/facehal）。
+type facehal_vendor_data_file, file_type, data_file_type;
+
+# ---- 启动 ----
+init_daemon_domain(hal_face_default)
+# app_process属于system_file；jar在/vendor/framework，由vendor_file覆盖。
+allow hal_face_default system_file:file { execute execute_no_trans getattr open read map };
+allow hal_face_default vendor_file:file { getattr open read map };
+# 模型与原生库要能映射执行（System.load）。
+allow hal_face_default facehal_vendor_configs_file:file r_file_perms;
+allow hal_face_default facehal_vendor_configs_file:file { map execute };
+
+# ---- 注册IFace/default ----
+# hal_server_domain已包含对hal_face_service的add与find；实例名由VINTF片段声明，
+# 与fingerprint一样不另写service_contexts条目。
+
+# ---- 相机 ----
+# 以相机客户端身份使用：连cameraserver、查CAMERA权限。
+allow hal_face_default cameraserver:binder { call transfer };
+allow hal_face_default camera_service:service_manager find;
+get_prop(hal_face_default, camera_prop);
+
+# ---- 自有数据 ----
+# 与fingerprint一致放在/data/vendor下；父目录由init在post-fs-data创建并restorecon。
+allow hal_face_default facehal_vendor_data_file:dir create_dir_perms;
+allow hal_face_default facehal_vendor_data_file:file create_file_perms;
