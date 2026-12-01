@@ -283,10 +283,14 @@ bash scripts/gk3boot/test-executor.sh all
 
 ### 7.3 生成预编译产物供ROM打包
 
-验证全套测试通过且工作树干净（版本号不含`.dirty`）后，将构建产物同步至`device/huawei/gaokun3/prebuilt-gk3boot/`：
+`scripts/gk3boot/build-prebuilt.sh`先运行主机单测，再用与测试相同的arm64构建镜像编出`gk3boot.efi`与`fastboot.img`，并写好`version`：
 
 ```bash
-cp tools/gk3boot/build/efi/gk3boot.efi device/huawei/gaokun3/prebuilt-gk3boot/gk3boot.efi
-cp tools/gk3boot/build/fastboot/fastboot.img device/huawei/gaokun3/prebuilt-gk3boot/fastboot.img
-strings tools/gk3boot/build/efi/gk3boot.efi | sed -n 's/^gk3boot-//p' | head -n1 > device/huawei/gaokun3/prebuilt-gk3boot/version
+bash scripts/gk3boot/build-prebuilt.sh device/huawei/gaokun3/prebuilt-gk3boot
 ```
+
+- 版本串为`0.2.0-e5.g<提交>`，`<提交>`是进入产物的源码（`core/`、`efi/`、`fastbootd/`、`initramfs/`与两份构建镜像）最近一次改动所在的提交。源码不变时版本串与两份产物都不变，只改测试或文档不换版本。
+- 这些源码有未提交的改动时脚本拒绝构建。
+- x86_64宿主上以模拟方式运行arm64镜像，须先注册qemu-user的binfmt（Debian/Ubuntu：`apt install qemu-user-static`）。
+- 云端构建流程在构建机上运行同一个脚本，不依赖预编译集里的这三个文件。
+- 脚本不运行QEMU端到端测试，改动进入产物的源码时，合并前仍须按§7.2运行。

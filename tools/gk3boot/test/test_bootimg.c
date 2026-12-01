@@ -13,7 +13,8 @@ static void hex20(const uint8_t *d, char out[41])
         snprintf(out + 2 * i, 3, "%02x", d[i]);
 }
 
-/* 合成一份 vN 镜像；id 用独立的 CommonCrypto（或者跳过）算 */
+#ifdef __APPLE__
+/* 合成一份vN镜像；id用独立的CommonCrypto算（只有macOS有，Linux上不编这一组，免得未使用的函数让-Werror失败） */
 static unsigned char *synth(unsigned ver, unsigned page, const uint32_t sz[5], size_t *len)
 {
     uint64_t off = page;
@@ -41,7 +42,6 @@ static unsigned char *synth(unsigned ver, unsigned page, const uint32_t sz[5], s
             img[off + k] = (unsigned char)(rand() & 0xff);
         off += (sz[i] + page - 1) / page * page;
     }
-#ifdef __APPLE__
     {
         CC_SHA1_CTX c;
         uint8_t le[4];
@@ -58,10 +58,10 @@ static unsigned char *synth(unsigned ver, unsigned page, const uint32_t sz[5], s
         }
         CC_SHA1_Final(h + 576, &c);
     }
-#endif
     *len = total;
     return img;
 }
+#endif
 
 void test_bootimg(void)
 {
