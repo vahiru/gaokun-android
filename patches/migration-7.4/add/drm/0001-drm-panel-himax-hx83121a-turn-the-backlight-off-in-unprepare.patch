@@ -1,0 +1,50 @@
+From: Akisaira <akisaira@outlook.com>
+Subject: [PATCH] drm/panel: himax-hx83121a: Turn the backlight off in
+ unprepare
+
+prepare enables the DCS backlight with backlight_enable() once the panel
+is initialised, but unprepare never disables it. Since commit
+98b46e693b91 ("drm/panel: himax-hx83121a: add backlight regulator
+support"), update_status() releases bl_supply only when
+backlight_get_brightness() returns 0. Android keeps the brightness when
+it turns the display off, so bl_supply stays enabled for as long as the
+display is off. The backlight core's suspend handling releases it at
+system suspend, but every resume enables it again while the display is
+still off. Brightness writes while the display is off also fail with
+-EINVAL, because update_status() sends them to the powered-down DSI host.
+
+Call backlight_disable() in unprepare before the panel is switched off,
+the reverse of prepare. update_status() then sees a blank backlight and
+releases bl_supply, brightness writes are only stored until the display
+turns on again, and the backlight_enable() of the next prepare enables
+the supply again.
+
+Fixes: 98b46e693b91 ("drm/panel: himax-hx83121a: add backlight regulator support")
+Assisted-by: Claude:claude-opus-5-5
+Origin: local
+Upstream-Status: Pending
+---
+ drivers/gpu/drm/panel/panel-himax-hx83121a.c | 10 ++++++++++
+ 1 file changed, 10 insertions(+)
+
+diff --git a/drivers/gpu/drm/panel/panel-himax-hx83121a.c b/drivers/gpu/drm/panel/panel-himax-hx83121a.c
+index a37d875b862..1ff4606c542 100644
+--- a/drivers/gpu/drm/panel/panel-himax-hx83121a.c
++++ b/drivers/gpu/drm/panel/panel-himax-hx83121a.c
+@@ -189,6 +189,16 @@ static int himax_unprepare(struct drm_panel *panel)
+ 	scoped_guard(mutex, &ctx->cabc_lock)
+ 		ctx->powered = false;
+ 
++	/*
++	 * Undo the backlight_enable() of prepare. With the backlight blanked,
++	 * update_status() releases bl_supply. Userspace keeps the brightness
++	 * when the display turns off, so it would otherwise stay enabled until
++	 * the next system suspend.
++	 */
++	ret = backlight_disable(ctx->backlight);
++	if (ret)
++		dev_err(dev, "failed to disable backlight: %d\n", ret);
++
+ 	ret = himax_off(&dsi_ctx);
+ 	if (ret < 0)
+ 		dev_err(dev, "panel failed to off: %d\n", ret);
