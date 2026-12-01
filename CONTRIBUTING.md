@@ -38,8 +38,8 @@ gaokun-android是一个业余开源项目，目前由两名活跃贡献者维护
 
 ### 内核补丁
 
-- 内核补丁位于[`patches/kernel/`](patches/README.md)，请遵循Linux内核的[编码风格](https://www.kernel.org/doc/html/latest/process/coding-style.html)和提交信息格式（`子系统: 简短英文描述`），并按[`patches/README.md`](patches/README.md)附上`Origin:`与`Upstream-Status:`标签。
-- 适合合入主线的通用修复在[`patches/`](patches/README.md)中标有`Upstream-Status: Pending`。如果你希望协助将某个补丁推向上游主线，欢迎在issue或PR中告知。
+- 内核补丁不在本仓库，请向[gaokun3-dev/linux-patches](https://github.com/gaokun3-dev/linux-patches)提交PR。请遵循Linux内核的[编码风格](https://www.kernel.org/doc/html/latest/process/coding-style.html)和提交信息格式（`子系统: 简短英文描述`），并按该仓库`AGENTS.md`的要求附上`Origin:`与`Upstream-Status:`标签。本仓库只在[`scripts/kernel-source.conf`](scripts/kernel-source.conf)中固定所用的内核树。
+- 适合合入主线的通用修复在linux-patches中标有`Upstream-Status: Pending`。如果你希望协助将某个补丁推向上游主线，欢迎在issue或PR中告知。
 
 ## 许可
 

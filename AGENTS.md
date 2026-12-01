@@ -7,23 +7,22 @@ This repository brings Android (crDroid) to the **Huawei MateBook E Go (`gaokun3
 This repository contains the Android device tree, custom HALs and system services, patch queues for upstream trees, and standalone UEFI boot and installer tools:
 
 - [`device/huawei/gaokun3/`](device/huawei/gaokun3/): Android device configuration, custom AIDL HALs (camera, sensors, light, LiveDisplay adaptive backlight, thermal, health, fingerprint, USB, boot control, audio hooks/mic array/NPU denoise/speaker effects), `lineage-libperfmgr` power configuration, stylus daemon, Parts settings app, RRO overlays, and SELinux policies.
-- [`patches/`](patches/README.md): Patch queues organized by target tree and subsystem (`kernel/`, `android/`, `mesa/`, `libcamera/`, `resukisu/`, `e2fsprogs/`), applied by [`scripts/kernel-apply-patches.sh`](scripts/kernel-apply-patches.sh), [`scripts/crdroid-tree-fixes.py`](scripts/crdroid-tree-fixes.py), [`scripts/mesa-a17/regen.sh`](scripts/mesa-a17/regen.sh), [`scripts/camera/setup-libcamera-tree.sh`](scripts/camera/setup-libcamera-tree.sh), [`scripts/kernel-setup-resukisu.sh`](scripts/kernel-setup-resukisu.sh), and [`installer/backend/mke2fs/build.sh`](installer/backend/mke2fs/build.sh).
+- [`patches/`](patches/README.md): Patch queues organized by target tree and subsystem (`android/`, `mesa/`, `libcamera/`, `bakasu/`, `e2fsprogs/`), applied by [`scripts/crdroid-tree-fixes.py`](scripts/crdroid-tree-fixes.py), [`scripts/mesa-a17/regen.sh`](scripts/mesa-a17/regen.sh), [`scripts/camera/setup-libcamera-tree.sh`](scripts/camera/setup-libcamera-tree.sh), [`scripts/kernel-setup-bakasu.sh`](scripts/kernel-setup-bakasu.sh), and [`installer/backend/mke2fs/build.sh`](installer/backend/mke2fs/build.sh).
+- Kernel: the Linux kernel patch queue and its config scripts live in [gaokun3-dev/linux-patches](https://github.com/gaokun3-dev/linux-patches), whose CI publishes replayed trees to [gaokun3-dev/linux](https://github.com/gaokun3-dev/linux). [`scripts/kernel-source.conf`](scripts/kernel-source.conf) pins the tree tag and queue commit this repository builds; [`scripts/kernel-prepare.sh`](scripts/kernel-prepare.sh) fetches the tree, wires in BakaSU, and configures it. Kernel changes go to linux-patches; `linux-patches:patches/<subsystem>/<NNNN>` in this repository refers to a patch there.
 - [`scripts/crdroid-tree-fixes.py`](scripts/crdroid-tree-fixes.py): Applies the `patches/android/<project>/` queues to other AOSP/crDroid repositories. Put any AOSP change outside `device/huawei/gaokun3/` into such a queue as a patch; a new project also needs an entry in the script's `PROJECTS` table.
 - [`tools/`](tools/) and [`installer/`](installer/): Self-contained subprojects — [`tools/gk3boot/`](tools/gk3boot/README.md) (UEFI boot manager `gk3boot.efi` and `fastboot` executor), [`installer/backend/`](installer/backend/) (C installer backend: `gk3l` for the live installer, `gk3w` for Windows), [`installer/live/`](installer/live/README.md) (Flutter live installer, image built via [`installer/tools/`](installer/tools/README.md)), and [`installer/windows/`](installer/windows/README.md) (Flutter Windows installer).
 - `refs/` (git-ignored, fetched via `bash scripts/clone-refs.sh`): Read-only reference trees (`linux-gaokun`, `gaokun-buildbot`, `aospm-*`, `lineage-sepolicy`).
 
 ## 2. Patch Queue Workflow & Format (`patches/`)
 
-Modifications to upstream source trees (Linux kernel, AOSP/crDroid repositories, Mesa, `libcamera`, `ReSukiSU`) are maintained as declarative **patch queues** under [`patches/`](patches/README.md) and applied onto pinned upstream baselines by their consumer scripts.
+Modifications to upstream source trees (AOSP/crDroid repositories, Mesa, `libcamera`, BakaSU) are maintained as declarative **patch queues** under [`patches/`](patches/README.md) and applied onto pinned upstream baselines by their consumer scripts.
 
 ### Organization
 
 - **Hierarchy by target tree and subsystem**:
-  - [`patches/kernel/<subsystem>/`](patches/README.md) (`core`, `iommu`, `pcie-pm`, `wifi`, `ec-usb`, `drm`, `iris`, `camera`, `audio`, `input`, `dts`, `fingerprint`): Kernel patches (`KPATCHES`).
   - [`patches/android/<project>/`](patches/README.md) (one directory per AOSP/crDroid project, mapped to its path by `PROJECTS` in `scripts/crdroid-tree-fixes.py`): Patches applied in number order onto the project's manifest revision.
-  - [`patches/mesa/`](patches/mesa/), [`patches/libcamera/`](patches/libcamera/), [`patches/resukisu/`](patches/resukisu/), [`patches/e2fsprogs/`](patches/e2fsprogs/): Patches for their respective upstream trees.
+  - [`patches/mesa/`](patches/mesa/), [`patches/libcamera/`](patches/libcamera/), [`patches/bakasu/`](patches/bakasu/README.md), [`patches/e2fsprogs/`](patches/e2fsprogs/): Patches for their respective upstream trees.
 - **Local `0001..NNNN` numbering per leaf directory**: Each leaf directory numbers its patches independently from `0001` (`NNNN-<topic>.patch`). Do not use a global cross-directory number sequence.
-- **Subsystem orthogonality**: Different `patches/kernel/<subsystem>/` directories must modify disjoint sets of kernel source files. Patches that touch the same file or depend on each other's context must live in the same subsystem directory in application order.
 
 ### What Belongs in `patches/` and What Does Not
 
@@ -54,7 +53,7 @@ Modifications to upstream source trees (Linux kernel, AOSP/crDroid repositories,
   - Boot manager & fastboot: `make -C tools/gk3boot test`; container tests: `bash scripts/gk3boot/test-{boot,probe,fastbootd,executor}.sh`
   - Installer backend: `make -C installer/backend test`; container tests: `bash installer/tools/test/test-in-container.sh installer/backend/test/linux/test-{probe,apply,jobs,live}.sh`
   - Installer frontend: `flutter test` inside `installer/live/` and `installer/windows/`
-  - Kernel patches & config: `bash scripts/kernel-apply-patches.sh <kernel-tree> --check`, `bash scripts/kernel-config-android.sh <kout>`
+  - Kernel tree & config: `bash scripts/kernel-prepare.sh <kernel-tree> <kout>` (fetches the pinned tree, wires in BakaSU, runs the linux-patches config scripts and their assertions)
   - Documentation links: `python3 -I scripts/check-doc-links.py`
   - On-device release acceptance: `bash scripts/accept.sh` (pass `SER=<serial>` if multiple devices are attached; see [`docs/dev/release-checklist.md`](docs/dev/release-checklist.md))
 
@@ -77,7 +76,7 @@ Applies to user-facing documentation, UI strings (`.arb`, Android `strings.xml`)
 - **Preferred wording (Chinese)**:
   - Unverified behavior: `……尚未实测` / `……还未上机测试` / `……还没有实测过` (not `……还没测过` / `……还没上机`)
   - Unavailable features: `因……，○○无法使用` / `暂时不可用` / `尚不能正常工作` (not `○○用不了` / `不能用` / `没有○○` / `坏了` / `不行`)
-  - Built-in root: `内核内置ReSukiSU，检测root的应用可能拒绝运行` (not `系统自带KernelSU，装上管理器后由你决定给哪些应用……`)
+  - Built-in root: `内核内置BakaSU，检测root的应用可能拒绝运行` (not `系统自带KernelSU，装上管理器后由你决定给哪些应用……`)
   - States & paths: `……已开启` / `未关闭` / `已关闭`、`安装文件所在目录` (not `……开着` / `关着`、`放着安装文件的文件夹`)
   - Errors: `无法连接……` / `无法读取……` / `无法打开……` / `未找到……` / `无法获取……` (not `连不上……` / `读不到……` / `打不开……` / `找不到……` / `没有拿到……`)
   - Disk & install actions: `写入磁盘` / `修改磁盘` / `安装至` / `安装完成后` / `选择安装位置` / `校验` / `空间不足` (not `写盘` / `动磁盘` / `装进` / `装好后` / `装在哪里` / `核对` / `太小`)

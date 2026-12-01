@@ -28,11 +28,13 @@ under other licenses; those keep their own terms.
       device/huawei/gaokun3/boot_control/{BootControl.cpp,BootControl.h,main.cpp}
                                               (from hardware/interfaces/boot)
       device/huawei/gaokun3/mesa/gaokun.toml  (Copyright 2024 Google LLC)
-* patches/kernel/ that apply to the Linux kernel:
-      **GNU General Public License v2.0 only** — they are derivative works of
-      Linux and cannot be relicensed. Relicensing this project to GPL-3 does
-      not (and must not) change them. They are distributed alongside, not
-      combined with, the GPL-3 userspace.
+* The Linux kernel patches are not in this repository: they are in
+      https://github.com/gaokun3-dev/linux-patches under the **GNU General
+      Public License v2.0 only**, like Linux itself. scripts/kernel-source.conf
+      only names the kernel tree built from them.
+* patches/bakasu/ that apply to BakaSU's in-kernel part (kernel/):
+      **GNU General Public License v2.0**, like that part of BakaSU. They are
+      distributed alongside, not combined with, the GPL-3 userspace.
 * patches/mesa/ that apply to Mesa:
       MIT, matching upstream Mesa.
 * fcitx5-android 0.1.3 (Chinese input method, preinstalled in the binary

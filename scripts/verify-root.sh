@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ReSukiSU（root）上机验收。在【宿主机】跑，通过 adb 检查设备。
+# BakaSU（root）上机验收。在【宿主机】跑，通过 adb 检查设备。
 #
 #   bash scripts/verify-root.sh
 #
@@ -82,7 +82,7 @@ if A 'pm list packages' | grep -q 'com.resukisu.resukisu'; then
     ok "管理器已安装（com.resukisu.resukisu）"
 else
     info "[跳过] 管理器没装。装法："
-    info "  下载 ReSukiSU_<ver>-arm64-v8a-release.apk 后 adb install"
+    info "  下载与内核 UAPI 对应的 BakaSU 管理器 APK 后 adb install"
     info "  （ksud 就在 APK 的 lib/arm64-v8a/libksud.so 里，装 App 即到位）"
 fi
 

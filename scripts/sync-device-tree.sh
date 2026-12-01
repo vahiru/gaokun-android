@@ -166,7 +166,7 @@ else
 fi
 
 echo "═══ 2e. Wi-Fi板级数据：给构建机上的board-2.bin补充qmi-chip-id=18的HW_GK3名称 ═══"
-# firmware/不同步，board-2.bin只在构建机上。设备树按HW_GK3选择板级数据（patches/kernel/dts/0025），缺少这个
+# firmware/不同步，board-2.bin只在构建机上。设备树按HW_GK3选择板级数据（linux-patches:patches/dts/0027），缺少这个
 #   名称时驱动改用通用数据，信号弱约22 dB，device.mk也会因此使构建失败。脚本经stdin送到构建机执行：
 #   已包含该名称时不改动文件，数据的SHA-256不符时报错。见firmware/README.md第二节。
 $SSH "vahiru@$HOST" 'python3 -I - ~/crdroid/device/huawei/gaokun3/firmware/ath11k/WCN6855/hw2.0/board-2.bin' \
@@ -198,7 +198,7 @@ $SSH "vahiru@$HOST" "cd ~/crdroid/device/huawei/gaokun3/firmware &&
 KCFG=$($SSH "vahiru@$HOST" 'python3 -I - ~/crdroid/device/huawei/gaokun3/prebuilt-boot/vmlinuz.efi' \
     < "$REPO/scripts/extract-kconfig.py") || die "无法读取构建机上 prebuilt-boot/vmlinuz.efi 的内核配置（见上）"
 grep -qx 'CONFIG_GAOKUN3_FPCMD=y' <<<"$KCFG" ||
-    die "构建机的 prebuilt-boot/vmlinuz.efi 没有开 CONFIG_GAOKUN3_FPCMD —— 用 scripts/kernel-config-android.sh 重新配置并编译内核（prebuilt-boot/README.md）"
+    die "构建机的 prebuilt-boot/vmlinuz.efi 没有开 CONFIG_GAOKUN3_FPCMD —— 用 scripts/kernel-prepare.sh 重新配置并编译内核（prebuilt-boot/README.md）"
 ok "指纹TA与Goodix配置模板都在，内核带指纹驱动（CONFIG_GAOKUN3_FPCMD=y）"
 
 echo "═══ 3b. 断言：Histen 引擎在、且是核对过的那一份 ═══"

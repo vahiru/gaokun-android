@@ -85,7 +85,7 @@ if grep -qx 'CONFIG_ISO9660_FS=y' "$KCONFIG"; then
 elif [ -n "$ALLOW_NO_ISO" ]; then
     echo "   ⚠️ 内核没有开启 CONFIG_ISO9660_FS：dd 写入的 ISO 启动后找不到 squashfs，只有拖放方式可用（--allow-no-iso9660，测试构建）"
 else
-    die "内核没有开启 CONFIG_ISO9660_FS：dd 写入的 ISO 启动后找不到 squashfs。要用开启了它的 ROM 内核（scripts/kernel-config-android.sh），测试构建可加 --allow-no-iso9660"
+    die "内核没有开启 CONFIG_ISO9660_FS：dd 写入的 ISO 启动后找不到 squashfs。要用开启了它的 ROM 内核（scripts/kernel-prepare.sh 配置的内核），测试构建可加 --allow-no-iso9660"
 fi
 
 for t in xorriso mkfs.vfat mmd mcopy mdir; do
