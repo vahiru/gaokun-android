@@ -180,10 +180,17 @@ for f in $OVERWRITE; do
     [ -f "$DEST/$f" ] && avail_kb=$((avail_kb + $(stat -c%s "$DEST/$f") / 1024))
 done
 log "可用（含将被覆盖的旧文件）约 ${avail_kb} KB"
-# zboot 内核 13 + ramdisk 13 + dtb 0.2 + recovery ramdisk 15 ≈ 42 MB，留 56 MB 余量。
-# 不铺 recovery 时少 15 MB（14974339 字节 ≈ 14.3 MiB），门槛同减 15 MiB，余量不变。
-need_kb=57344
-[ "$REC_ON" = 0 ] && need_kb=$((need_kb - 15360))
+# zboot内核13 + ramdisk13 + dtb0.2 ≈ 26 MB，按实测留出约一倍余量。
+need_kb=41984
+# recovery ramdisk的体积按【这次要写的那份文件的实际大小】算，不用固定值：搬运过来的
+#   recovery可以比AOSP那份（实机14974339字节 ≈ 14.3 MiB）大很多，写死一个数会在最需要它的
+#   时候估少。文件不存在时退回15 MiB，与原来的兜底一致。
+if [ "$REC_ON" = 1 ]; then
+    rec_kb=15360
+    [ -f "$HERE/../boot/recovery-ramdisk.img" ] && \
+        rec_kb=$(( $(stat -c%s "$HERE/../boot/recovery-ramdisk.img") / 1024 + 16 ))
+    need_kb=$((need_kb + rec_kb))
+fi
 # 统一启动入口（见下面 gk3boot 一节）：要部署时再加上它的二进制（约 100 KB）+ 执行端 fastboot.img（2–4 MiB，
 #   这一版带了才算，按实际大小）+ 条目的余量（两个现役 / .staged + gk3boot-tools.conf，16 KB 绰绰有余）。
 #   宁可多算：已经是同一份就不会真写，但这里不为省这几 MB 去先比对。
