@@ -47,6 +47,11 @@ device/huawei/gaokun3/hexagonrpcd-root/**
 device/huawei/gaokun3/prebuilt-boot/**
 !device/huawei/gaokun3/prebuilt-boot/README.md
 
+# 第三方recovery的ramdisk。放进去就覆盖vendor/boot/recovery-ramdisk.img的来源，
+# 不放则退回从$(PRODUCT_OUT)/recovery.img里抽。同上：二进制不入库，整目录忽略 + 只放行README.md。
+device/huawei/gaokun3/recovery-ramdisk/**
+!device/huawei/gaokun3/recovery-ramdisk/README.md
+
 # 统一启动入口 gk3boot.efi 的预编译产物（tools/gk3boot/ 编出来、随 vendor 下发，S9）。同上：二进制不入库，
 # 整目录忽略 + 只放行 README.md；构建机上由 sync-device-tree.sh 同步并断言。
 device/huawei/gaokun3/prebuilt-gk3boot/**
