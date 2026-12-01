@@ -289,7 +289,7 @@ bash scripts/gk3boot/test-executor.sh all
 bash scripts/gk3boot/build-prebuilt.sh device/huawei/gaokun3/prebuilt-gk3boot
 ```
 
-- 版本串为`0.2.0-e5.g<提交>`，`<提交>`是进入产物的源码（`core/`、`efi/`、`fastbootd/`、`initramfs/`与两份构建镜像）最近一次改动所在的提交。源码不变时版本串与两份产物都不变，只改测试或文档不换版本。
+- 版本串为`0.2.0-e5.g<提交>`，`<提交>`是进入产物的源码最近一次改动所在的提交：`core/`、`efi/`、`fastbootd/`、`initramfs/`（不含`initramfs/test/`）、两份构建镜像的Dockerfile、`build-fastboot-img.sh`与`build-prebuilt.sh`。构建镜像固定了编译器、binutils等包的版本，源码不变时版本串与两份产物都不变，只改测试或文档不换版本。
 - 这些源码有未提交的改动时脚本拒绝构建。
 - x86_64宿主上以模拟方式运行arm64镜像，须先注册qemu-user的binfmt（Debian/Ubuntu：`apt install qemu-user-static`）。
 - 云端构建流程在构建机上运行同一个脚本，不依赖预编译集里的这三个文件。
