@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 录入预览由HAL取帧，Settings不自己开相机。
+         为false时Settings会先占住前摄，HAL再打开得到CAMERA_DISCONNECTED，
+         而且它按“填满”缩放，预览画面横向被压扁。 -->
+    <bool name="config_face_enroll_hal_owns_camera">true</bool>
+</resources>

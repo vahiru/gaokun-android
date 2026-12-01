@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings人脸录入页的静态RRO；分区选择与理由见Android.bp。 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.gaokun3.face.enrolloverlay"
+    android:versionCode="1"
+    android:versionName="1.0">
+    <application android:hasCode="false" />
+    <overlay
+        android:targetPackage="com.android.settings"
+        android:priority="0"
+        android:isStatic="true" />
+</manifest>

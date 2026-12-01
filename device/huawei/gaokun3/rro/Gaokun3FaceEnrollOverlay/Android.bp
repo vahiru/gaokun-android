@@ -1,0 +1,14 @@
+// Settings人脸录入页的静态RRO：把预览交还给HAL。
+//
+// 背景：config_face_enroll_hal_owns_camera为false时，Settings自己开前摄做预览，
+// HAL再开会拿到CAMERA_DISCONNECTED；而且它按“填满”缩放，画面横向被压扁。
+// 设为true后Settings不再开相机，录入过程完全由HAL取帧。
+//
+// 分区选择：Settings在/system_ext，静态RRO必须与目标同分区或更早，
+// 因此用system_ext_specific，不用soc_specific。
+runtime_resource_overlay {
+    name: "Gaokun3FaceEnrollOverlay",
+    resource_dirs: ["res"],
+    system_ext_specific: true,
+    sdk_version: "current",
+}
