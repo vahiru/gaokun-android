@@ -11,8 +11,8 @@
 #   因此按顺序全部置于post-fs-data。
 # - 数据角色：dwc3以device模式启动，UCSI不修改usb_0的role（patches/kernel/ec-usb/0009），
 #   后续由USB端口HAL（usb/Follow.h）按对端设备决定，此处不写入role。
-# - ro.serialno由etc/serialno.rc在init阶段从SMBIOS（/sys/class/dmi/id/product_serial）读取写入，
-#   在post-fs-data阶段展开为硬件序列号。
+# - ro.serialno来自gk3boot传的androidboot.serialno；gk3boot没有传时由etc/serialno.rc在init阶段从SMBIOS
+#   （/sys/class/dmi/id/product_serial）读取写入。post-fs-data阶段已有确定的值。
 
 on post-fs-data
     mkdir /config/usb_gadget/g1 0770 shell shell

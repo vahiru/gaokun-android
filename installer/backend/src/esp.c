@@ -243,20 +243,31 @@ int gk3w_is_machine_id(const char *s)
 /* 文件名与各行都是承重的：boot_control HAL 按 *-android-a.conf / *-android-b.conf 改写 loader.conf 的 default
  * （EspSlot.cpp:41-43）；OTA postinstall 只改 options 那一行、只往 slot_<后缀>/ 写这三个文件名。
  * ⚠️ 标题里的 "crDroid 16.0" 是写死的，换大版本时要改。 */
-int gk3w_esp_android_entry(char *out, size_t cap, const char *mid, char slot, const char *cmdline)
+int gk3w_esp_android_entry(char *out, size_t cap, const char *mid, char slot, const char *cmdline,
+                           int force_normal_boot)
 {
     int n;
     if ((slot != 'a' && slot != 'b') || !gk3w_is_machine_id(mid))
         return -1;
+    /* force_normal_boot：recovery放在boot里时正常启动要带它（AOSP的约定：boot镜像的cmdline里不写，由引导程序加），
+     * 与gk3boot.efi、gk3-fastbootd、OTA postinstall写的相同；cmdline里已带就不重复 */
+    if (force_normal_boot) {
+        const char *k = strstr(cmdline, "androidboot.force_normal_boot=");
+        while (k && k != cmdline && k[-1] != ' ')
+            k = strstr(k + 1, "androidboot.force_normal_boot=");
+        if (k)
+            force_normal_boot = 0;
+    }
     n = snprintf(out, cap,
                  "title      crDroid 16.0 (gaokun3) \xe2\x80\x94 slot _%c\n"
                  "version    gaokun3-slot-%c\n"
                  "sort-key   zandroid%c\n"
-                 "options    %s androidboot.slot_suffix=_%c\n"
+                 "options    %s androidboot.slot_suffix=_%c%s\n"
                  "linux      /%s/android/slot_%c/Image\n"
                  "devicetree /%s/android/slot_%c/gaokun3.dtb\n"
                  "initrd     /%s/android/slot_%c/ramdisk.img\n",
-                 slot, slot, slot, cmdline, slot, mid, slot, mid, slot, mid, slot);
+                 slot, slot, slot, cmdline, slot, force_normal_boot ? " androidboot.force_normal_boot=1" : "",
+                 mid, slot, mid, slot, mid, slot);
     return n < 0 || (size_t)n >= cap ? -1 : n;
 }
 

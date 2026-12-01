@@ -21,6 +21,7 @@ cat > "$R/bin/gaokun3-bootimg-extract" <<EOF
 #!/bin/sh
 d=\$2; printf 'IMAGE' > "\$d/Image"; printf 'RD' > "\$d/ramdisk.img"; printf 'DTB' > "\$d/gaokun3.dtb"
 cat "$R/cmdline.src" > "\$d/cmdline.txt"
+echo "first_stage_ramdisk=${GK3_PI_FIRST_STAGE:-no}"
 EOF
 chmod +x "$R/bin/gaokun3-bootimg-extract"
 # 桩：mount 只在 -o ro 探测时"成功"并把探测挂载点链到假 ESP；真挂载是 no-op（MNT 已经是假 ESP）

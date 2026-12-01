@@ -16,7 +16,8 @@ import zlib
 fails = 0
 EV = {1: "fallback", 2: "boot_corrupt", 3: "bcb_dropped", 4: "wipe_failed", 5: "refused_merging", 6: "bootloop",
       7: "noslot", 8: "migrated", 9: "bcb_ignored",
-      10: "default_reset", 11: "intent_dropped", 12: "to_windows", 13: "default_set"}   # 10–13：S15 双系统
+      10: "default_reset", 11: "intent_dropped", 12: "to_windows", 13: "default_set",   # 10–13：S15双系统
+      14: "recovery_loop"}
 
 
 def ok(cond, what):

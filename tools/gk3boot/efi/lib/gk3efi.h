@@ -59,6 +59,10 @@ bool gk3_guid_eq(const EFI_GUID *a, const EFI_GUID *b);
 /* 已知配置表 / 协议 GUID 的名字；不认识返回 NULL */
 const char *gk3_guid_name(const EFI_GUID *g);
 
+/* 固件的SMBIOS结构表：优先SMBIOS 3.x入口（_SM3_），没有或不合理时再用2.x入口（_SM_）。都没有、
+ * 或入口给出的地址与长度不合理（空、超过1 MiB）返回false。只读，不分配内存。 */
+bool gk3_efi_smbios_table(const uint8_t **tbl, size_t *len);
+
 /* ------------------------------------------------------------------ libc 的替身 */
 
 /* 编译器会为结构体初始化 / 拷贝自己生成这几个调用（-ffreestanding 也挡不住），必须有定义 */

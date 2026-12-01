@@ -22,7 +22,8 @@
   fixture.py misc-get DISK MANIFEST OUT           取 misc 分区的前 64 KiB（gk3boot 读的那一段）
 
 gk3boot（S5）的 QEMU 测试另用这几样（qemu/run-boot-tests.sh）：
-  fixture.py initramfs  --init ELF --marker STR --out FILE      最小 initramfs（newc cpio + gzip，同 Android ramdisk 的压缩）
+  fixture.py initramfs  --init ELF --marker STR --out FILE [--rab]   最小initramfs（newc cpio + gzip，同Android ramdisk的压缩）；
+                        --rab多出first_stage_ramdisk/与system/bin/recovery（BOARD_USES_RECOVERY_AS_BOOT的结构）
   fixture.py fdt-mark   IN.dtb OUT.dtb NAME VALUE                给根节点加一个字符串属性（证明内核用的是我们装的 dtb）
   fixture.py mkbootimg  --kernel K --ramdisk R --dtb D --cmdline S --out F   header v2（与本机 BoardConfig 同版本、page 2048）
   fixture.py misc       --variant V --out FILE                  从实机 misc 向量改出一份（变体见 cmd_misc）
@@ -549,6 +550,12 @@ def cmd_misc_set(a):
         rec_seal(r)
         f.seek(p["first"] * SECTOR + 8192)
         f.write(bytes(r))
+        if a.clear_bcb:
+            f.seek(p["first"] * SECTOR)
+            f.write(bytes(2048))
+        if a.bcb_wipe:   # 与 misc --variant bcb-wipe 同一份（同一个摘要）
+            f.seek(p["first"] * SECTOR)
+            f.write(bcb_recovery("--wipe_data", "--reason=MasterClearConfirm", "--locale=zh-CN"))
     print("✓ misc GK3 记录：streak=%u next=%u flags=0x%x set_default=%u default_os=%u" % (
         r[20], r[21], struct.unpack_from("<I", r, 8)[0], r[360], r[361]))
 
@@ -623,9 +630,16 @@ def cmd_initramfs(a):
         ("proc", 0o040755, b"", 0, 0), ("sys", 0o040755, b"", 0, 0),
         ("init", 0o100755, init, 0, 0), ("gk3-initrd-marker", 0o100644, a.marker.encode() + b"\n", 0, 0),
     ]
+    if a.rab:
+        # 放在最后：gk3boot要解到底才见到（真ROM里mkbootfs按名字排序，first_stage_ramdisk/在前面）。
+        # 测试内核照样跑根目录的/init，这几项只给gk3boot看
+        ents += [("first_stage_ramdisk", 0o040755, b"", 0, 0),
+                 ("first_stage_ramdisk/fstab.gaokun3", 0o100644, b"# gk3 fixture\n", 0, 0),
+                 ("system", 0o040755, b"", 0, 0), ("system/bin", 0o040755, b"", 0, 0),
+                 ("system/bin/recovery", 0o100755, b"\x7fELF gk3 fixture recovery\n", 0, 0)]
     data = gzip.compress(cpio_newc(ents), mtime=0)
     open(a.out, "wb").write(data)
-    print("✓ initramfs %s（%d 字节，marker %s）" % (a.out, len(data), a.marker))
+    print("✓ initramfs %s（%d字节，marker %s%s）" % (a.out, len(data), a.marker, "，recovery-as-boot结构" if a.rab else ""))
 
 
 def fdt_add_root_prop(dtb, name, value):
@@ -823,6 +837,8 @@ def main():
     p.add_argument("--set-default", choices=["windows", "android", "none"])
     p.add_argument("--default-os", choices=["unknown", "android", "windows"])
     p.add_argument("--poweroff", action="store_true", help="置 flags bit2 clean_poweroff（= on shutdown 的 mark-poweroff）")
+    p.add_argument("--clear-bcb", action="store_true", help="BCB整份清零（= recovery做完请求后的clear_bootloader_message）")
+    p.add_argument("--bcb-wipe", action="store_true", help="BCB写成misc --variant bcb-wipe的那一份（设置里的清除所有数据）")
     p = sp.add_parser("esp-get")
     p.add_argument("disk")
     p.add_argument("manifest")
@@ -832,6 +848,7 @@ def main():
     p.add_argument("--init", required=True)
     p.add_argument("--marker", required=True)
     p.add_argument("--out", required=True)
+    p.add_argument("--rab", action="store_true")
     p = sp.add_parser("exec-initrd")
     p.add_argument("--img", required=True)
     p.add_argument("--modules", required=True)

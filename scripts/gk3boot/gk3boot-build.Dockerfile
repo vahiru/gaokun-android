@@ -15,6 +15,7 @@ RUN if [ -n "$GK3_DEBIAN_MIRROR" ]; then \
       systemd-boot-efi=257.13-1~deb13u1 \
       qemu-system-arm=1:10.0.13+ds-0+deb13u1 \
       qemu-efi-aarch64=2025.02-8+deb13u1 \
-      gcc binutils make python3 python3-virt-firmware mtools dosfstools file \
+      gcc-14=14.2.0-19 binutils=2.44-3 \
+      gcc make python3 python3-virt-firmware mtools dosfstools file \
       fastboot \
  && rm -rf /var/lib/apt/lists/*

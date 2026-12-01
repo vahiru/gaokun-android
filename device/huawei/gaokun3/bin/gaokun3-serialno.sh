@@ -6,7 +6,9 @@
 #
 # 不直接写ro.serialno：核心策略只允许白名单里的域设置和读取serialno_prop（private/domain.te），本脚本的域
 # gaokun3_serialno不在其中。etc/serialno.rc再由白名单内的vendor_init把这个值写进ro.boot.serialno与ro.serialno。
-# 序列号不从引导程序（androidboot.serialno）取：不经过gk3boot的启动方式也要有同一个序列号。
+# gk3boot按同样的规则从SMBIOS取序列号并传androidboot.serialno（tools/gk3boot/core/src/smbios.c），init据此设好
+# ro.boot.serialno与ro.serialno；gk3boot没有传时（不经过gk3boot启动，或SMBIOS里取不到可用的值）由本脚本决定。
+# 两边的取舍规则改动时要一起改。
 
 sn=""
 for f in /sys/class/dmi/id/product_serial /sys/class/dmi/id/chassis_serial /sys/devices/soc0/serial_number; do

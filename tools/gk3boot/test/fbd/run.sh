@@ -125,7 +125,7 @@ $FX mkdisk --layout factory --out "$W/b1.img" --stage "$W/b1" --seed 21 >/dev/nu
 $FX mkdisk --layout factory --out "$W/b2.img" --stage "$W/b2" --seed 22 >/dev/null
 $FX mkdisk --layout factory --out "$W/c1.img" --stage "$W/c1" --seed 31 >/dev/null
 $FX mkdisk --layout factory --out "$W/c2.img" --stage "$W/c2" --seed 31 >/dev/null   # 克隆：PARTUUID 全同
-$FX mkboot --tag new-a --out "$W/boot-new-a.img"
+$FX mkboot --tag new-a --rab --out "$W/boot-new-a.img"
 $FX mkboot --tag new-b --out "$W/boot-new-b.img"
 $FX mksuper --out "$W/super-a.raw" --size $((40 << 20)) --slots a
 $FX mksuper --out "$W/super-ab.raw" --size $((40 << 20)) --slots ab --seed 8
@@ -196,8 +196,9 @@ for f in Image ramdisk.img gaokun3.dtb cmdline.txt; do
     check "ESP slot_a/$f = 从新 boot.img 解出的那段（cmp）" cmp "$W/ex-a/$f" "$W/esp-$f"
 done
 esp_get "$W/a.img" "$MA" esp "loader/entries/$MID-android-a.conf" "$W/ent-a"
-want="options    $(tr -d '\n' < "$W/ex-a/cmdline.txt") androidboot.slot_suffix=_a"
-check "直连条目 options = boot.img cmdline + slot_suffix（与 postinstall 同）" grep -qxF "$want" "$W/ent-a"
+want="options    $(tr -d '\n' < "$W/ex-a/cmdline.txt") androidboot.slot_suffix=_a androidboot.force_normal_boot=1"
+check "直连条目options = boot.img cmdline + slot_suffix + force_normal_boot（ramdisk带recovery；与postinstall同）" \
+    grep -qxF "$want" "$W/ent-a"
 check "直连条目其余行不动（linux 行还在）" grep -q "^linux      /$MID/android/slot_a/Image" "$W/ent-a"
 esp_get "$W/a.img" "$MA" esp "$MID/android/slot_b/Image" "$W/esp-b-Image"
 $FX extract "$W/a/old-boot_b.img" "$W/ex-oldb"
@@ -304,6 +305,10 @@ fb set_active b
 check "_b 不可启动、本会话没刷 boot_b ⇒ 拒绝" out_has "marked unbootable"
 fb flash boot_b "$W/boot-new-b.img"
 check "flash boot_b OKAY" out_has "Finished"
+esp_get "$W/a.img" "$MA" esp "loader/entries/$MID-android-b.conf" "$W/ent-b"
+$FX extract "$W/boot-new-b.img" "$W/ex-b"
+want="options    $(tr -d '\n' < "$W/ex-b/cmdline.txt") androidboot.slot_suffix=_b"
+check "旧结构的boot_b：直连条目options不加force_normal_boot" grep -qxF "$want" "$W/ent-b"
 $FX misc-dump "$W/a.img" "$MA" > "$W/md1"; BC1=$(sed -n 's/^bcab=//p' "$W/md1")
 check "flash super 不碰 BCAB（active 仍是 a，已被服务）" test "$BC0" = "$BC1"
 fb set_active b

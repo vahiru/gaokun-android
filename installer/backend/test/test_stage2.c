@@ -329,11 +329,17 @@ static void test_esp(void)
         "linux      /0123456789abcdef0123456789abcdef/android/slot_b/Image\n"
         "devicetree /0123456789abcdef0123456789abcdef/android/slot_b/gaokun3.dtb\n"
         "initrd     /0123456789abcdef0123456789abcdef/android/slot_b/ramdisk.img\n";
-    CHECK(gk3w_esp_android_entry(out, sizeof out, mid, 'b', "console=tty0 quiet") == (int)strlen(want));
+    CHECK(gk3w_esp_android_entry(out, sizeof out, mid, 'b', "console=tty0 quiet", 0) == (int)strlen(want));
     CHECK(!strcmp(out, want));
-    CHECK(gk3w_esp_android_entry(out, 20, mid, 'a', "x") == -1);
-    CHECK(gk3w_esp_android_entry(out, sizeof out, mid, 'c', "x") == -1);
-    CHECK(gk3w_esp_android_entry(out, sizeof out, "0123456789ABCDEF0123456789abcdef", 'a', "x") == -1);
+    CHECK(gk3w_esp_android_entry(out, sizeof out, mid, 'a', "console=tty0", 1) > 0 &&
+          strstr(out, "\noptions    console=tty0 androidboot.slot_suffix=_a androidboot.force_normal_boot=1\n"));
+    CHECK(gk3w_esp_android_entry(out, sizeof out, mid, 'a', "console=tty0 androidboot.force_normal_boot=1", 1) > 0 &&
+          strstr(out, "\noptions    console=tty0 androidboot.force_normal_boot=1 androidboot.slot_suffix=_a\n"));
+    CHECK(gk3w_esp_android_entry(out, sizeof out, mid, 'a', "x.androidboot.force_normal_boot=1", 1) > 0 &&
+          strstr(out, "androidboot.slot_suffix=_a androidboot.force_normal_boot=1\n"));
+    CHECK(gk3w_esp_android_entry(out, 20, mid, 'a', "x", 0) == -1);
+    CHECK(gk3w_esp_android_entry(out, sizeof out, mid, 'c', "x", 0) == -1);
+    CHECK(gk3w_esp_android_entry(out, sizeof out, "0123456789ABCDEF0123456789abcdef", 'a', "x", 0) == -1);
     CHECK(gk3w_is_machine_id(mid) && !gk3w_is_machine_id("0123") && !gk3w_is_machine_id(""));
     CHECK(!strcmp(gk3w_loader_conf, "timeout 5\nconsole-mode keep\neditor no\ndefault *-android-a.conf\n"));
 

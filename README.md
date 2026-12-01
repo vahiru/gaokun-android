@@ -78,7 +78,7 @@ Default partition layout after erasing the entire disk:
 | `super` | 12 GiB | System partitions, A and B copies |
 | `userdata` | All remaining space | User data |
 
-**Repair:** this machine has no working Android recovery. If Android does not start, reinstall Android with the Live installer; you can keep your user data.
+**Repair:** if Android does not start, reinstall Android with the Live installer; you can keep your user data.
 
 **Downloads from mainland China:** when GitHub's download servers are slow or unreachable, the system images (`boot.img`, `super.img.zst`) can be downloaded from a mirror: `https://ota.072172.xyz/install/<build>/<file name>`, where `<build>` is the release's OTA package file name without `.zip`; see [`docs/INSTALL.md`](docs/INSTALL.md#downloads). In the Windows installer, you can switch the download source to "R2 mirror".
 

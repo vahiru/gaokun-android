@@ -25,7 +25,7 @@
 extern std::atomic<int> g_rw_mounts, g_ro_mounts;
 
 static gk3_ev_code Code(const char* n) {
-    for (int c = 0; c <= GK3_EV_DEFAULT_SET; c++)
+    for (int c = 0; c <= GK3_EV_RECOVERY_LOOP; c++)
         if (!strcmp(gk3_ev_name((gk3_ev_code)c), n)) return (gk3_ev_code)c;
     fprintf(stderr, "unknown event %s\n", n);
     exit(2);

@@ -31,7 +31,8 @@ import sys
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b[()][A-Za-z0-9]|\x1b[=>]|\r")
 OURS = ("androidboot.slot_suffix", "androidboot.bootloader", "androidboot.gk3boot.event",
         "androidboot.gk3boot.entry", "androidboot.gk3boot.mode", "androidboot.gk3boot.streak",
-        "androidboot.gk3boot.dispatch")
+        "androidboot.gk3boot.dispatch", "androidboot.serialno", "androidboot.force_normal_boot")
+FIXTURE_SERIAL = "GK3FIXTURE01"     # qemu_run.py给QEMU的-smbios type=1,serial=
 
 fails = 0
 
@@ -69,7 +70,7 @@ def key(t):
     return t.split("=", 1)[0]
 
 
-def expected_cmdline(base, slot, version, event, entry, mode="observe", streak=None, dispatch=False):
+def expected_cmdline(base, slot, version, event, entry, mode="observe", streak=None, dispatch=False, fnb=False):
     t = [x for x in tokens(base) if key(x) not in OURS]
     t += ["androidboot.slot_suffix=_" + slot, "androidboot.bootloader=gk3boot-" + version,
           "androidboot.gk3boot.event=" + event]
@@ -80,6 +81,9 @@ def expected_cmdline(base, slot, version, event, entry, mode="observe", streak=N
         t.append("androidboot.gk3boot.streak=%d" % streak)
     if dispatch:
         t.append("androidboot.gk3boot.dispatch=1")   # S15：动作模式且分派开着
+    t.append("androidboot.serialno=" + FIXTURE_SERIAL)
+    if fnb:
+        t.append("androidboot.force_normal_boot=1")  # boot_x带recovery（first_stage_ramdisk/）且不是进recovery
     return " ".join(t)
 
 
@@ -108,6 +112,8 @@ def main():
     ap.add_argument("--no-log", action="store_true", help="动作模式正常路径：这次启动 ESP 上没有新日志")
     ap.add_argument("--log-has", action="append", default=[], help="日志里必须有的行（正则，多次）")
     ap.add_argument("--oneshot", help="fail-open：期望写进 LoaderEntryOneShot、复位后进的直连条目")
+    ap.add_argument("--force-normal-boot", action="store_true",
+                    help="cmdline最后多一项androidboot.force_normal_boot=1（boot_x是recovery-as-boot结构的正常启动）")
     a = ap.parse_args()
     m = json.load(open(a.manifest))
     s = ANSI.sub("", open(a.serial, "rb").read().decode("utf-8", "replace"))
@@ -178,10 +184,11 @@ def main():
     base = bootimg_cmdline(a.bootimg)
     # S15：分派开（条目 options 里 gk3.dispatch=1；夹具从不改编译期缺省 0）且动作模式 ⇒ 多一项 androidboot.gk3boot.dispatch=1
     disp = a.mode == "action" and "gk3.dispatch=1" in m.get("gk3boot_options", "").split()
-    want = expected_cmdline(base, slot, a.version, a.event, entry, a.mode, a.streak, disp)
+    want = expected_cmdline(base, slot, a.version, a.event, entry, a.mode, a.streak, disp, a.force_normal_boot)
     if lg:
         has(lg, r"^slot: _%s \(" % slot, "启动 _%s" % slot)
         has(lg, r"^boot_%s: read [\d.]+ ms, sha1\(id\) [\d.]+ ms: OK$" % slot, "boot_%s 整份读进来、SHA1(id) 与头一致" % slot)
+        has(lg, r"^serialno: from SMBIOS type 1, %d chars$" % len(FIXTURE_SERIAL), "从SMBIOS Type 1取到整机序列号")
         mm = has(lg, r"^cmdline\(\d+\): (.*)$", "日志里有拼好的 cmdline")
         got = mm.group(1) if mm else ""
         ok(got == want, "cmdline 与独立算出的期望逐字节一致" + ("" if got == want else "\n      得到 %s\n      期望 %s" % (got, want)))

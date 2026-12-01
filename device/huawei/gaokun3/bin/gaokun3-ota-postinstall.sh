@@ -4,7 +4,7 @@
 # 本机采用UEFI+systemd-boot引导，无法直接加载Android boot分区镜像，因此需将
 # boot_<slot>解包至ESP对应槽位目录（boot分区为源，ESP文件为派生副本）。
 # 双槽BLS条目固定指向各自的slot_a/slot_b目录，更新时仅修改目标槽位文件，不影响回滚。
-# recovery无独立分区，其ramdisk随vendor分发，启用后同样部署至ESP并生成BLS条目。
+# recovery放在boot镜像里（BOARD_USES_RECOVERY_AS_BOOT），随boot分区更新，ESP上不再单独部署。
 # 待独立EFI加载器接管boot镜像解析与选槽后，本脚本及相关派生文件将退役。
 #
 # 参数由update_engine传入（system/update_engine/payload_consumer/postinstall_runner_action.cc）：
@@ -105,40 +105,32 @@ DEST="$MNT/$MID/android/slot_$SUFFIX"
 mkdir -p "$DEST" || fail "mkdir $DEST"
 log "启动项 = ${ENT##*/} → 目标目录 = $DEST"
 
-# 仅在显式开启recovery启动项时才部署约15MB的recovery-ramdisk.img。
-# 未开启时在空间检查前先清理目标槽旧recovery条目及所有未被启动项引用的recovery-ramdisk.img，
-# 不触碰Image/ramdisk.img/gaokun3.dtb，确保回滚不受影响。
-REC_ON=0
-[ "$(getprop persist.vendor.gaokun3.recovery_entry 2>/dev/null)" = "1" ] && REC_ON=1
-if [ "$REC_ON" = 0 ]; then
-    # 先移除目标槽的旧recovery条目，以便解除其对ramdisk的引用并回收空间。
-    REC_ENT_T="$MNT/loader/entries/$MID-recovery-$SUFFIX.conf"
-    [ -f "$REC_ENT_T" ] && rm -f "$REC_ENT_T" && log "recovery 启动项没开 ⇒ 删掉旧的 ${REC_ENT_T##*/}"
-    for sl in a b; do
-        r="$MNT/$MID/android/slot_$sl/recovery-ramdisk.img"
-        [ -f "$r" ] || continue
-        if grep -qs "slot_$sl/recovery-ramdisk.img" "$MNT"/loader/entries/*.conf; then
-            log "slot_$sl 的 recovery-ramdisk.img 还被启动项引用，保留"
-        else
-            rm -f "$r" && log "recovery 启动项没开 ⇒ 删掉 slot_$sl 里用不上的 recovery-ramdisk.img"
-        fi
-    done
-fi
+# 清理旧版本部署在ESP上的recovery（单独的recovery-ramdisk.img与<MID>-recovery-<槽>.conf，调试用，默认未开启）：
+# recovery已放进boot镜像。在空间检查前删除目标槽的旧recovery条目及所有不再被启动项引用的recovery-ramdisk.img；
+# 另一槽的条目及其引用的文件保留至该槽下次更新，不触碰Image/ramdisk.img/gaokun3.dtb，确保回滚不受影响。
+REC_ENT_T="$MNT/loader/entries/$MID-recovery-$SUFFIX.conf"
+[ -f "$REC_ENT_T" ] && rm -f "$REC_ENT_T" && log "recovery已放进boot镜像 ⇒ 删掉旧的${REC_ENT_T##*/}"
+for sl in a b; do
+    r="$MNT/$MID/android/slot_$sl/recovery-ramdisk.img"
+    [ -f "$r" ] || continue
+    if grep -qs "slot_$sl/recovery-ramdisk.img" "$MNT"/loader/entries/*.conf; then
+        log "slot_$sl的recovery-ramdisk.img还被启动项引用，保留"
+    else
+        rm -f "$r" && log "recovery已放进boot镜像 ⇒ 删掉slot_$sl里用不上的recovery-ramdisk.img"
+    fi
+done
 
 # 写入前校验ESP剩余空间（300MiB ESP还需容纳约73MiB的固件Persisted_Capsules.bin），
 # 空间不足则立即中止，避免写出截断的内核镜像。目标槽将被覆盖的旧文件计入可用空间。
 avail_kb=$(df -k "$MNT" | tail -1 | awk '{print $4}')
-# 仅在REC_ON=1会重写recovery-ramdisk.img时才将其计入可覆盖空间。
 OVERWRITE="Image ramdisk.img gaokun3.dtb"
-[ "$REC_ON" = 1 ] && OVERWRITE="$OVERWRITE recovery-ramdisk.img"
 for f in $OVERWRITE; do
     [ -f "$DEST/$f" ] && avail_kb=$((avail_kb + $(stat -c%s "$DEST/$f") / 1024))
 done
 log "可用（含将被覆盖的旧文件）约 ${avail_kb} KB"
-# zboot内核(约13MB)+ramdisk(约13MB)+dtb(0.2MB)+recovery ramdisk(约15MB)约42MB，预留56MiB余量；
-# 不部署recovery时门槛相应减去15MiB。
+# zboot内核(约16MB)+ramdisk(含recovery，约29MB)+dtb(0.2MB)约45MB，按56MiB预留
+# （与安装器的GK3W_ESP_OTA_NEED_KIB相同，installer/backend/src/esp.h）。
 need_kb=57344
-[ "$REC_ON" = 0 ] && need_kb=$((need_kb - 15360))
 # 启用gk3boot时追加本次待写入版本（gk3boot.efi、可选fastboot.img及16KB条目余量）所需空间；
 # 已部署的现役与gk3prev目录已计入df已用量，激活时由HAL回收无引用的旧版本。
 GK3_PROP=persist.vendor.gaokun3.gk3boot
@@ -154,8 +146,13 @@ esac
 [ "$avail_kb" -gt "$need_kb" ] || \
     fail "ESP 空间不足（需约 $((need_kb / 1024)) MB）。清掉 <ESP>/$MID/android/ 下的 *.bak-* 再试"
 
-# 解包工具内部采用临时文件原子替换，并逐段校验长度。
-"$EXTRACT" "$BOOT_DEV" "$DEST" || fail "从 $BOOT_DEV 解包失败"
+# 解包工具内部采用临时文件原子替换，并逐段校验长度。输出中的first_stage_ramdisk=yes表示recovery放在boot里
+# （ramdisk带first_stage_ramdisk/，判据与gk3boot.efi相同），直连条目正常启动须带androidboot.force_normal_boot=1。
+XOUT=$("$EXTRACT" "$BOOT_DEV" "$DEST"); XRC=$?
+printf '%s\n' "$XOUT"
+[ "$XRC" = 0 ] || fail "从$BOOT_DEV解包失败"
+FNB=0
+case "$XOUT" in *first_stage_ramdisk=yes*) FNB=1 ;; esac
 
 # 将boot.img中的cmdline同步至目标槽直连条目的options行，保证BOARD_KERNEL_CMDLINE变更随OTA生效。
 # 采用临时文件原子替换；若cmdline.txt缺失或为空则保留原options。
@@ -165,6 +162,13 @@ if [ -s "$DEST/cmdline.txt" ] && [ -f "$ENT" ]; then
         *" androidboot.slot_suffix="*) ;;                       # 避免重复添加slot_suffix
         *) NEWCMD="$NEWCMD androidboot.slot_suffix=_$SUFFIX" ;;
     esac
+    # 直连条目不经过gk3boot.efi，由条目自身携带正常启动参数（与gk3boot.efi、gk3-fastbootd、安装器相同）
+    if [ "$FNB" = 1 ]; then
+        case " $NEWCMD " in
+            *" androidboot.force_normal_boot="*) ;;
+            *) NEWCMD="$NEWCMD androidboot.force_normal_boot=1" ;;
+        esac
+    fi
     if awk -v cmd="$NEWCMD" '/^options[[:space:]]/ { print "options    " cmd; next } { print }'            "$ENT" > "$ENT.new" && grep -q "^options " "$ENT.new"; then
         mv -f "$ENT.new" "$ENT"
         log "启动项 options 已同步为 boot.img 的 cmdline（$(wc -c < "$DEST/cmdline.txt") 字节）"
@@ -266,8 +270,36 @@ gk3_tools() {   # 同步gk3boot-tools.conf：action且_gfb=1时指向$GV，否�
     fi
     return 0
 }
+# recovery放在boot里（FNB=1）时，只有认得这种结构的入口才能把新槽正常启动起来：它的二进制里有
+# androidboot.force_normal_boot这个参数名（core/src/cmdline.c）。不认得的入口经它开机只会进recovery，新槽开不了机，
+# HAL也就没有机会激活.staged。所以在部署的任何一步之前，先删掉指向这类入口的gk3prev条目（systemd-boot在入口计数
+# 用完后会落到它）与现役条目、.staged：之后新版写成了就直接启用，没写成（vendor不带入口、写ESP失败等）则由直连条目
+# 启动新槽（直连条目上面已加了参数）。删了现役条目时置_grepl=1。
+gk3_rab_guard() {
+    _grepl=0
+    [ "$FNB" = 1 ] || return 0
+    for _ge in "$GK3_ENT"/gk3prev-android-*; do
+        [ -f "$_ge" ] || continue
+        _gp=$(sed -n 's/^efi[[:space:]][[:space:]]*//p' "$_ge" | head -1 | tr -d '\r' | sed 's/[[:space:]]*$//')
+        grep -qF androidboot.force_normal_boot "$MNT$_gp" 2>/dev/null && continue
+        rm -f "$_ge" && log "统一启动入口：${_ge##*/}指向的入口不认得recovery放在boot里的结构，删掉"
+    done
+    _gold=0
+    for _ge in "$GK3_ENT"/gk3boot-android-*.conf; do
+        [ -f "$_ge" ] || continue
+        _gp=$(sed -n 's/^efi[[:space:]][[:space:]]*//p' "$_ge" | head -1 | tr -d '\r' | sed 's/[[:space:]]*$//')
+        grep -qF androidboot.force_normal_boot "$MNT$_gp" 2>/dev/null || _gold=1
+    done
+    if [ "$_gold" = 1 ]; then
+        rm -f "$GK3_ENT"/gk3boot-android-*.conf "$GK3_ENT"/gk3boot-android-*.conf.staged
+        _grepl=1
+        log "统一启动入口：现役入口不认得recovery放在boot里的结构，删掉它的条目（不暂存新版）"
+    fi
+    return 0
+}
 gk3_deploy() {
     GK3_ENT="$MNT/loader/entries"
+    gk3_rab_guard
     case "$GK3_MODE" in
         off)
             _gn=0
@@ -330,15 +362,20 @@ gk3_deploy() {
     fi
 
     if [ "$_ghave" = 0 ]; then
+        # 计数：第一次部署为3（连续3次没开机完成改走直连条目，与没有入口时相同）。替换不认得新结构的旧入口时为8：
+        # 旧入口原先已祝福、不计数，新槽起不来时靠入口扣tries（7次）回落到旧槽；计数若先用完，systemd-boot改走
+        # 直连条目，而直连条目不扣tries，坏掉的新槽就回不去了。8大于7，回落先于计数用完发生。
+        _gcnt=3
+        [ "$_grepl" = 1 ] && _gcnt=8
         for _gx in a b; do
-            if ! gk3_put "$GK3_ENT/gk3boot-android-$_gx+3.conf" active "$_gx" "$GV" "$_gobs"; then
-                rm -f "$GK3_ENT/gk3boot-android-a+3.conf" "$GK3_ENT/gk3boot-android-b+3.conf"
+            if ! gk3_put "$GK3_ENT/gk3boot-android-$_gx+$_gcnt.conf" active "$_gx" "$GV" "$_gobs"; then
+                rm -f "$GK3_ENT/gk3boot-android-a+$_gcnt.conf" "$GK3_ENT/gk3boot-android-b+$_gcnt.conf"
                 log "⚠️ 统一启动入口：写条目失败，撤掉这次写的条目 —— 直连条目照常可用"
                 return 0
             fi
         done
         rm -f "$GK3_ENT"/gk3boot-android-*.conf.staged
-        log "统一启动入口：第一次部署 ${GV}（${GK3_MODE}）：gk3boot-android-{a,b}+3.conf —— 重启后经入口启动；连续 3 次没开机完成会自动改走直连条目"
+        log "统一启动入口：部署 ${GV}（${GK3_MODE}）：gk3boot-android-{a,b}+$_gcnt.conf —— 重启后经入口启动；连续 $_gcnt 次没开机完成会自动改走直连条目"
         gk3_tools
     elif [ "$_gsame" = 1 ]; then
         rm -f "$GK3_ENT"/gk3boot-android-*.conf.staged
@@ -371,37 +408,6 @@ if [ -f "$LC" ] && grep -qx 'timeout 15' "$LC"; then
     else
         rm -f "$LC.new"; log "⚠️ 没能把 loader.conf 的 timeout 改成 5（菜单仍等 15 秒，不影响启动）"
     fi
-fi
-
-# recovery与系统共用同一Image和gaokun3.dtb，ESP上仅需额外部署recovery-ramdisk.img。
-REC_SRC="$HERE/../boot/recovery-ramdisk.img"
-DST_ENT="$MNT/loader/entries/$MID-recovery-$SUFFIX.conf"
-if [ "$REC_ON" = 0 ]; then
-    # 未启用时跳过部署（旧文件与本槽旧条目已在空间检查前清理）。
-    log "recovery 按默认跳过（persist.vendor.gaokun3.recovery_entry 不是 1；未验证，会复位循环）"
-elif [ -f "$REC_SRC" ]; then
-    log "铺设 recovery ramdisk"
-    if cp "$REC_SRC" "$DEST/.recovery-ramdisk.new" &&
-       mv -f "$DEST/.recovery-ramdisk.new" "$DEST/recovery-ramdisk.img"; then
-        # 条目由本槽直连Android条目派生，仅替换initrd/title/version/sort-key以保持cmdline一致。
-        # 默认禁用（需设置persist.vendor.gaokun3.recovery_entry=1调试）：当前recovery ramdisk在
-        # 本机启动后会进入复位循环且不留pstore记录，未验证通过前不默认生成启动项。
-        SRC_ENT="$ENT"
-        if [ -f "$SRC_ENT" ]; then
-            sed -e "s|^initrd .*|initrd     /$MID/android/slot_$SUFFIX/recovery-ramdisk.img|" \
-                -e "s|^title .*|title      Recovery (gaokun3) — slot _$SUFFIX|" \
-                -e "s|^version .*|version    gaokun3-recovery-$SUFFIX|" \
-                -e "s|^sort-key .*|sort-key   zzrecovery$SUFFIX|" \
-                "$SRC_ENT" > "$DST_ENT" &&
-                log "recovery 条目已写: $MID-recovery-$SUFFIX.conf"
-        else
-            log "警告: 找不到 ${SRC_ENT}，跳过 recovery 条目"
-        fi
-    else
-        log "警告: recovery ramdisk 写入失败，recovery 条目不会更新"
-    fi
-else
-    log "vendor 里没有 recovery-ramdisk.img，跳过 recovery（旧 vendor 会这样）"
 fi
 
 sync

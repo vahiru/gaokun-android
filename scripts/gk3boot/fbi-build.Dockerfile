@@ -16,6 +16,7 @@ RUN if [ -n "$GK3_DEBIAN_MIRROR" ]; then \
       console-setup-linux=1.242~deb13u1 \
       linux-libc-dev=6.12.111-1 \
       qemu-system-arm=1:10.0.13+ds-0+deb13u1 \
+      gcc-14=14.2.0-19 \
       gcc make python3 file xz-utils kmod ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
  && mkdir -p /opt/kh \

@@ -199,13 +199,14 @@ def main():
     same('EFI/systemd/systemd-bootaa64.efi', sdboot, 'systemd-boot')
     same('loader/loader.conf', LOADER_CONF.encode(), '这一版的 loader.conf')
     cmdline = exp('cmdline.txt').decode()
+    extra = exp('options-extra').decode() if os.path.exists(os.path.join(a.expect, 'options-extra')) else ''   # 带recovery的boot.img
     for s in 'ab':
         for f in ('Image', 'gaokun3.dtb', 'ramdisk.img'):
             same('%s/android/slot_%s/%s' % (a.mid, s, f), exp(f), 'boot.img 里的 %s' % f)
         entry = ('title      crDroid 16.0 (gaokun3) \u2014 slot _{s}\nversion    gaokun3-slot-{s}\nsort-key   zandroid{s}\n'
-                 'options    {c} androidboot.slot_suffix=_{s}\nlinux      /{m}/android/slot_{s}/Image\n'
+                 'options    {c} androidboot.slot_suffix=_{s}{x}\nlinux      /{m}/android/slot_{s}/Image\n'
                  'devicetree /{m}/android/slot_{s}/gaokun3.dtb\ninitrd     /{m}/android/slot_{s}/ramdisk.img\n'
-                 ).format(s=s, c=cmdline, m=a.mid)
+                 ).format(s=s, c=cmdline, m=a.mid, x=extra)
         same('loader/entries/%s-android-%s.conf' % (a.mid, s), entry.encode(), '槽 _%s 的启动项' % s)
     win = exp('win-bootmgr.efi')
     files = set()

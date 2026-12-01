@@ -492,12 +492,15 @@ def sc_prompt_reset(a):
 
 
 def sc_reenum(a):
-    """协议侧退出码：11（reboot-bootloader）→ /init 重启守护进程并重新绑定；第二次 0（fastboot reboot）→ 重启。"""
+    """协议侧退出码：11（reboot-bootloader）→ /init 重启守护进程并重新绑定；第二次 0（fastboot reboot）→ 重启。
+    这一场景顺带给gk3.serialno（gk3boot从SMBIOS取的整机序列号）：gadget的序列号要用它。"""
     ini = overlay(a.work, "reenum", a, stub_conf="serve_exits=11,0\nserve_hold=4\n")
-    vm = VM(a, "reenum", ini, "fastboot", [a.disk])
+    vm = VM(a, "reenum", ini, "fastboot", [a.disk], extra_append="gk3.serialno=GK3TEST.01_x-y")
     try:
         ready(vm)
+        vm.expect("[gk3-fbi] gadget: 0x18d1:0x4ee0 serial=GK3TEST.01_x-y ffs=/dev/usb-ffs/fastboot ready", 30)
         vm.expect("[gk3-fbi] gadget: bound to UDC dummy_udc.0", 60)
+        vm.expect("SerialNumber: GK3TEST.01_x-y", 30)
         vm.expect("fake-fastbootd: serve #1 exiting with 11", 30)
         vm.expect("[gk3-fbi] fastbootd: exited rc=11", 15)
         vm.expect("fake-fastbootd: serve #2", 30)

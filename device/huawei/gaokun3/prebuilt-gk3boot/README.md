@@ -19,20 +19,13 @@ fastboot.img   可选：执行端initramfs（gzip压缩cpio，2–4 MiB），来
 
 ## 二、构建与更新步骤
 
-在具备ARM64容器支持（Docker）的宿主机上执行：
+在能运行arm64容器的宿主机上执行（x86_64宿主须先注册qemu-user的binfmt）：
 
 ```sh
-# 1. 构建 gk3boot.efi 并运行 QEMU 端到端测试
-bash scripts/gk3boot/test-boot.sh
-cp tools/gk3boot/build/efi/gk3boot.efi device/huawei/gaokun3/prebuilt-gk3boot/
-echo 0.2.0-e5.g<提交号> > device/huawei/gaokun3/prebuilt-gk3boot/version
-shasum -a 256 device/huawei/gaokun3/prebuilt-gk3boot/gk3boot.efi
-
-# 2. 构建执行端 initramfs（fastboot.img）并验证（可选）
-bash scripts/gk3boot/build-fastboot-img.sh
-cp tools/gk3boot/build/fastboot/fastboot.img device/huawei/gaokun3/prebuilt-gk3boot/
-shasum -a 256 device/huawei/gaokun3/prebuilt-gk3boot/fastboot.img
+bash scripts/gk3boot/build-prebuilt.sh device/huawei/gaokun3/prebuilt-gk3boot
 ```
+
+脚本先运行主机单测，再编出`gk3boot.efi`与`fastboot.img`并写好`version`；版本串按进入产物的源码最近一次改动所在的提交生成，源码不变时版本与产物都不变。详见[`tools/gk3boot/README.md`](../../../../tools/gk3boot/README.md) §7.3。
 
 ## 三、ESP部署模式与条目格式
 
@@ -41,8 +34,13 @@ shasum -a 256 device/huawei/gaokun3/prebuilt-gk3boot/fastboot.img
 | 属性值 | `boot_control` HAL（[`Gk3Boot.cpp`](../boot_control/Gk3Boot.cpp)，开机完成时） | OTA `postinstall`（[`gaokun3-ota-postinstall.sh`](../bin/gaokun3-ota-postinstall.sh)） |
 |---|---|---|
 | `off` / 未设置 | 清理全部`gk3boot-*`与`gk3prev-*`条目（含`gk3boot-tools.conf`）及`EFI/gk3boot/<ver>/`目录（保留`log/`） | 移除启动条目，目录留待新槽位HAL回收 |
-| `observe` | 部署本槽位版本，设`gk3.observe=1`（仅计算决策、不修改`misc`）；不生成`gk3boot-tools.conf` | 若ESP尚无入口则直接部署`+3`条目；若已有旧版则仅铺设目录与`.staged`标记 |
+| `observe` | 部署本槽位版本，设`gk3.observe=1`（仅计算决策、不修改`misc`）；不生成`gk3boot-tools.conf` | 若ESP尚无入口则直接部署`+3`条目；若已有旧版则仅铺设目录与`.staged`标记（新`boot_x`带recovery而旧版不支持该结构时例外，见下） |
 | `action` | 部署本槽位版本，设`gk3.observe=0 gk3.dispatch=1`（扣减`tries_remaining`、自动回滚、启用BCB分派、写入GK3记录）；存在`fastboot.img`时一并生成`gk3boot-tools.conf` | 同上，并在首次部署或版本一致时同步生成`gk3boot-tools.conf` |
+
+recovery放在boot镜像里（`BOARD_USES_RECOVERY_AS_BOOT`）时，只有二进制里带`androidboot.force_normal_boot`的`gk3boot.efi`能正常启动`boot_x`，旧版启动后进入的是recovery：
+
+- [`device.mk`](../device.mk)在本目录的`gk3boot.efi`不带该参数名时停止构建，避免打包旧版。
+- OTA `postinstall`在新`boot_x`带recovery时，先删除指向不带该参数名的入口的现役条目、`.staged`与`gk3prev`条目，再直接启用新版（`+8`条目，多于tries的7次）；新版没能部署时由已带该参数的直连条目启动新槽。
 
 ESP上常态最多保留两个版本目录（当前生效版本与`gk3prev`上一版本）；OTA写入新槽位后、新槽位首次开机完成前最多暂存三个版本（含`.staged`），待HAL激活新版本时自动回收最旧目录。
 
