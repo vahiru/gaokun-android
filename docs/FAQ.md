@@ -88,7 +88,7 @@ adb logcat -b crash -d > crash.txt         # crash records only
 adb shell dmesg > dmesg.txt                # the kernel log
 ```
 
-If `dmesg` reports a permission error, or you need the records saved automatically when audio and Bluetooth hang, first grant root to Shell in the ReSukiSU manager, then run:
+If `dmesg` reports a permission error, or you need the records saved automatically when audio and Bluetooth hang, first grant root to Shell in the BakaSU manager, then run:
 
 ```sh
 adb shell su -c dmesg > dmesg.txt
@@ -207,6 +207,6 @@ Please disable wireless debugging when not in use.
 
 ### Why doesn't `adb root` work?
 
-Release builds do not support `adb root`. When you need a root shell, first grant root to Shell in the ReSukiSU manager, then use `adb shell su`.
+Release builds do not support `adb root`. When you need a root shell, first grant root to Shell in the BakaSU manager, then use `adb shell su`.
 
 > v0.7.1 and earlier opened network adb on port 5555 without authorization by default, so anyone on the same network could connect and get root. This has been disabled since 1.0.0-rc.1. If you are still on an older version, please update soon, and until then do not join Wi-Fi networks you do not trust.

@@ -8,7 +8,7 @@
  *
  * 这里只实现COUNTRY：调用wpa_supplicant自带的nl80211实现发送NL80211_CMD_REQ_SET_REG，
  * 与配置文件里写country=XX时走同一条路径。ath11k收到国家码后由固件更换信道表，
- * 这一步还需要内核开启CONFIG_ATH_REG_DYNAMIC_USER_REG_HINTS（scripts/kernel-config-android.sh）。
+ * 这一步还需要内核开启CONFIG_ATH_REG_DYNAMIC_USER_REG_HINTS（linux-patches的config/kernel-config-android.sh）。
  *
  * 其余私有命令一律返回-1，与桩模式下没有driver_cmd时相同。四个P2P函数照搬桩模式的返回值
  * （src/drivers/driver_nl80211_android.c中ANDROID_LIB_STUB分支），行为与之前一致。

@@ -583,7 +583,7 @@ def main():
     resid_table(grid, tgt_best, base_best + gbest + A @ x_sol, a.low_guard, "★ 本次求解目标")
     # 输出可直接执行的设备端属性设置命令（对应gaokun_effect.cpp与histen_chain.h）。
     # 注意：须先切换至基线对应场景（不同场景的EQ中心频率不同）；HPF低于150Hz前须先核查低频净抬升并测THD；
-    # PA建议值不超过内核驱动上限23（patches/kernel/audio/0001）。
+    # PA建议值不超过内核驱动上限23（linux-patches:patches/audio/0001）。
     def knob(name, val):
         print('     adb shell su -c "setprop persist.vendor.gaokun3.histen.%s %s"' % (name, val))
     scene_no = scene.split()[1] if scene.startswith("scene ") and len(scene.split()) > 1 else ""
@@ -612,7 +612,7 @@ def main():
     else:
         print('  3) makeup 保持 +4 dB 不动（本解不需要额外平增益）')
     print()
-    print('  ★ PA Volume：本仓 audio-route.sh 写 21（+6 dB），内核上限 23（+9 dB，patches/kernel/audio/0001，')
+    print('  ★ PA Volume：本仓 audio-route.sh 写 21（+6 dB），内核上限 23（+9 dB，linux-patches:patches/audio/0001，')
     print('     = 器件允许的一半；理由：没有出厂校准、两颗 WSA 的 SoundWire Alert 没人服务、同设置隔几分钟漂 7.5 dB）。')
     print('     PA 在限幅器【之后】：它不吃上面的 %.1f dB 预算，也意味着 −1 dBFS 天花板管不到最终声压，' % a.headroom)
     print('     低频冲程跟着一起涨。要试就在 21..23 之间、先看 /sys/class/hwmon/*/temp1_input：')

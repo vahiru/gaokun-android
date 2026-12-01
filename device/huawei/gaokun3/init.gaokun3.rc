@@ -1,7 +1,7 @@
 # init.gaokun3.rc -- Huawei MateBook E Go (sc8280xp)
 
 # s2idle休眠开关与wakelock管理（详见docs/dev/deep-sleep.md）。
-# 设备树保持vreg_l9d常开（patches/kernel/dts/0014）后，port0在device与host模式下均可挂起。
+# 设备树保持vreg_l9d常开（linux-patches:patches/dts/0017）后，port0在device与host模式下均可挂起。
 # 挂起由两把wakelock控制：
 #   - gaokun3_nosuspend（本文件）：总开关，受persist.vendor.gaokun3.allow_suspend控制
 #   - gaokun3_usbhost（USB端口HAL，usb/Usb.cpp）：主机枚举平板期间持有，断开后释放
@@ -31,7 +31,7 @@ on property:persist.sys.gaokun3.allow_suspend=1
 on property:persist.sys.gaokun3.allow_suspend=0
     setprop persist.vendor.gaokun3.allow_suspend 0
 
-# Kernel release reported to apps (patches/kernel/core/0008, Settings -> System -> Kernel version spoofing).
+# Kernel release reported to apps (linux-patches:patches/core/0008, Settings -> System -> Kernel version spoofing).
 # load-bpf-programs is the first trigger after post-fs-data loads the persist props, and it
 # runs before zygote-start, so no app ever sees another value. Unset or off: apps see the real
 # release. A value the kernel refuses fails the write and has the same result.
@@ -47,7 +47,7 @@ on boot
     # Power HAL仅调节频点与uclamp，不修改cpuset；vendor_init已具备cgroup文件写权限。
     write /dev/cpuset/background/cpus 0-3
     write /dev/cpuset/system-background/cpus 0-3
-    # 将DSI背光与CABC节点授权给system组，供lights HAL与LiveDisplay HAL（patches/kernel/drm/0022）写入。
+    # 将DSI背光与CABC节点授权给system组，供lights HAL与LiveDisplay HAL（linux-patches:patches/drm/0017）写入。
     # init的chown不支持通配符，若更换DTB或面板导致DSI路径变化须同步更新；
     # 两节点已分别标注sysfs_leds与sysfs_livedisplay_tuneable（sepolicy/genfs_contexts）。
     chown system system /sys/class/backlight/ae96000.dsi.0/brightness

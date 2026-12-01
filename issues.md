@@ -21,7 +21,7 @@
 ## 第1步：连接设备
 
 * 按[FAQ“Setting up adb”](docs/FAQ.md#setting-up-adb)开启USB调试。**仅靠近电源键的USB-C接口支持USB调试**。也可使用无线调试（见FAQ同一节）。
-* 需要root权限的命令使用`adb shell su -c '…'`。首次执行需由用户在ReSukiSU管理器中为**Shell**授予root权限。
+* 需要root权限的命令使用`adb shell su -c '…'`。首次执行需由用户在BakaSU管理器中为**Shell**授予root权限。
 * Android无法启动时：跳转至“第4步”中的“Android无法启动”。
 
 ## 第2步：收集版本与设备信息

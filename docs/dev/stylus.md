@@ -25,9 +25,9 @@
 
 | 部分 | 位置 | 说明 |
 |---|---|---|
-| 从片驱动 | `patches/kernel/input/0011` | `drivers/input/touchscreen/himax_hx83121a_pen.c`，帧经`/dev/gk3_pen`交给`gk3pend` |
-| 设备树 | `patches/kernel/dts/0013` | 启用`&spi20`与引脚，挂载从片节点`pen@0` |
-| 休眠恢复 | `patches/kernel/input/0022`、`BoardConfig.mk` | `usbhid.quirks=0x12d1:0x10b8:0x21000000`（`HID_QUIRK_IDLE_ON_RESUME`） |
+| 从片驱动 | `linux-patches:patches/input/0013` | `drivers/input/touchscreen/himax_hx83121a_pen.c`，帧经`/dev/gk3_pen`交给`gk3pend` |
+| 设备树 | `linux-patches:patches/dts/0016` | 启用`&spi20`与引脚，挂载从片节点`pen@0` |
+| 休眠恢复 | `linux-patches:patches/input/0024`、`BoardConfig.mk` | `usbhid.quirks=0x12d1:0x10b8:0x21000000`（`HID_QUIRK_IDLE_ON_RESUME`） |
 | 守护进程 | `device/huawei/gaokun3/stylus/` | `gk3pend`（服务`vendor.gk3pend`），解算与系数说明见`stylus/solver.h` |
 | 权限与电量 | `ueventd.gaokun3.rc`、`sepolicy/gk3pend.te`、`genfs_contexts` | `/dev/gk3_pen`、`hidraw`、`uinput`、`usbfs`、`sysfs_gaokun3_pen_battery`，以及设置`vendor.gaokun3.pen_unpaired`、`pen_paired`、`pen_docked`、`pen_nib_loose`、`pen_conn` |
 | 设置页 | `parts/…/StylusSettingsActivity.java`、`DangerButtonPreference.java`、`NoteSliderPreference.java`、`res/xml/stylus_prefs.xml`、`stylus/gk3pend.rc` | 笔迹平滑、侧边双击（`persist.sys.gaokun3.pen_beta`、`pen_side`），已连接的笔（读`vendor.gaokun3.pen_conn`），断开连接（写`sys.gaokun3.pen_unpair`，由`gk3pend.rc`转为`vendor.gaokun3.pen_unpair`） |
@@ -38,7 +38,7 @@
 * **解算放在用户态**：压感、侧键和电量只能经USB从笔MCU取得，因此内核驱动只负责交出从片原始帧，由`gk3pend`在一处合并解算（沿用EGoTouchRev逆向出的HPP3步骤）。
 * **一欧滤波（One Euro filter）替代直线拟合**：解算出的原始位置每帧有零点几个像素的抖动，慢速书写时放大呈锯齿。`gk3pend`采用截止频率随速度升高的一欧滤波，慢写时多平滑、快划时几乎不增加延迟，并以1/16像素上报亚像素精度。原厂后处理链中的直线拟合（`LinearFilterProcess`）未采用：写字时很少触发，反而会把慢速画出的缓弧拉成折线。
 * **从片跟随复位与空闲降频**：从片没有复位线，主片每次复位（熄屏亮屏、`himax-spi`自恢复）都会使从片丢失配置，因此驱动在帧头异常、连续读失败或亮屏无帧时自动重初始化。`himax-spi`让触摸芯片进入IDLE后，从片约每3秒才送出一帧，此时只要10秒内收到过帧头正确的帧，驱动就不把读取时没有新帧或1秒内无帧视为异常；笔使用后3秒内`himax-spi`不请求IDLE。无笔超过`idle_after_ms`后关闭中断改为低频轮询，`gk3pend`收到笔MCU报文时写`/dev/gk3_pen`立即恢复中断。
-* **USB休眠恢复**：笔MCU在收到`SET_FEATURE(REMOTE_WAKEUP)`后会按接口扣住IN报文，直到该接口收到`SET_IDLE`或OUT传输才放行。接口0（压感）绑定`hid-generic`，靠`patches/kernel/input/0022`新增的`HID_QUIRK_IDLE_ON_RESUME`在恢复时发送`SET_IDLE`；接口1（侧键与电量）由`gk3pend`在检测到休眠恢复后重新发送查询握手。
+* **USB休眠恢复**：笔MCU在收到`SET_FEATURE(REMOTE_WAKEUP)`后会按接口扣住IN报文，直到该接口收到`SET_IDLE`或OUT传输才放行。接口0（压感）绑定`hid-generic`，靠`linux-patches:patches/input/0024`新增的`HID_QUIRK_IDLE_ON_RESUME`在恢复时发送`SET_IDLE`；接口1（侧键与电量）由`gk3pend`在检测到休眠恢复后重新发送查询握手。
 * **配对新笔**：尚未与本机配对的笔吸附到充电位置后，笔MCU上报配对请求（`0x15`，载荷为笔的型号）并等待主机确认；没有这一步，笔不会连接，只能悬停而无法书写。Windows中由华为电脑管家（`McuDevCo.dll`）立即回`0x2E`并弹窗询问，用户同意后发送`0x1501`（`0x1500`为删除配对，`0x1502`为取消），笔MCU随后以事件`0x16`上报结果（1为成功），笔照常连接；收到`0x29`时关闭弹窗，不再确认。电脑管家只连接其型号表中的笔，且确认前先将当前连接的笔报告为断开，即同一时间只连接一支笔；吸附另一支笔后，原来的笔是否需要重新配对尚未实测。`gk3pend`将吸附视为同意：对二代、三代笔回`0x2E`后1.5秒发送`0x1501`，其间收到`0x29`或`0x16`、或者重新打开笔MCU（休眠恢复、USB出错）时放弃；其他型号（包括一代笔）不予确认；每分钟最多响应3次请求，以免配对失败后笔MCU反复请求时陷入循环。
 * **笔的初始化参数**：笔会一直保留主机最后发给它的初始化参数（`0x7D01`，由笔MCU转发给笔），这组参数决定笔尖信号的发射时隙。华为每款设备各有一组（THP服务`TSAPrmt.dll`中按机型的参数表，本机BOE与CSOT面板共用一组），所以连过其他华为设备、或收到过其他取值的笔，回到本机后发射时隙与从片的扫描对不上：从片每个显示帧的两次扫描中，第二次只能读到笔附近隔一列的电极，这一帧的位置落到格子中央，笔迹出现最多一列宽的锯齿；平板关机、重启和重新配对都不会消除。Windows上华为THP服务在启动时及笔每次连接（“hpp3 on”）时发送本机参数，所以在Windows下，每次启动或笔重新连接后参数都是正确的。`gk3pend`照此在笔MCU报告笔已连接（`0x71`为1）时发送同一组参数，包括每次握手（启动、休眠恢复或出错后重新打开笔MCU）的回复，因为休眠期间笔重新连接的事件只会体现在恢复后的握手回复中。笔每次吸附到充电区域（`0x28`）时也发送：笔在此期间连接过其他华为设备、再回到本机时，笔MCU不一定报告断开，也就没有`0x71`为1；而笔收到其他设备的参数后（例如华为Android设备的2.2版笔协议参数），从片每次只能感应到笔一到几帧，笔迹断续甚至完全没有笔迹。吸附正是把笔切换到本机的操作，因此在此时重新发送。发送成功后，若未断开且未重新打开笔MCU，距上次发送不足2秒的`0x71`为1或吸附不再重复发送；发送失败时，下一次`0x71`为1或吸附会重试。不在`0x7B`时发送，因为笔在每次`0x7D01`之后（以及屏幕状态变化后）都会回一个`0x7B`，会形成循环。参数取自参数表的Gaokun项（字符串`3333,3333,2e7,412,258,411a,0f,1`），其中`0f`换算为`0F 00`，即N与类型两个字节；THP服务发送前会把偏移13、14的两个字节（类型与末字节）置为1。按字符串原样换算得到的类型0会使笔保持锯齿状态。
 * **Windows主机端的另外三类报文**：除THP服务的查询、ACK与初始化参数以及电脑管家的配对报文外，Windows还会向笔MCU发送下面三类报文，`gk3pend`也照样发送。电脑管家的其他查询（`0x01`、`0x08`、`0x09`、`0x12`等；空载荷的`0x0000`见下文“连接状态与断开连接”）和键盘通道的报文不在其列，`gk3pend`没有照搬。

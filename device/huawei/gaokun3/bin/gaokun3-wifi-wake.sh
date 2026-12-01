@@ -13,8 +13,8 @@
 # - 仅在系统活跃期间每POLL秒轮询一次（挂起时sleep不计时，不主动唤醒系统），地址变更或
 #   wpa_supplicant覆盖触发条件时重新下发。
 # - 防唤醒风暴：1分钟内唤醒超过3次或10分钟内超过10次时，撤除收包规则BACKOFF秒。
-#   计数取自内核ath11k_wow唤醒源的event_count（patches/kernel/wifi/0027）；若该唤醒源不存在
-#   （内核缺少patches/kernel/pcie-pm/0011–0012、patches/kernel/dts/0021、patches/kernel/wifi/0027），
+#   计数取自内核ath11k_wow唤醒源的event_count（linux-patches:patches/wifi/0024）；若该唤醒源不存在
+#   （内核缺少linux-patches:patches/pcie-pm/0009、linux-patches:patches/dts/0024、linux-patches:patches/wifi/0024），
 #   脚本直接退出。仅依赖mksh与toybox内置工具，不依赖awk。
 
 POLL=10             # 轮询间隔（秒，仅计活跃时间）
@@ -27,7 +27,7 @@ say() {
     log -t gaokun3-wifiwake "$*"
 }
 
-# ath11k在probe时将ath11k_wow注册于PCI设备下（patches/kernel/wifi/0027），早于wlan0创建。
+# ath11k在probe时将ath11k_wow注册于PCI设备下（linux-patches:patches/wifi/0024），早于wlan0创建。
 # 仅遍历ath11k_pci绑定目录，避免访问/sys/class/wakeup中本域无权读取的其他唤醒源（如EC power_supply）。
 wakeup_source() {
     for _d in /sys/bus/pci/drivers/ath11k_pci/*/wakeup/wakeup*; do

@@ -182,7 +182,7 @@ This system is not on Google's list of certified devices, so the Play Store show
    powershell -ExecutionPolicy Bypass -File .\scripts\google\gsf-android-id.ps1
    ```
 
-   If multiple adb devices are connected, run `adb devices` first and pass the tablet's serial number as an argument to the script. The ID is stored in Google Play services' private directory, so reading it needs root. Install the ReSukiSU manager first and grant root to Shell; the script uses it automatically. For setting up adb, see the [FAQ](FAQ.md).
+   If multiple adb devices are connected, run `adb devices` first and pass the tablet's serial number as an argument to the script. The ID is stored in Google Play services' private directory, so reading it needs root. Install the BakaSU manager first and grant root to Shell; the script uses it automatically. For setting up adb, see the [FAQ](FAQ.md).
 3. With the same Google account, open <https://www.google.com/android/uncertified/>, enter the ID and register it.
 4. Wait a few minutes, then clear the Google Play Store's storage (or run `adb shell pm clear com.android.vending`).
 

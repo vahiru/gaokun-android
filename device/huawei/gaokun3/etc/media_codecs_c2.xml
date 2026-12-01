@@ -12,9 +12,9 @@
     因驱动TRY_FMT/ENUM_FRAMESIZES上限为8192且不按实际解码能力钳位。
 -->
 <MediaCodecs>
-    <!-- 硬件编码需配合带CP非像素上下文的内核（patches/kernel/iommu/0001，条件见device.mk）。
-         concurrent-instances=3：每路编码会话的ARP缓冲在内容保护窗口中占用独立槽位（需kernel/iommu/0002与
-         kernel/iris/0034），两编码器共享ro.vendor.v4l2_codec2.encode_concurrent_instances上限。
+    <!-- 硬件编码需配合带CP非像素上下文的内核（linux-patches:patches/iommu/0001，条件见device.mk）。
+         concurrent-instances=3：每路编码会话的ARP缓冲在内容保护窗口中占用独立槽位（需linux-patches:patches/iommu/0002与
+         linux-patches:patches/iris/0030），两编码器共享ro.vendor.v4l2_codec2.encode_concurrent_instances上限。
          上限按4K30（3840x2176@30=979200块/秒）保守申报（444MHz核心时钟下预填充输入4K编码约160fps，
          驱动核心负载上限7680x4320@60由编解码共用）。码率下限32kbps为iris gen1编码器下限，上限40Mbps对应
          HEVC Level 5.1 Main。bitrate-modes须在此显式声明（Codec2InfoBuilder不向组件查询），支持VBR与CBR。 -->

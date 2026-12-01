@@ -37,7 +37,7 @@
 
 ## 三、WSA数字混音器余量借用机制
 
-启用WSA端口映射补丁（`patches/kernel/audio/0007`、`0008`与`patches/kernel/dts/0016`）后，内置扬声器的`WSA_RX0/RX1 Digital Volume`基准值为`78`（`-6 dB`）。为给低频瞬态留出充足动态范围，本库在工作期间会临时借用这6 dB余量：
+启用WSA端口映射补丁（`linux-patches:patches/audio/0002`、`0003`与`linux-patches:patches/dts/0019`）后，内置扬声器的`WSA_RX0/RX1 Digital Volume`基准值为`78`（`-6 dB`）。为给低频瞬态留出充足动态范围，本库在工作期间会临时借用这6 dB余量：
 
 - **借还时机**：扬声器流打开且低音增强处于启用状态时，将`WSA_RX0/RX1 Digital Volume`提升至`84`（`0 dB`单位增益）；当最后一个借用余量的流进入待机或关闭时，恢复为`vendor.gaokun3.audioroute.spkdig`记录的基准值（`78`）。
 - **链内增益补偿**：处理库每100 ms回读一次混音器实际值，将超出基准值的增益从链内`makeup`中扣除（若播放中途关闭开关或切换至Histen，则对直通样本施加等量衰减）。因此人声与中高频的主观响度始终与基准状态保持一致，多出的6 dB物理余量仅分配给受限幅器约束的低频峰值。

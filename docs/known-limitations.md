@@ -24,9 +24,9 @@ Each entry follows the same format: **Symptom** (what you will run into), **Caus
   * Before selling it, sending it for repair or lending it out, erase your data with "Reinstall Android" in the Live installer; see the [FAQ](FAQ.md#erasing-your-data).
   * If file-based encryption is added later, enabling it will require wiping data and reinstalling; it cannot arrive through a system update.
 
-### Root is built into the kernel (KernelSU / ReSukiSU)
-* **Symptom**: the kernel has KernelSU (the ReSukiSU fork) built in. Some banking and payment apps and games with anti-cheat may detect it, warn that the device is at risk, or refuse to run.
-* **Cause**: developing and troubleshooting need root, so release builds keep it. Which apps get root is decided by the ReSukiSU manager: only apps you have approved there get it; without the manager installed, no app can get it.
+### Root is built into the kernel (KernelSU / BakaSU)
+* **Symptom**: the kernel has KernelSU (the BakaSU fork, formerly ReSukiSU) built in. Some banking and payment apps and games with anti-cheat may detect it, warn that the device is at risk, or refuse to run.
+* **Cause**: developing and troubleshooting need root, so release builds keep it. Which apps get root is decided by the BakaSU manager: only apps you have approved there get it; without the manager installed, no app can get it.
 * **What to do**:
   * If you do not need root, do not grant it to any app in the manager.
   * Once you grant root to Shell in the manager, any computer you have authorized for USB or wireless debugging can obtain root via `adb shell su` (release builds do not support `adb root`). Do not grant root to Shell unless you need it, only authorize computers you trust, and disable USB and wireless debugging when not in use.
@@ -38,7 +38,7 @@ Each entry follows the same format: **Symptom** (what you will run into), **Caus
 * **Cause**: the system runs with SELinux in enforcing mode, which serves as the second layer of Android's app sandbox. The policy only lets the update and boot control components open the EFI partition by these two names: `esp` is the name the installer gives it when erasing the whole disk, and `EFI system partition` is the name Windows gives it, which is what dual boot uses.
 * **What to do**:
   * If your EFI partition has a different name, rename it once from any Linux (for example the Live installer's terminal: press Ctrl+Alt+F2 and log in as root, no password needed): `sgdisk -c <N>:esp /dev/nvme0n1`, where N is the EFI partition's number. UEFI only looks at the partition type, so renaming has no side effects.
-  * If something fails due to a permission denial, please report it, grant root to Shell in the ReSukiSU manager, and attach the output of `adb shell su -c dmesg | grep avc`.
+  * If something fails due to a permission denial, please report it, grant root to Shell in the BakaSU manager, and attach the output of `adb shell su -c dmesg | grep avc`.
 
 ### The boot chain is unlocked, and system partitions are not verified
 * **Symptom**: nothing checks at boot whether the system has been modified, and Play Integrity cannot pass (see "Not Google-certified" below).
@@ -46,9 +46,9 @@ Each entry follows the same format: **Symptom** (what you will run into), **Caus
 * **What to do**: there is no way around it; it is the precondition for running Android on this machine.
 
 ### Apps are told a kernel version that is not the real one
-* **Symptom**: by default, regular apps read a spoofed kernel version (`6.6.30-android15-8-g0a4d3c12b3`, formatted after Android 15's common kernel), while the system actually runs mainline Linux 7.2.9 with this project's patches. The kernel version shown in Settings and `uname -r` in `adb shell` both report the real version.
+* **Symptom**: by default, regular apps read a spoofed kernel version (`6.6.30-android15-8-g0a4d3c12b3`, formatted after Android 15's common kernel), while the system actually runs mainline Linux 7.4 with this project's patches. The kernel version shown in Settings and `uname -r` in `adb shell` both report the real version.
 * **Cause**: some apps' environment checks only accept the version numbers of Android's common kernels. Only the version string read by non-system apps is changed; the kernel itself, its build-time version and module checks are untouched. This is a deliberate disguise, which is why it is listed here.
-* **What to do**: you can disable or change it under Settings → System → Kernel version spoofing (or MateBook E Go settings); changes take effect after a restart. Please do not use "Install" or LKM patching in the ReSukiSU manager: ReSukiSU is already built into this kernel.
+* **What to do**: you can disable or change it under Settings → System → Kernel version spoofing (or MateBook E Go settings); changes take effect after a restart. Please do not use "Install" or LKM patching in the BakaSU manager: BakaSU is already built into this kernel.
 
 ## 2. Unsupported or incomplete features
 

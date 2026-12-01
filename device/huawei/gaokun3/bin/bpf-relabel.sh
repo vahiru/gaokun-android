@@ -1,6 +1,6 @@
 #!/vendor/bin/sh
 # 已退役（不再随镜像安装，见device.mk）。
-# 内核已通过patches/kernel/core/0002修复bpffs标签问题；此外在SELinux enforcing模式下，
+# 内核已通过linux-patches:patches/core/0002修复bpffs标签问题；此外在SELinux enforcing模式下，
 # vendor_init.te的neverallow（entrypoint/execute_no_trans）禁止以vendor_init域执行vendor脚本。
 # 以下保留原脚本供旧内核参考。
 #
@@ -20,7 +20,7 @@ if [ "$CUR" = "$WANT" ]; then
     exit 0
 fi
 
-log -t bpfrelabel "标签不对（实际 [$CUR] 期望 [$WANT]）—— 内核多半没带 patches/kernel/core/0002，开始修正"
+log -t bpfrelabel "标签不对（实际 [$CUR] 期望 [$WANT]）—— 内核多半没带 linux-patches:patches/core/0002，开始修正"
 
 for d in cputimeinstate loader memevents net_private net_shared netd_readonly netd_shared tethering uprobestats vendor; do
     p="/sys/fs/bpf/$d"

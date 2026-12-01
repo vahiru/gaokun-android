@@ -3,7 +3,7 @@ Subject: [PATCH] zygote: read os.version again in each specialized process
 
 libcore sets os.version once from uname(), in
 initUnchangeableSystemProperties(). Zygote runs as root, so with
-patches/kernel/core/0008 it gets the real release and every app
+linux-patches:patches/core/0008 it gets the real release and every app
 inherits it, while uname() in the same app returns the release the
 kernel reports to it.
 
@@ -16,7 +16,7 @@ hiddenapi_platform_enforcement flag enabled the call fails and logs a
 warning; the cp2a release configuration leaves it off.
 
 Origin: local
-Upstream-Status: Inappropriate [goes with patches/kernel/core/0008]
+Upstream-Status: Inappropriate [goes with linux-patches:patches/core/0008]
 ---
  core/java/com/android/internal/os/Zygote.java | 8 ++++++++
  1 file changed, 8 insertions(+)

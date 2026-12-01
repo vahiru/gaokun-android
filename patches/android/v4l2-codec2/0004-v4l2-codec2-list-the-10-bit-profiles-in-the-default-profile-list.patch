@@ -14,7 +14,7 @@ Add PROFILE_VP9_2 and PROFILE_HEVC_MAIN_10. The similar list in
 DecodeInterface.cpp is only used when this one is empty.
 
 Origin: local
-Upstream-Status: Inappropriate [needs 10-bit decoding in the driver, patches/kernel/iris/0012]
+Upstream-Status: Inappropriate [needs 10-bit decoding in the driver, linux-patches:patches/iris/0010]
 ---
  v4l2/V4L2Device.cpp | 3 ++-
  1 file changed, 2 insertions(+), 1 deletion(-)

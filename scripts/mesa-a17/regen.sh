@@ -22,7 +22,7 @@
 #      0015 上游 SPIR-V 修正：FMin/FMax/FClamp 总是保留无穷大，0016 上游 NIR 修正：atan2 保留无穷大与有符号零，
 #      0017 新增 driconf 选项 vk_dont_care_as_store，原神的深度数据在分块渲染下也写回，
 #      0018 ir3 为未定义的 phi 来源写入 0；
-#      0012 必须与 kernel/drm/0016 同时发布）。
+#      0012 必须与 linux-patches:patches/drm/0011 同时发布）。
 #   5. 删掉旧的生成 Android.bp（文件头带 "The Magma GPU Project" 的那些），重新生成
 #   6. postprocess.py：vulkan.freedreno 补 compile_multilib: "64"
 #   7. check-output.py：模块名闭合、turnip 用 msm 不用 kgsl、SP-HAL 依赖白名单、无绝对路径

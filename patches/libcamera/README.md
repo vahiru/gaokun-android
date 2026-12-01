@@ -25,14 +25,14 @@
 | `0014-libcamera-sensor-add-the-exposure-and-gain-delays-of-the-hi846-and-ov13b10.patch` | 前后摄曝光、增益与`VBLANK`的生效延迟（实测均为2帧） |
 | `0015-libcamera-report-unrecoverable-v4l2-queue-errors.patch` | 驱动把队列标为出错（`vb2_queue_error()`）后，`V4L2VideoDevice`停止轮询并发出`queueError`信号，供管线重启数据流 |
 | `0016-ipa-libipa-agc-avoid-light-flicker.patch` | 通用AGC支持`AeFlickerMode`/`AeFlickerPeriod`（关闭、手动），曝光取整到闪烁周期的整数倍（默认10 ms，对应50 Hz市电） |
-| `0017-include-linux-add-the-qualcomm-ife-17x-isp-header.patch` | IFE参数与统计缓冲区的UAPI头`ife17x-config.h`（须与内核`patches/kernel/camera`中的同名头一致）及两个meta格式 |
+| `0017-include-linux-add-the-qualcomm-ife-17x-isp-header.patch` | IFE参数与统计缓冲区的UAPI头`ife17x-config.h`（须与linux-patches的`patches/camera`中的同名头一致）及两个meta格式 |
 | `0018-libcamera-add-the-qcom-ife-pipeline-handler-and-ipa.patch` | `qcom-ife`管线与IPA：IFE硬件ISP出NV12、双IFE、显示输出与`ScalerCrop`、RDI原始流（相位对焦）、出错重启；IPA做AGC（拜耳直方图约束、防闪烁）、AWB、CCM、黑电平、伽马、镜头阴影、坏点与PD像素修正、ABF降噪表、对焦统计；含前后摄调校文件 |
 | `0019-ipa-libipa-agc-limit-how-far-an-upper-constraint-darkens-the-frame.patch` | AGC约束新增可选参数`minRestRatio`：上限约束压暗画面时，其分位段以下像素的平均亮度不低于平均亮度目标的这一比例，再亮的高光直接过曝；默认0，不改变其他IPA |
 | `0020-ipa-qcom-ife-let-small-highlights-clip.patch` | 前后摄AGC的上限约束改看第90–95百分位，最亮的5%允许过曝；配合`0019`，第90百分位以下像素的平均亮度不低于平均目标的一半 |
 | `0021-libcamera-add-the-s5k4h7-sensor.patch` | 部分机器的前摄S5K4H7：传感器参数（黑电平、增益模型`码值/32`、曝光余量4行，均为传感器CCS寄存器的值）、传感器属性与`qcom-ife`调校文件`s5k4h7.yaml` |
 | `0022-libcamera-add-the-s5k3l6-sensor.patch` | 部分机器的后摄S5K3L6：传感器参数（黑电平与曝光余量8行取自Windows模组配置，增益模型`码值/32`）、传感器属性与`qcom-ife`调校文件`s5k3l6.yaml`；控件生效延迟经实测与OV13B10相同（2帧） |
 | `0023-pipeline-qcom-ife-keep-the-dual-ife-split-within-the-lens-shading-limits.patch` | 没有显示输出时，双IFE的分割列同样取镜头阴影网格允许的、最靠近中线的位置；4160像素宽的画面（S5K3L6全尺寸）原先的分割列使右侧条带从镜头阴影分块末尾附近开始 |
-| `0024-libcamera-s5k3l6-correct-the-phase-detection-pixels-in-the-ife.patch` | S5K3L6全尺寸模式的相位对焦像素位置（双向翻转读出，每64×64像素32个）与调校文件中的`Pdpc`，由IFE修正这些像素；与内核`kernel/camera/0044`配套 |
+| `0024-libcamera-s5k3l6-correct-the-phase-detection-pixels-in-the-ife.patch` | S5K3L6全尺寸模式的相位对焦像素位置（双向翻转读出，每64×64像素32个）与调校文件中的`Pdpc`，由IFE修正这些像素；与内核`linux-patches:patches/camera/0048`配套 |
 | `libcamera-Android.bp` | AOSP Soong构建定义（复制到`external/libcamera/Android.bp`） |
 | `config.h` | 替代meson生成的`config.h`，将IPA与配置文件路径指向`/vendor/`对应目录 |
 

@@ -6,7 +6,7 @@
  * 在启动时和设置变化时调用setEnabled；开关状态保存在LineageSettings.System.DISPLAY_CABC
  * （键名display_low_power），默认值是lineage-sdk的config_defaultCABC（true），与出厂配置一致。
  *
- * 面板驱动（patches/kernel/drm/0022）在背光设备上提供cabc节点：0关闭，1界面模式，2静态图片，3视频。
+ * 面板驱动（linux-patches:patches/drm/0017）在背光设备上提供cabc节点：0关闭，1界面模式，2静态图片，3视频。
  * 打开时写1，即两块面板初始化序列里出厂配置的模式。驱动保存模式并在每次面板上电后重新写入，
  * 所以这里不需要跟随亮屏和熄屏。
  *

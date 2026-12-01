@@ -6,7 +6,7 @@ Huawei MateBook E Go（gaokun3）配备四颗数字麦克风（`DMIC0`–`DMIC3`
 
 - **开关与依赖**：默认启用（可通过`persist.vendor.gaokun3.micarray=0`关闭，下一次开流生效）。运行依赖两项外部条件：
   1. 预置波束成形系数文件（位于[`prebuilt/README.md`](prebuilt/README.md)，不纳入版本控制）；
-  2. 支持四路采集的音频拓扑（`audioreach-tplg.bin`）与内核补丁`patches/kernel/audio/0011`、`0012`。
+  2. 支持四路采集的音频拓扑（`audioreach-tplg.bin`）与内核补丁`linux-patches:patches/audio/0006`、`0007`。
   若任一条件缺失，本库自动放弃接管并回退为原有的`DMIC0`/`DMIC1`双路采集。
 - **音源过滤**：仅接管内置麦克风（ALSA `card 0` / `device 3`）上的`MIC`、`CAMCORDER`、`VOICE_RECOGNITION`、`VOICE_COMMUNICATION`与`DEFAULT`音源；要求原始信号的`UNPROCESSED`、`VOICE_PERFORMANCE`音源以及外接耳机麦克风均不经过本库处理。
 
@@ -28,7 +28,7 @@ Huawei MateBook E Go（gaokun3）配备四颗数字麦克风（`DMIC0`–`DMIC3`
 | `echo_canceller.{h,cpp}`、`echo_reference_reader.{h,cpp}` | 语音通话WebRTC AEC3回声消除与扬声器参考信号环形缓冲读取 |
 | [`prebuilt/`](prebuilt/README.md) | 存放从华为Windows驱动提取的波束成形复数权重文件（不入库，安装至`/vendor/etc/micarray/`） |
 | `tplg-four-channel-capture.py` | 将`audioreach-tplg.bin`中内置麦克风（`MultiMedia4 Capture`）的声道上限从`2`修改为`4` |
-| `patches/kernel/audio/0011`、`0012`（内核） | `0011`使VA后端在前端请求4声道时保留4路；`0012`按源顺序标记采集声道映射，防止ADSP媒体格式转换模块（MFC）按扬声器声场重混四路麦克风信号 |
+| `linux-patches:patches/audio/0006`、`0007`（内核） | `0006`使VA后端在前端请求4声道时保留4路；`0007`按源顺序标记采集声道映射，防止ADSP媒体格式转换模块（MFC）按扬声器声场重混四路麦克风信号 |
 | `denoise_protocol.h`、[`../denoise/`](../denoise/README.md) | 采集钩子与NPU降噪守护进程之间的Unix域套接字（`SOCK_SEQPACKET`）协议与服务端实现 |
 | [`../etc/denoise.rc`](../etc/denoise.rc)、`NoiseSuppressionSettingsActivity` | 将“设置 → 提示音和振动”中“高级”分组下的“麦克风降噪”各场景开关镜像至`vendor.gaokun3.denoise.*` |
 

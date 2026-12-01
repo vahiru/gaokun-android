@@ -5,7 +5,7 @@ setupInitialOutput() allocates a minimal CAPTURE queue before any
 bitstream is queued, only to have an EOS buffer for a drain that comes
 before the first SOURCE_CHANGE event. Venus rejects VIDIOC_G_FMT on the
 CAPTURE queue with EINVAL until that event, and so does iris with
-venus_compat_gfmt=Y (patches/kernel/iris/0003). Iris needs that
+venus_compat_gfmt=Y (linux-patches:patches/iris/0002). Iris needs that
 setting: if the CAPTURE queue is started at 128x128 before the stream
 headers, gen1 firmware reports a fatal error for H.264 and HEVC. start()
 treats the failure as fatal, so no decoder can be created.

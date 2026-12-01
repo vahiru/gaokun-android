@@ -3,12 +3,12 @@
 # 通过himax_hx83121a驱动导出的/sys/bus/spi/devices/*/algo/接口在运行期调整以下参数
 # （其余面板标定参数如基线、CMF、检测门限、掌压与边缘补偿保持默认不变）：
 # - track_smoothing：固定坐标平滑（(3*旧+新)/4，稳态滞后约3帧/25ms）。驱动已启用一欧滤波
-#   （track_filter_*，由patches/kernel/input/0017引入、0019起默认开启），两档预设均关闭此项。
+#   （track_filter_*，由linux-patches:patches/input/0019引入、0021起默认开启），两档预设均关闭此项。
 # - track_start_debounce / debounce_base：设为1帧以将按下延迟由约25ms降至约17ms，同时保持足够噪声余量。
 # - track_jump_dist2：两档均保持0。按原始位移比较阈值（如6400）相当于约1.0m/s限速，快速滑动时
-#   会反复复位轨迹导致断触与碎片触点；在基于预测偏差的跳点检测（patches/kernel/input/0002）验证前
+#   会反复复位轨迹导致断触与碎片触点；在基于预测偏差的跳点检测（linux-patches:patches/input/0004）验证前
 #   保持关闭（详见scripts/touch/README.md）。
-# - hand_enabled（patches/kernel/input/0013）：game关闭以避免贴边拇指触发掌压误判并在抬手后约300ms内
+# - hand_enabled（linux-patches:patches/input/0015）：game关闭以避免贴边拇指触发掌压误判并在抬手后约300ms内
 #   抑制点按；daily开启。
 
 MODE="$1"
@@ -27,7 +27,7 @@ done
 [ -n "$ALGO" ] || { log -t gaokun3-touch "找不到 algo 目录 —— 触摸驱动没起来？"; exit 1; }
 
 fail=0
-# pressure_enabled=1用于兼容旧内核（patches/kernel/input/0010前），避免压力轴存在时恒报1/4095。
+# pressure_enabled=1用于兼容旧内核（linux-patches:patches/input/0012前），避免压力轴存在时恒报1/4095。
 for kv in "track_smoothing=$SMOOTH" "track_start_debounce=$DEB" "debounce_base=$DEB" "track_jump_dist2=$JUMP" "pressure_enabled=1"; do
     k="${kv%%=*}"; v="${kv##*=}"
     if ! echo "$v" > "$ALGO/$k" 2>/dev/null; then

@@ -13,7 +13,7 @@ then needs gigabytes.
 
 The iris driver on this device now keeps the size the client sets on
 the OUTPUT queue, down to half a 4:2:0 frame at 720p (a whole one for
-VP9), see patches/kernel/iris/0019. Go back to 2 MiB up to 1080p and
+VP9), see linux-patches:patches/iris/0016. Go back to 2 MiB up to 1080p and
 8 MiB above, as the comment above the constant still describes. Coded
 frames are far smaller: the largest one in a 7 Mbps 1080p H.264 stream
 is 673 KB, in a 28 Mbps 4K HEVC stream 204 KB. A larger max-input-size
@@ -35,7 +35,7 @@ Also check the sizeimage the driver returns. A driver that needs more
 than the allocated size rejects the input buffers at VIDIOC_QBUF, so
 setupInputFormat() now fails at once and logs both sizes.
 
-Checked on the Huawei MateBook E Go with patches/kernel/iris/0019: input
+Checked on the Huawei MateBook E Go with linux-patches:patches/iris/0016: input
 buffers are mapped at 2 MiB, 8 MiB for 4K clips. H.264 (480p, 1080p,
 4K), HEVC 1080p and VP9 (1080p, 4K) decode through the byte-buffer and
 Surface paths with output identical to the software decoders, as do two
@@ -43,13 +43,13 @@ H.264 streams that change resolution midway. On minimax.cn, where Edge
 opened 316 decoder sessions during 12 scroll cycles (78 of them 1440p),
 a 1080p session used about 150 MiB and a 1440p one about 290 MiB, and
 the decoder's mappings peaked at about 1.5 GiB instead of about
-2.4 GiB, with no failed buffer. On a kernel without iris/0019, 1080p
+2.4 GiB, with no failed buffer. On a kernel without iris/0016, 1080p
 H.264 and VP9 fail at start with "Driver needs 7077888-byte input
 buffers, larger than the 2097152 bytes allocated."
 
 Assisted-by: Claude:claude-opus-5-5
 Origin: local
-Upstream-Status: Inappropriate [needs the iris input size change in patches/kernel/iris/0019]
+Upstream-Status: Inappropriate [needs the iris input size change in linux-patches:patches/iris/0016]
 ---
  components/DecodeInterface.cpp | 2 +-
  v4l2/V4L2Decoder.cpp           | 9 +++++++++

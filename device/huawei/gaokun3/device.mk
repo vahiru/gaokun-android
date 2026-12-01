@@ -60,14 +60,14 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.software.midi.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.software.midi.xml
 
 # USB端口HAL（usb/）：向UsbPortManager上报port0状态并切换数据角色，主机枚举期间持wakelock阻止休眠，
-# 并经patches/kernel/ec-usb/0011的android_usb类向UsbDeviceManager上报连接状态。
+# 并经linux-patches:patches/ec-usb/0015的android_usb类向UsbDeviceManager上报连接状态。
 # 权限见ueventd.gaokun3.rc与sepolicy/hal_usb_default.te。
 PRODUCT_PACKAGES += \
     android.hardware.usb-service.gaokun3
 
 # 内存：zram交换空间
 # 开机完成后由mmd（system/memory/mmd）将zram0配置为默认大小的交换空间（物理内存的一半，为压缩前容量上限，
-# 压缩数据按需占用内存）。内核ZRAM与LZ4支持在scripts/kernel-config-android.sh中启用；以下属性的SELinux类型
+# 压缩数据按需占用内存）。内核ZRAM与LZ4支持在linux-patches的config/kernel-config-android.sh中启用；以下属性的SELinux类型
 # 允许vendor设置，mmd_setup策略由system/sepolicy提供。
 # 无交换空间时，CachedAppOptimizer（am compact system）仅能回收文件页，会导致SurfaceFlinger、audioserver
 # 与音频HAL的代码页反复被逐出并重新读回，引发画面剧烈掉帧与扬声器爆音；启用zram后可回收匿名页以避免代码页抖动。
@@ -160,7 +160,7 @@ PRODUCT_VENDOR_PROPERTIES += \
     ro.vendor.audio.primary.alsa.in_headset=CARD_0_DEV_2
 
 # 低延迟播放：播放块5ms（240帧）使AudioFlinger启用FastMixer，由patches/android/hardware-interfaces/0008读取。
-# 须与patches/kernel/audio/0013（q6apm-dai 240帧period步长）配套修改：内核为480帧步长时period仍会向上取整；
+# 须与linux-patches:patches/audio/0008（q6apm-dai 240帧period步长）配套修改：内核为480帧步长时period仍会向上取整；
 # 若内核为240帧而此处为10ms（HAL单次写2个period、ALSA为3个period），存在断音风险。
 PRODUCT_VENDOR_PROPERTIES += \
     ro.vendor.audio.primary.out_latency_ms=5
@@ -180,7 +180,7 @@ PRODUCT_VENDOR_PROPERTIES += \
 
 # 内置麦克风阵列采集钩子（micarray/README.md）：由patches/android/hardware-interfaces/0010调用，
 # 接管时ALSA开启四路采集并将顶部三麦波束成形为双声道（延迟30ms；UNPROCESSED、VOICE_PERFORMANCE直通）。
-# 四路采集依赖修改后的拓扑（micarray/tplg-four-channel-capture.py）及内核patches/kernel/audio/0011、0012；
+# 四路采集依赖修改后的拓扑（micarray/tplg-four-channel-capture.py）及内核linux-patches:patches/audio/0006、0007；
 # 系数文件不入版本库（wildcard可选安装，缺失时不接管，见micarray/prebuilt/README.md）。
 PRODUCT_PACKAGES += \
     libgaokunmicarray
@@ -292,8 +292,8 @@ PRODUCT_SYSTEM_EXT_PROPERTIES += \
     persist.sys.sf.native_mode=1
 
 # 内屏的自然方向为横屏：面板按竖屏扫描（1600x2560），接键盘横放时面板右侧朝上。设备树在面板节点上声明
-# rotation = <90>（patches/kernel/dts/0030），面板驱动把它作为连接器的panel orientation属性上报
-# （patches/kernel/drm/0020），drm_hwcomposer再把它作为屏幕的物理方向交给SurfaceFlinger
+# rotation = <90>（linux-patches:patches/dts/0031），面板驱动把它作为连接器的panel orientation属性上报
+# （linux-patches:patches/drm/0015），drm_hwcomposer再把它作为屏幕的物理方向交给SurfaceFlinger
 # （hwc3/ComposerClient.cpp，getDisplayPhysicalOrientation()）。SurfaceFlinger据此按2560x1600上报模式，
 # 开机动画、WindowManager和应用都按横屏工作：ROTATION_0是接键盘横放，面板自身的竖屏是ROTATION_270。
 # 随之调整的部分：
@@ -380,7 +380,7 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.wifi.direct.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.wifi.direct.xml \
     $(LOCAL_PATH)/wifi/p2p_supplicant_overlay.conf:$(TARGET_COPY_OUT_VENDOR)/etc/wifi/p2p_supplicant_overlay.conf
 
-# WCN6855固件，来自linux-firmware。设备树的qcom,calibration-variant是HW_GK3（patches/kernel/dts/0025），
+# WCN6855固件，来自linux-firmware。设备树的qcom,calibration-variant是HW_GK3（linux-patches:patches/dts/0027），
 # 本机芯片上报qmi-chip-id=18，而linux-firmware只在qmi-chip-id=2下登记了HW_GK3，所以board-2.bin要先用
 # scripts/wifi/ath11k-board-alias.py补上qmi-chip-id=18的名称。缺少这个名称时驱动会改用通用板级数据，
 # 信号弱约22dB，因此构建直接失败。
@@ -549,7 +549,7 @@ DEVICE_PACKAGE_OVERLAYS += device/huawei/gaokun3/overlay
 PRODUCT_PACKAGES += \
     Gaokun3SettingsProviderOverlay
 
-# 注：CPU温控已由patches/kernel/dts/0002在设备树中为cpu0-7添加85°C passive温控点与cpufreq cooling-maps，
+# 注：CPU温控已由linux-patches:patches/dts/0006在设备树中为cpu0-7添加85°C passive温控点与cpufreq cooling-maps，
 # 不可再同时安装用户态thermal-guard.sh，避免与内核step_wise调速器冲突。
 
 # 音频混音器路由初始化（Android无ALSA UCM，路由参数与增益说明见bin/audio-route.sh）。
@@ -573,7 +573,7 @@ PRODUCT_COPY_FILES += \
 # 待机总开关persist.vendor.gaokun3.allow_suspend，默认1（允许s2idle）：
 #   - init.gaokun3.rc在1时释放wakelock gaokun3_nosuspend，在0时重新获取，运行中两个方向均立即生效。
 #     开机时属性触发器可能先按此处的默认值释放，持久值0加载后再重新获取。
-#   - port0在两种USB角色下都可以挂起（vreg_l9d常开，patches/kernel/dts/0014），息屏时不切换角色；
+#   - port0在两种USB角色下都可以挂起（vreg_l9d常开，linux-patches:patches/dts/0017），息屏时不切换角色；
 #     主机枚举了平板时，由USB端口HAL持有gaokun3_usbhost（usb/Usb.cpp开头）。
 #   - 修改方法（persist属性，重启后保留）：写persist.sys.gaokun3.allow_suspend（init.gaokun3.rc镜像成vendor属性），
 #     或在root下直接setprop persist.vendor.gaokun3.allow_suspend。普通adb shell在enforcing下无法设置vendor属性。
@@ -708,11 +708,11 @@ PRODUCT_VENDOR_PROPERTIES += \
 
 # 硬件编码：H.264和HEVC（iris gen1编码器，不支持VP8/VP9编码；已知限制见docs/dev/audio-video.md）。
 # 内核前提：
-#   - 必须包含patches/kernel/iommu/0001与patches/kernel/iris/0013–0018：编码器固件经内容保护非像素流
+#   - 必须包含linux-patches:patches/iommu/0001与linux-patches:patches/iris/0011–0015：编码器固件经内容保护非像素流
 #     读写ARP缓冲，缺少CP非像素上下文时首次编码会导致整板复位。
-#   - encode_concurrent_instances>1还必须包含patches/kernel/iommu/0002、patches/kernel/iris/0034与
-#     patches/kernel/dts/0026：缺少0034时ARP固定于同一IOVA，第二路编码开流失败；缺少dts/0026时多并发
-#     内部缓冲可能落入内容保护范围导致整板复位。
+#   - encode_concurrent_instances>1还必须包含linux-patches:patches/iommu/0002与linux-patches:patches/iris/0030：
+#     缺少iris/0030时ARP固定于同一IOVA，第二路编码开流失败。内容保护范围由主线iris驱动在探测时保留
+#     （200473c198，Linux 7.4已包含），多并发时内部缓冲不会落入该范围。
 # Codec2侧依赖patches/android/v4l2-codec2/0008（输入块CPU读权限及RGB转NV12）与0009（HEVC编码组件），
 # 且需与media_codecs_c2.xml中的<Encoders>条目保持一致。
 # encode_concurrent_instances=3（AVC与HEVC共用，内核共8个ARP槽位）：超限时MediaCodec优先经资源管理器
@@ -745,11 +745,11 @@ PRODUCT_PACKAGES += \
 PRODUCT_PACKAGES += \
     android.hardware.light-service.gaokun3
 
-# LiveDisplay：面板CABC开关（vendor.lineage.livedisplay的IAdaptiveBacklight，节点来自patches/kernel/drm/0022）。
+# LiveDisplay：面板CABC开关（vendor.lineage.livedisplay的IAdaptiveBacklight，节点来自linux-patches:patches/drm/0017）。
 PRODUCT_PACKAGES += \
     vendor.lineage.livedisplay-service.gaokun3
 
-# 手写笔（M-Pencil）：gk3pend合并触摸从片驱动（patches/kernel/input/0011、patches/kernel/dts/0013）与笔MCU的
+# 手写笔（M-Pencil）：gk3pend合并触摸从片驱动（linux-patches:patches/input/0013、linux-patches:patches/dts/0016）与笔MCU的
 # 压感、侧键及电量并输出至uinput（权限见ueventd.gaokun3.rc与sepolicy/gk3pend.te，详见docs/dev/stylus.md）。
 PRODUCT_PACKAGES += \
     gk3pend
@@ -769,7 +769,7 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/bin/gaokun3-keyboard.sh:$(TARGET_COPY_OUT_VENDOR)/bin/gaokun3-keyboard.sh \
     $(LOCAL_PATH)/etc/keyboard.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/keyboard.rc
 
-# 触摸模式（基于EGoTouchRev-rebuild检测与一欧滤波，见patches/kernel/input/0017–0019与bin/gaokun3-touch-mode.sh）：
+# 触摸模式（基于EGoTouchRev-rebuild检测与一欧滤波，见linux-patches:patches/input/0019–0021与bin/gaokun3-touch-mode.sh）：
 # game与daily预设均关闭track_smoothing并将track_jump_dist2置0（开启jump检测会导致高速滑动被截断），
 # 两者仅相差hand_enabled（手掌识别）。默认设为game以减少游戏握持时边缘拇指导致的误拦截。
 PRODUCT_COPY_FILES += \
@@ -789,7 +789,7 @@ PRODUCT_SYSTEM_EXT_PROPERTIES += \
     persist.sys.gaokun3.perf_mode=balanced \
     persist.sys.gaokun3.perf_mode_auto=1
 
-# Kernel release reported to apps (patches/kernel/core/0008), changed in Settings -> System. init hands it
+# Kernel release reported to apps (linux-patches:patches/core/0008), changed in Settings -> System. init hands it
 # to the kernel before zygote starts; everything that is not an app keeps the real release.
 # Some environment checks accept only 4.x to 6.x. Placed in system_ext for the same reason as touch_mode above.
 PRODUCT_SYSTEM_EXT_PROPERTIES += \

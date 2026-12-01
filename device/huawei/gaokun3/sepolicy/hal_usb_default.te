@@ -10,7 +10,7 @@ r_dir_file(hal_usb_default, sysfs_batteryinfo)
 # 设置vendor.gaokun3.usbrole.{adb_pause,reversed,broken}与vendor.gaokun3.usb.no_android_usb，供init.gaokun3.usb.rc及Parts读取。
 set_prop(hal_usb_default, vendor_gaokun3_prop)
 
-# 向/sys/class/android_usb/android0/state（patches/kernel/ec-usb/0011）写入gadget连接状态供UsbDeviceManager读取。
+# 向/sys/class/android_usb/android0/state（linux-patches:patches/ec-usb/0015）写入gadget连接状态供UsbDeviceManager读取。
 r_dir_file(hal_usb_default, sysfs_android_usb)
 allow hal_usb_default sysfs_android_usb:file w_file_perms;
 

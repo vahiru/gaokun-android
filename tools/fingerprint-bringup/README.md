@@ -6,7 +6,7 @@
 
 ## 依赖
 
-* 内核需打入`patches/kernel/fingerprint/0001`（`qcom_scm_qseecom_app_load/_shutdown` + 32位TZ内存约束）。上游主线仅包含`LOOKUP`/`SEND`，不包含`LOAD`。
+* 内核需打入`linux-patches:patches/fingerprint/0001`（`qcom_scm_qseecom_app_load/_shutdown` + 32位TZ内存约束）。上游主线仅包含`LOOKUP`/`SEND`，不包含`LOAD`。
 
 ## 模块行为
 
@@ -19,7 +19,7 @@
 ## 运行步骤
 
 ```sh
-# 1) 启动带patches/kernel/fingerprint/0001补丁的测试内核（写boot分区或单次启动前需用户确认）
+# 1) 启动带linux-patches:patches/fingerprint/0001补丁的测试内核（写boot分区或单次启动前需用户确认）
 # 2) 推送模块与TA镜像
 adb push qcom_qseecom_fptest.ko /data/local/tmp/
 # fingerpr.mbn放在/data/local/tmp/（取自uup-drivers发布包，见device/huawei/gaokun3/firmware/README.md）
@@ -31,7 +31,7 @@ adb shell su -c 'dmesg | grep fptest | tail'
 
 预期`dmesg`输出`LOAD 成功！app_id=N`。
 
-## 构建（外部模块，指向带`patches/kernel/fingerprint/0001`补丁的内核树）
+## 构建（外部模块，指向带`linux-patches:patches/fingerprint/0001`补丁的内核树）
 
 ```sh
 make -C <kernel-tree> M=$PWD ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- modules

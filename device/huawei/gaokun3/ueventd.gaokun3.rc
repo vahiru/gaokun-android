@@ -22,18 +22,18 @@
 /dev/media*               0660   media      camera
 /dev/v4l-subdev*          0660   media      camera
 
-# 后置闪光灯（PM8350C，patches/kernel/dts/0006）：授予camera组写权限供相机HAL控制。
+# 后置闪光灯（PM8350C，linux-patches:patches/dts/0010）：授予camera组写权限供相机HAL控制。
 # ueventd通过SysfsPermissions::MatchWithSubsystem支持/sys/class/<subsystem>/<basename>匹配。
 /sys/class/leds/white:flash   brightness         0664   root   camera
 /sys/class/leds/white:flash   flash_brightness   0664   root   camera
 /sys/class/leds/white:flash   flash_strobe       0664   root   camera
 /sys/class/leds/white:flash   flash_timeout      0664   root   camera
 
-# 手写笔（M-Pencil）：触摸从片驱动（patches/kernel/input/0011）帧数据节点，供gk3pend（user system）读取。
+# 手写笔（M-Pencil）：触摸从片驱动（linux-patches:patches/input/0013）帧数据节点，供gk3pend（user system）读取。
 /dev/gk3_pen              0660   system     system
 
 # USB端口HAL（usb/，user system）所需节点：切换port0数据角色（role）、拔线后重置UDC连接（soft_connect）、
-# 以及向UsbDeviceManager上报gadget状态（patches/kernel/ec-usb/0011的android_usb类）。
+# 以及向UsbDeviceManager上报gadget状态（linux-patches:patches/ec-usb/0015的android_usb类）。
 # 切回device模式重新创建UDC时，ueventd会在HandleUevent中经FixupSysPermissions重新应用soft_connect权限。
 /sys/class/usb_role/a600000.usb-role-switch   role           0664   root   system
 /sys/class/udc/a600000.usb                    soft_connect   0220   root   system

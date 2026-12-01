@@ -33,7 +33,7 @@ cp -r /tmp/fw/firmware/* device/huawei/gaokun3/firmware/
 python3 -I scripts/wifi/ath11k-board-alias.py device/huawei/gaokun3/firmware/ath11k/WCN6855/hw2.0/board-2.bin
 ```
 
-设备树按`HW_GK3`选择Wi-Fi射频校准数据（`patches/kernel/dts/0025`），而`linux-firmware`只在`qmi-chip-id=2`下登记了这份数据，本机芯片上报的是18。脚本为`qmi-chip-id=18`补充一个指向同一份数据的名称，写入前校验数据的SHA-256，已包含该名称时不改动文件。缺少该名称时驱动会改用通用数据，信号减弱约22 dB，因此`device.mk`会使构建失败。从早于此改动的系统中拉取的`board-2.bin`同样需要运行此脚本。
+设备树按`HW_GK3`选择Wi-Fi射频校准数据（`linux-patches:patches/dts/0027`），而`linux-firmware`只在`qmi-chip-id=2`下登记了这份数据，本机芯片上报的是18。脚本为`qmi-chip-id=18`补充一个指向同一份数据的名称，写入前校验数据的SHA-256，已包含该名称时不改动文件。缺少该名称时驱动会改用通用数据，信号减弱约22 dB，因此`device.mk`会使构建失败。从早于此改动的系统中拉取的`board-2.bin`同样需要运行此脚本。
 
 ## 三、从公开Windows驱动归档提取（无需保留Windows分区）
 
@@ -60,7 +60,7 @@ unzip -o 200.0.10.0.zip 'qc*.cab' 'Qc*.cab' 'gfspi.cab'
 
 两者都是专有二进制，不入库，但构建必需：缺失或哈希不符时[`fingerprint.mk`](../fingerprint/fingerprint.mk)直接报错。
 
-- `fingerpr.mbn`：指纹可信应用（TA名`fingerprint`，单一secelf，3669575字节，sha256前缀`b081543c7b6ae4`），与上表`QcTreeExtOem8280.cab`中的相同。fpcmd驱动（`patches/kernel/fingerprint/0002`）通过`kernel_read_file_from_path(..., READING_FIRMWARE)`读取`/vendor/firmware/fingerpr.mbn`。
-- `gaokun3-goodix-cfg.bin`：装Goodix GDIX5125的机器初始化时下发的传感器配置（类型14，224字节，sha256前缀`273537378e759cc1`），取自同一发布包`gfspi.cab`中的`gfspi.dll`。驱动（`patches/kernel/fingerprint/0003`）从`/vendor/firmware/gaokun3-goodix-cfg.bin`读取，只接受这一份，再按每台机器的OTP修补。
+- `fingerpr.mbn`：指纹可信应用（TA名`fingerprint`，单一secelf，3669575字节，sha256前缀`b081543c7b6ae4`），与上表`QcTreeExtOem8280.cab`中的相同。fpcmd驱动（`linux-patches:patches/fingerprint/0002`）通过`kernel_read_file_from_path(..., READING_FIRMWARE)`读取`/vendor/firmware/fingerpr.mbn`。
+- `gaokun3-goodix-cfg.bin`：装Goodix GDIX5125的机器初始化时下发的传感器配置（类型14，224字节，sha256前缀`273537378e759cc1`），取自同一发布包`gfspi.cab`中的`gfspi.dll`。驱动（`linux-patches:patches/fingerprint/0003`）从`/vendor/firmware/gaokun3-goodix-cfg.bin`读取，只接受这一份，再按每台机器的OTP修补。
 
 用第三节解出的`fingerpr.mbn`和`gfspi.dll`运行`python3 scripts/fingerprint/prepare-crdroid.py --ta <fingerpr.mbn> --gfspi <gfspi.dll>`，脚本核对TA哈希、从`gfspi.dll`导出模板，再把两者放到这里。不传`--ta`时TA改从私有交接包读取，不传`--gfspi`时读取仓库根目录的`gfspi.dll`。完整步骤见[指纹HAL说明](../fingerprint/README.md)。

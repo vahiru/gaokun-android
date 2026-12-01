@@ -23,7 +23,7 @@ bash installer/tools/build/build-live.sh --release <发布目录> --firmware <�
 ## 二、关键设计
 
 1. **与Android共用同一内核**：
-   Live安装器与Android使用完全相同的内核与`gaokun3.dtb`，只以`initramfs.img`和内核参数区分。为此[`scripts/kernel-config-android.sh`](../../scripts/kernel-config-android.sh)内建了：
+   Live安装器与Android使用完全相同的内核与`gaokun3.dtb`，只以`initramfs.img`和内核参数区分。为此[linux-patches的`config/kernel-config-android.sh`](https://github.com/gaokun3-dev/linux-patches/blob/linux-7.4.y/config/kernel-config-android.sh)内建了：
    - `CONFIG_SQUASHFS=y`（挂载只读根文件系统）。
    - `CONFIG_NTFS3_FS=y`（双系统安装前只读挂载Windows分区，检查Windows是否处于休眠，同时显式禁用旧版`CONFIG_NTFS_FS`）。
    - `CONFIG_NLS_UTF8=y`（支持FAT32上的非ASCII文件名）。

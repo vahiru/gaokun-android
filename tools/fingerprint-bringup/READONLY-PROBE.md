@@ -10,7 +10,7 @@
 
 ## 使用前提
 
-先构建并核验带 `patches/kernel/fingerprint/0001` 的匹配实验内核及模块。保留正式内核，使用独立启动项，
+先构建并核验带 `linux-patches:patches/fingerprint/0001` 的匹配实验内核及模块。保留正式内核，使用独立启动项，
 确认模块实际未引用裸 SMC。编译时可通过命令行覆盖现有 Makefile 的 `obj-m`，
 只构建新模块；不要为方便而强制跳过版本或符号检查：
 
@@ -51,7 +51,7 @@ LOAD 前失败可释放全部资源。开始 LOAD 前持有模块引用；此后
 缓冲和模块引用、禁止重复触发，要求重启恢复。
 只有明确 SHUTDOWN 成功后才释放缓冲和引用。不要强制卸载模块。
 
-`patches/kernel/fingerprint/0001` 的 listener 轮数上限只能限制每次 SMC **已经返回**后的循环，不能
+`linux-patches:patches/fingerprint/0001` 的 listener 轮数上限只能限制每次 SMC **已经返回**后的循环，不能
 中断不返回的 SMC；因此不能承诺“不会硬挂”。首条命令还可能触发 TA 初始化时
 读取模板信息，无 listener 的失败应答是否能完成仍待实机验证。现场须可恢复电源。
 本候选没有注册安全存储 listener，也没有放宽 SELinux。

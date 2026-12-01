@@ -91,7 +91,7 @@ The table below lists the limitations to keep in mind in daily use. The full exp
 | Topic | What it means | What to do |
 |---|---|---|
 | Data encryption | `/data` is not encrypted: anyone who has the machine can read all data on it | Do not store sensitive data on it |
-| Root | ReSukiSU is built into the kernel; apps that detect root may refuse to run | Use at your own discretion |
+| Root | BakaSU is built into the kernel; apps that detect root may refuse to run | Use at your own discretion |
 | Boot security | Secure Boot must be disabled | This is required to run a third-party OS on this machine; there is no way around it |
 | Google certification | The device is not Play Protect certified, so the Play Store works properly only after you register it manually | Register it once, following the [installation guide](docs/INSTALL.md#this-device-isnt-play-protect-certified) |
 | Use in mainland China | The system ships only Google apps and no Chinese app store | Use a third-party app store such as CoolApk |

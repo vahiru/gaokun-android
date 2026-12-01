@@ -61,11 +61,11 @@ genfscon sysfs /devices/platform/soc@0/c440000.spmi/spmi-0/0-00/c440000.spmi:pmi
 # efivarfs：无genfscon时文件默认为unlabeled，强制模式下创建EFI变量会被filesystem associate拦截（详见file.te）。
 genfscon efivarfs / u:object_r:gaokun3_efivarfs:s0
 
-# 手写笔（M-Pencil）电量节点：触摸从片驱动（patches/kernel/input/0011）有意将power supply注册在virtual下，
+# 手写笔（M-Pencil）电量节点：触摸从片驱动（linux-patches:patches/input/0013）有意将power supply注册在virtual下，
 # 使Android输入框架能从gk3pend的uinput虚拟设备向上匹配到该电池，供system_server与health HAL读取。
 genfscon sysfs /devices/virtual/power_supply/m-pencil u:object_r:sysfs_gaokun3_pen_battery:s0
 
-# Kernel release reported to apps (patches/kernel/core/0008).
+# Kernel release reported to apps (linux-patches:patches/core/0008).
 genfscon proc /sys/kernel/app_osrelease u:object_r:gaokun3_proc_app_osrelease:s0
 
 # GPU最低频率（Power HAL写入，见file.te）。/sys/class/devfreq/3d00000.gpu是指向这里的符号链接。

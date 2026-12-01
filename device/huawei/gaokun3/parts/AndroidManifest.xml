@@ -199,7 +199,7 @@
                 android:resource="@drawable/ic_stylus" />
         </activity>
 
-        <!-- Kernel version spoofing (patches/kernel/core/0008), injected into Settings → System. -->
+        <!-- Kernel version spoofing (linux-patches:patches/core/0008), injected into Settings → System. -->
         <activity
             android:name="com.huawei.gaokun3.parts.AppKernelSettingsActivity"
             android:exported="true"

@@ -31,7 +31,7 @@
 | 文档 | 内容说明 |
 |---|---|
 | [dev/hardware.md](dev/hardware.md) | 硬件清单与平台基线：SoC/外设拓扑、BIOS 2.16引脚警告、DRM/DSI显示、USB控制器分工、专有固件清单与`efi_pstore`崩溃日志机制 |
-| [dev/android-bringup.md](dev/android-bringup.md) | Android系统移植总览：UEFI双阶段启动链路、必选内核Kconfig项、温控/电源/导航栏HAL、桌面模式、Wi-Fi 6E与蓝牙集成、SELinux策略与内置`ReSukiSU` |
+| [dev/android-bringup.md](dev/android-bringup.md) | Android系统移植总览：UEFI双阶段启动链路、必选内核Kconfig项、温控/电源/导航栏HAL、桌面模式、Wi-Fi 6E与蓝牙集成、SELinux策略与内置`BakaSU` |
 | [dev/gpu-turnip.md](dev/gpu-turnip.md) | Adreno 690 GPU加速架构：Turnip + ANGLE + DPU图形栈、`VkNativeBufferANDROID`延迟绑定修复、GPU SMMU中断与带宽投票修复、GPU抢占、游戏/应用专项修复及P010零拷贝合成 |
 | [dev/mesa-a17.md](dev/mesa-a17.md) | Android 17上的Mesa 26.1 Turnip构建管线（`meson2hermetic`与`scripts/mesa-a17/`） |
 | [dev/audio-video.md](dev/audio-video.md) | 音频与硬件视频编解码：Audioreach/SoundWire拓扑、扬声器增益与防爆音、有线耳机插拔检测、内置麦克风录音、低延迟音频播放、蓝牙耳机通话（HFP软件数据通路）及`qcom-iris`视频硬件编解码 |
@@ -60,7 +60,7 @@
 
 - 启动入口与Fastboot：[`tools/gk3boot/README.md`](../tools/gk3boot/README.md)、[`device/huawei/gaokun3/prebuilt-gk3boot/README.md`](../device/huawei/gaokun3/prebuilt-gk3boot/README.md)
 - 安装器：[`installer/tools/README.md`](../installer/tools/README.md)、[`installer/live/README.md`](../installer/live/README.md)、[`installer/common/README.md`](../installer/common/README.md)、[`installer/windows/README.md`](../installer/windows/README.md)
-- 补丁队列：[`patches/README.md`](../patches/README.md)、[`patches/libcamera/README.md`](../patches/libcamera/README.md)、[`patches/resukisu/README.md`](../patches/resukisu/README.md)
+- 补丁队列：[`patches/README.md`](../patches/README.md)、[`patches/libcamera/README.md`](../patches/libcamera/README.md)、[`patches/bakasu/README.md`](../patches/bakasu/README.md)
 - 设备树HAL、音频后处理与内置配置：[`camera/README.md`](../device/huawei/gaokun3/camera/README.md)、[`fingerprint/README.md`](../device/huawei/gaokun3/fingerprint/README.md)、[`power/README.md`](../device/huawei/gaokun3/power/README.md)、[`sensors-hal/README.md`](../device/huawei/gaokun3/sensors-hal/README.md)、[`ssc/README.md`](../device/huawei/gaokun3/ssc/README.md)、[`micarray/README.md`](../device/huawei/gaokun3/micarray/README.md)、[`denoise/README.md`](../device/huawei/gaokun3/denoise/README.md)、[`speakerfx/README.md`](../device/huawei/gaokun3/speakerfx/README.md)、[`effects/README.md`](../device/huawei/gaokun3/effects/README.md)、[`wifi/regdb/README.md`](../device/huawei/gaokun3/wifi/regdb/README.md)
 - 构建输入准备：[`firmware/README.md`](../device/huawei/gaokun3/firmware/README.md)、[`hexagonrpcd-root/README.md`](../device/huawei/gaokun3/hexagonrpcd-root/README.md)、[`prebuilt-boot/README.md`](../device/huawei/gaokun3/prebuilt-boot/README.md)、[`prebuilt-apps/fcitx5/README.md`](../device/huawei/gaokun3/prebuilt-apps/fcitx5/README.md)
 - 调试、bringup与性能脚本：[`tools/fingerprint-bringup/README.md`](../tools/fingerprint-bringup/README.md)、[`scripts/touch/README.md`](../scripts/touch/README.md)、[`scripts/perf/README.md`](../scripts/perf/README.md)、[`scripts/selinux/README.md`](../scripts/selinux/README.md)、[`scripts/s2idle/README.md`](../scripts/s2idle/README.md)、[`scripts/gmu-forensics/README.md`](../scripts/gmu-forensics/README.md)、[`scripts/camera/README.md`](../scripts/camera/README.md)、[`scripts/ssc/README.md`](../scripts/ssc/README.md)

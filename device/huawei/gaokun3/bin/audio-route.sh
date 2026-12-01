@@ -26,7 +26,7 @@ while [ ! -e /dev/snd/controlC0 ] && [ $n -lt 60 ]; do sleep 1; n=$((n+1)); done
 #   开启会导致音频流起停爆音，关闭不影响稳态响度（偏差<0.3dB）。
 # - 数字增益不超过单位增益84（0dB），响度由PA提供，避免高电平素材数字削波（90=+6dB会导致-6dBFS削波）。
 # - 通过右功放DT节点是否存在qcom,port-mapping区分内核版本（需gaokun3_scripts.te授予sysfs stat权限）：
-#   * 存在（含patches/kernel/audio/0007–0008与patches/kernel/dts/0016）：VISENSE=0（无扬声器保护时关闭，
+#   * 存在（含linux-patches:patches/audio/0002–0003与linux-patches:patches/dts/0019）：VISENSE=0（无扬声器保护时关闭，
 #     与上游UCM一致）、WSA_DIG=78（-6dB，补偿动态DRE带来的约+6dB满幅增量）。
 #   * 不存在（旧内核）：VISENSE=1、WSA_DIG=84（无端口映射时VISENSE=0+BOOST=0会使右DAC落入3号端口而无声）。
 # - 此处设为基准数字音量；低音处理（speakerfx）在播放时临时将数字音量提至84并在结束后恢复（见speakerfx/README.md）。
@@ -69,7 +69,7 @@ setprop vendor.gaokun3.audioroute.spkdig "$WSA_DIG" ||
     log -t audioroute "写不进 vendor.gaokun3.audioroute.spkdig（低音处理不会借数字音量余量）"
 
 # PA音量分两步写入以兼容新旧内核：上方已设为上游上限17（0dB），此处再尝试提升至PA_TARGET=21（+6dB，
-# 步进1.5dB，patches/kernel/audio/0001将上限放宽至23/+9dB）。不可颠倒写入顺序；
+# 步进1.5dB，linux-patches:patches/audio/0001将上限放宽至23/+9dB）。不可颠倒写入顺序；
 # 若任一通道失败则双侧回退至17，保持左右声道平衡。进一步提高PA增益前需检查起停爆音及
 # /sys/class/hwmon/*/temp1_input功放温度。
 PA_TARGET=21
@@ -117,7 +117,7 @@ log -t audioroute "耳机麦路由已应用（PCM2 / TX）"
 # 序列对应上游UCM的codecs/qcom-lpass/va-macro/DMIC0EnableSeq.conf与DMIC1EnableSeq.conf。
 # 必须接通MultiMedia4 Mixer与VA DMIC通路以构成完整DAPM路径，否则PCM 3无法打开。
 # 注：PCM 2与PCM 3采集设备均仅支持双声道（channels min=2 max=2），单声道参数会被hw_params拒绝。
-# VA_DECn Volume刻度为v-84 dB，112=+28dB；依赖patches/kernel/dts/0019抑制4.8MHz时钟下的脉冲噪声。
+# VA_DECn Volume刻度为v-84 dB，112=+28dB；依赖linux-patches:patches/dts/0022抑制4.8MHz时钟下的脉冲噪声。
 set -- \
     "MultiMedia4 Mixer VA_CODEC_DMA_TX_0" 1 \
     "VA DEC0 MUX" VA_DMIC \
@@ -137,4 +137,4 @@ log -t audioroute "内置麦路由已应用（PCM3 / VA / DMIC0+1）"
 # - SpkrLeft/Right BOOST Switch为0（上游为1），消除起停爆音且无响度损失。
 # - SpkrLeft/Right VISENSE Switch与WSA_RXn Digital Volume按DT port-mapping动态选择（0/78或1/84）。
 # - WSA_RXn Digital Volume刻度为v-84 dB，内核sound/soc/qcom/sc8280xp.c通过snd_soc_limit_volume()
-#   限制上限（上游81=-3dB；patches/kernel/audio/0001调整为84=0dB防削波，并将PA上限由17提至23）。
+#   限制上限（上游81=-3dB；linux-patches:patches/audio/0001调整为84=0dB防削波，并将PA上限由17提至23）。

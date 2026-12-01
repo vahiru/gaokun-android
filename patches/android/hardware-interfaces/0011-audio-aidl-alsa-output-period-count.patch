@@ -5,7 +5,7 @@ alsa_utils derives the ALSA period_count of all built-in devices from a single
 property (ro.hardware.audio.tinyalsa.period_count, default 4), shared by
 playback and capture. Playback can run with 3 periods (one period less output
 latency; 3 x 240 frames = 15 ms with 5 ms blocks and the 240-frame playback
-step of kernel/audio/0013), whereas capture requires 4 periods to
+step of linux-patches:patches/audio/0008), whereas capture requires 4 periods to
 buffer incoming audio while the capture hook runs synchronous IPC.
 
 Read ro.vendor.audio.primary.out_period_count in openProxyForAttachedDevice()

@@ -70,7 +70,7 @@ Android App / SystemUI / SurfaceFlinger (renderengine = skiagl / skiavkthreaded)
 2. 将查询到的modifier（如`DRM_FORMAT_MOD_QCOM_COMPRESSED`或`DRM_FORMAT_MOD_LINEAR`）写入`image->vk.drm_format_mod`，调用`tu_image_update_layout()`重新计算Turnip内部布局（避免`tu_CreateImage`阶段假定的线性布局与Gralloc实际分配的UBWC布局不一致导致渲染错位或越界写）。
 3. 调用`vk_android_import_anb()`将DMA-BUF fd导入为`VkDeviceMemory`，再通过`image->ops->bind_memory()`绑定`image->bo`并映射正确的GPU IOVA。
 
-## 三、GPU SMMU上下文故障中断（`kernel/dts/0027`）与失速（Stall-on-Fault）
+## 三、GPU SMMU上下文故障中断（`linux-patches:patches/dts/0028`）与失速（Stall-on-Fault）
 
 ### 1. 中断号错位与死锁链
 
@@ -83,11 +83,11 @@ SC8280XP的GPU SMMU（`3da0000.iommu`，`qcom,sc8280xp-smmu-500`）在`msm_iommu
 3. 随后GPU进入空闲休眠时，GMU固件尝试抽空总线但永远等不到空闲，报`HFI_H2F_MSG_GX_BW_PERF_VOTE`超时（`-110`），`cx gdsc`无法塌缩。
 4. 内核尝试调用`a6xx_recover`复位GPU，但复位路径写寄存器同样走已冻结的AHB路径，最终导致GPU恢复工作队列永久卡死。
 
-`kernel/dts/0027`是上游的修正（qcom树`arm64-for-7.5`分支，`89083b1e9e31`），按CB顺序改为SPI 680–688与703。应用之后，GPU页错误会进入`adreno_fault_handler`：`dmesg`打印`*** gpu fault: ttbr0=... iova=... dir=... type=...`，`/proc/interrupts`中`arm-smmu-context-fault`（GIC INTID 712起）的计数随之增加。
+`linux-patches:patches/dts/0028`是上游的修正（qcom树`arm64-for-7.5`分支，`89083b1e9e31`），按CB顺序改为SPI 680–688与703。应用之后，GPU页错误会进入`adreno_fault_handler`：`dmesg`打印`*** gpu fault: ttbr0=... iova=... dir=... type=...`，`/proc/interrupts`中`arm-smmu-context-fault`（GIC INTID 712起）的计数随之增加。
 
 ### 2. 内核的故障处理
 
-`kernel/dts/0027`之后故障完全由内核处理。在A690上用Vulkan计算着色器经buffer device address向未映射地址写入，实测如下：
+`linux-patches:patches/dts/0028`之后故障完全由内核处理。在A690上用Vulkan计算着色器经buffer device address向未映射地址写入，实测如下：
 
 - **少量故障**：一次提交向512页以内的未映射地址写入时，第一次故障冻结该笔事务并进入`adreno_fault_handler`。内核打印`*** gpu fault`，关闭失速，生成devcoredump（`/sys/class/devcoredump/devcd*`），再写`RESUME`终止该笔事务。作业正常结束，写入被丢弃，应用不受影响。失速至少关闭500 ms，并且要等devcoredump被读取或删除（5分钟后自动删除）、下一次提交时才重新开启，在此之前的故障直接终止，不再生成devcoredump。含`fault-info`一节的devcoredump说明事务确实被冻结过（`FSR.SS`）；GPU挂起复位时也会生成devcoredump，但没有这一节。
 - **大量故障**：一次提交向768页及以上写入，或经错误指针连续写入256 KB（65535次写入）时，内核只报告前两次故障，约150 ms后硬件挂起检测触发`hangcheck recover`复位GPU。出错的进程收到`VK_ERROR_DEVICE_LOST`，其他进程不受影响。若一直清除`CFCFG`、只用终止模式，同样的负载不会使GPU挂起；但大量故障说明应用本身已经出错，出错的应用收到设备丢失错误是预期行为，本项目沿用上游内核的默认处理。
@@ -101,20 +101,20 @@ SC8280XP的GPU SMMU（`3da0000.iommu`，`qcom,sc8280xp-smmu-500`）在`msm_iommu
 - **Mesa构建工具链**：Android 17使用上游生成器`meson2hermetic`（`meson convert`）生成`Android.bp`，具体适配步骤见[mesa-a17.md](mesa-a17.md)。
 
 
-## 五、GPU抢占（`kernel/drm/0016`、`mesa/0012`、`mesa/0013`）
+## 五、GPU抢占（`linux-patches:patches/drm/0011`、`mesa/0012`、`mesa/0013`）
 
 内屏是竖屏，横屏应用的图层要旋转，HWC做不了，只能由SurfaceFlinger每帧用GPU合成。没有抢占时所有队列共用一个ring，SurfaceFlinger的合成要等正在执行的应用提交跑完；GPU满载的游戏里，这会让合成赶不上刷新，整屏跟着掉帧。
 
 ### 1. 各部分如何配合
 
-- **内核**（`kernel/drm/0016`）：主线的抢占代码原本只接在A7xx上，这个补丁让A6xx也走同一套流程，并给A690打开`ADRENO_QUIRK_PREEMPTION`，于是有4个ring。每次提交末尾插入`CP_CONTEXT_SWITCH_YIELD`，在提交之间切换ring；队列创建时带了`MSM_SUBMITQUEUE_ALLOW_PREEMPT`的，内核还用IB1LIST标记包住它的IB列表，CP可以在IB内部的分块边界抢占。只在提交之间切换不够：游戏一帧的GPU工作本身就接近刷新周期，SurfaceFlinger等的正是那次还没跑完的提交。
-- **队列优先级**：用户态优先级由`msm_gpu_convert_priority()`换算成ring号和调度优先级（`kernel/drm/0014`修正了同一ring内方向相反的换算）。有4个ring时内核报告12级（`MSM_PARAM_PRIORITIES`），Turnip（`mesa/0013`）在这种情况下才声明`VK_QUEUE_GLOBAL_PRIORITY_REALTIME`，REALTIME落在最高的ring 0，默认的MEDIUM落在ring 2。
+- **内核**（`linux-patches:patches/drm/0011`）：主线的抢占代码原本只接在A7xx上，这个补丁让A6xx也走同一套流程，并给A690打开`ADRENO_QUIRK_PREEMPTION`，于是有4个ring。每次提交末尾插入`CP_CONTEXT_SWITCH_YIELD`，在提交之间切换ring；队列创建时带了`MSM_SUBMITQUEUE_ALLOW_PREEMPT`的，内核还用IB1LIST标记包住它的IB列表，CP可以在IB内部的分块边界抢占。只在提交之间切换不够：游戏一帧的GPU工作本身就接近刷新周期，SurfaceFlinger等的正是那次还没跑完的提交。
+- **队列优先级**：用户态优先级由`msm_gpu_convert_priority()`换算成ring号和调度优先级（主线`3c3050df314a`修正了同一ring内方向相反的换算，Linux 7.4已包含）。有4个ring时内核报告12级（`MSM_PARAM_PRIORITIES`），Turnip（`mesa/0013`）在这种情况下才声明`VK_QUEUE_GLOBAL_PRIORITY_REALTIME`，REALTIME落在最高的ring 0，默认的MEDIUM落在ring 2。
 - **ANGLE**：ROM里的ANGLE看到队列族支持REALTIME时，会给整个进程的设备都用REALTIME。所以SurfaceFlinger和所有通过ANGLE绘制的界面（HWUI的Skia OpenGL）都在ring 0，直接用Vulkan的应用（例如用Unity Vulkan后端的游戏）在ring 2，前者可以抢占后者。用OpenGL ES的游戏也经过ANGLE，与SurfaceFlinger同在ring 0，彼此不抢占。
 - **Turnip的A6xx抢占路径**：Turnip在内核接受`ALLOW_PREEMPT`时（`has_preemption`）就按抢占会丢失状态来生成命令，例如每个分块重新写VSC地址（`tu6_emit_tile_select()`）。这条路径原本为KGSL后端编写，`mesa/0013`让msm上的A6xx队列也声明`ALLOW_PREEMPT`。
 
 ### 2. 必须同时带上的修正
 
-`mesa/0012`是上游Mesa的`ebdcf841`（“tu: Always lazy_init_vsc for tiler rendering”）。内核一报告抢占，Turnip就会走上面那条路径；没有这个修正时，不用硬件分块的GMEM渲染会写出未初始化的VSC地址，CP报`CP_HW_FAULT 0x13c00000`并触发GPU恢复，Chromium的合成最容易碰到。因此`kernel/drm/0016`不能单独发布，必须和`mesa/0012`一起。
+`mesa/0012`是上游Mesa的`ebdcf841`（“tu: Always lazy_init_vsc for tiler rendering”）。内核一报告抢占，Turnip就会走上面那条路径；没有这个修正时，不用硬件分块的GMEM渲染会写出未初始化的VSC地址，CP报`CP_HW_FAULT 0x13c00000`并触发GPU恢复，Chromium的合成最容易碰到。因此`linux-patches:patches/drm/0011`不能单独发布，必须和`mesa/0012`一起。
 
 ### 3. 已知限制
 
@@ -122,8 +122,8 @@ SC8280XP的GPU SMMU（`3da0000.iommu`，`qcom,sc8280xp-smmu-500`）在`msm_iommu
 - 抢占记录定为5096K：A660固件从记录内600K处开始保存GMEM，4M的GMEM要用到4696K，超过主线默认的4192K；5096K是固件自己在大配置下使用的记录大小。
 - CP在抢占前后恢复的静态寄存器表取自下游驱动的A6xx和A650系列列表，下游驱动没有A690专用的表；IFPC相关的部分没有放进去，因为本驱动在A690上不启用IFPC。
 - 抢占时CP会保存和恢复GMEM，会占用一部分GPU时间。
-- GPU每次运行时挂起都会把4个抢占记录清零（`kernel/drm/0015`，共约20 MB），会占用一些CPU时间。
-- 抢占超时或抢占出错时，GPU会被复位，正在执行的应用可能因此丢失GPU上下文。主线的恢复流程原本在当前ring空闲时（找不到要怪罪的提交）直接跳过，抢占状态停在FAULTED，所有ring都不再执行；`kernel/drm/0017`让这种情况也照常复位并重放，`dmesg`里会多一行`no pending submit on the active ring, resetting anyway`。
+- GPU每次运行时挂起都会把4个抢占记录清零（主线`034b2e10481f`，Linux 7.4已包含，共约20 MB），会占用一些CPU时间。
+- 抢占超时或抢占出错时，GPU会被复位，正在执行的应用可能因此丢失GPU上下文。主线的恢复流程原本在当前ring空闲时（找不到要怪罪的提交）直接跳过，抢占状态停在FAULTED，所有ring都不再执行；`linux-patches:patches/drm/0012`让这种情况也照常复位并重放，`dmesg`里会多一行`no pending submit on the active ring, resetting anyway`。
 - 如果抢占卡住期间被切走的ring又收到新提交，hangcheck大约1秒后会照常复位GPU，但会把那次提交当作元凶：它其实从没执行过（卡住期间内核不写WPTR）。用VM_BIND的Vulkan应用（Turnip）会因此收到设备丢失。抢占若在某种情况下反复失败，每次都是约10秒卡顿加一次复位，没有计数，也不会自动关闭抢占。
 - 抢占跨整机挂起的情况尚未实测；GPU运行时挂起（同一个`pm_suspend`回调）之后工作正常。
 - 用OpenGL ES的游戏与SurfaceFlinger同在ring 0，不受益。
@@ -135,9 +135,9 @@ SC8280XP的GPU SMMU（`3da0000.iommu`，`qcom,sc8280xp-smmu-500`）在`msm_iommu
 - tracefs的`drm_msm_gpu/msm_gpu_preemption_trigger`和`msm_gpu_preemption_irq`记录每次切换，两者应一一对应；`msm_gpu_submit`的`ring=`字段显示每次提交进了哪个ring。
 - GPU挂死时用Mesa的`crashdec -f`解码devcoredump（`/sys/class/devcoredump/devcd*/data`，5分钟后自动删除）；A690要先把dump里的`revision: 0 (06090000)`改成`revision: 690 (6.9.0.0)`。只需查看GMU HFI消息、GMU固件trace或`ring0`当前位置附近的PM4包时，可以用[`scripts/gmu-forensics/`](../../scripts/gmu-forensics/README.md)中的解析脚本。
 
-## 六、GPU的DDR带宽投票（`kernel/dts/0028`）
+## 六、GPU的DDR带宽投票（`linux-patches:patches/dts/0029`）
 
-GPU的每档OPP在`opp-peak-kBps`中声明对DDR（`ebi`）的峰值带宽投票，devfreq切换频率时由OPP框架经interconnect提交给RPMh。主线的取值漏乘了DDR接口宽度（4字节），实际填的是DDR频率（kHz），投票只有应有值的四分之一。`kernel/dts/0028`是已提交上游、尚待评审的修正，改为1804000、6220000、10944000 kB/s（对应DDR 451、1555、2736 MHz）。
+GPU的每档OPP在`opp-peak-kBps`中声明对DDR（`ebi`）的峰值带宽投票，devfreq切换频率时由OPP框架经interconnect提交给RPMh。主线的取值漏乘了DDR接口宽度（4字节），实际填的是DDR频率（kHz），投票只有应有值的四分之一。`linux-patches:patches/dts/0029`是已提交上游、尚待评审的修正，改为1804000、6220000、10944000 kB/s（对应DDR 451、1555、2736 MHz）。
 
 修正之前，GPU即使在最高频率，投票（2.7 GB/s）也低于NVMe控制器（`1c20000.pcie`）常驻的3.94 GB/s，DDR档位实际由NVMe的投票决定，GPU可用的带宽与自身频率无关。修正之后，GPU在410 MHz及以上会提高DDR档位；270 MHz的投票（1.8 GB/s）仍低于NVMe的投票，界面合成等轻载下DDR档位不变。
 

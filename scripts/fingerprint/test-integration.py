@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline integration checks; do not substitute for an Android HAL build."""
 import hashlib
+import os
 from pathlib import Path
 import re
 import shutil
@@ -14,23 +15,21 @@ FP = ROOT / 'device/huawei/gaokun3/fingerprint'
 
 with tempfile.TemporaryDirectory(prefix='gk3-fp-integration-') as tmp:
     tmp = Path(tmp)
-    dest = tmp / 'kernel/drivers/firmware/qcom'
-    dest.mkdir(parents=True)
-    for name in ('Makefile', 'Kconfig'):
-        shutil.copyfile(ROOT / 'refs/linux-v7.2-rc2-git/drivers/firmware/qcom' / name, dest / name)
-    for name in ('kernel/fingerprint/0002-firmware-qcom-gaokun3-fingerprint-ioctl.patch',
-                 'kernel/fingerprint/0003-firmware-qcom-gaokun3-fpcmd-add-the-Goodix-GDIX5125-sensor.patch'):
-        patch = ROOT / 'patches' / name
-        subprocess.run(['git', 'apply', '--check', str(patch)], cwd=tmp / 'kernel', check=True)
-        subprocess.run(['git', 'apply', str(patch)], cwd=tmp / 'kernel', check=True)
-    assert (dest / 'gaokun3_fpcmd.h').read_bytes() == (FP / 'gaokun3_fpcmd.h').read_bytes()
-    source = (dest / 'qcom_qseecom_fpcmd.c').read_text()
-    assert '/vendor/firmware/fingerpr.mbn' in source
-    assert '/vendor/firmware/gaokun3-goodix-cfg.bin' in source
-    assert 'static int fp_open(' in source and 'static int fp_release(' in source
-    assert 'fp_shutdown_failed = true;' in source
-    assert (dest / 'gaokun3_fpcmd_goodix.h').exists()
-    print('PASS: kernel patch application (fingerprint/0002 + 0003), UAPI equality, exclusive owner/shutdown guard')
+    # The kernel driver comes from linux-patches (patches/fingerprint/0002, 0003); check it in a
+    # kernel tree prepared by scripts/kernel-prepare.sh.
+    ktree = os.environ.get('GK3_KTREE')
+    if ktree:
+        dest = Path(ktree) / 'drivers/firmware/qcom'
+        assert (dest / 'gaokun3_fpcmd.h').read_bytes() == (FP / 'gaokun3_fpcmd.h').read_bytes()
+        source = (dest / 'qcom_qseecom_fpcmd.c').read_text()
+        assert '/vendor/firmware/fingerpr.mbn' in source
+        assert '/vendor/firmware/gaokun3-goodix-cfg.bin' in source
+        assert 'static int fp_open(' in source and 'static int fp_release(' in source
+        assert 'fp_shutdown_failed = true;' in source
+        assert (dest / 'gaokun3_fpcmd_goodix.h').exists()
+        print('PASS: kernel driver in GK3_KTREE (linux-patches:patches/fingerprint/0002 + 0003), UAPI equality, exclusive owner/shutdown guard')
+    else:
+        print('SKIP: kernel driver checks; set GK3_KTREE to a tree prepared by scripts/kernel-prepare.sh')
 
     # Check implemented methods against the real frozen Android V4 API snapshot.
     api = (ROOT / 'refs/a17/hardware/interfaces/biometrics/fingerprint/aidl/aidl_api'

@@ -5,7 +5,7 @@
  * 阈值仅36.0°C，而本机空载温度即达36–37°C，达到SHUTDOWN会由ThermalManagerService直接关机。
  * CPU/GPU等温区按裸片温度分级（kHot），SKIN阈值见下。
  *
- * SKIN：内核带有板载热敏电阻温区sys-therm1–4（patches/kernel/dts/0031）时，四路各作为一个
+ * SKIN：内核带有板载热敏电阻温区sys-therm1–4（linux-patches:patches/dts/0032）时，四路各作为一个
  * SKIN温度上报，阈值以各自当前最低的被动降频点t为准：LIGHT=t-2、MODERATE=t（内核从这里开始
  * 降频）、SEVERE=t+4（降频已到最低保留性能附近）、CRITICAL=t+8、EMERGENCY=t+14、
  * SHUTDOWN=95°C（低于内核在这几路上的100°C紧急关机点）。sys-therm3最低的降频点只限制GPU，
@@ -31,7 +31,7 @@
  * 降低下限，并限制后台线程与部分非焦点窗口的频率。本机由Power HAL（lineage-libperfmgr）按power/powerhint.json的AC_POWER模式调整，
  * 这里只按gaokun-ec-adapter的online通过Power HAL的扩展接口开关这个模式（见AcPowerHint）。
  *
- * 内核安全兜底：8个cpu温区各有85°C passive（patches/kernel/dts/0002）和110°C critical。
+ * 内核安全兜底：8个cpu温区各有85°C passive（linux-patches:patches/dts/0006）和110°C critical。
  * CPU/GPU的SHUTDOWN定在105°C，低于内核critical，保证优先由Android有序关机。
  */
 #include <aidl/android/hardware/thermal/BnThermal.h>

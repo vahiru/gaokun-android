@@ -4,7 +4,7 @@
  * 读取USB端口HAL（usb/Follow.h）设置的vendor.gaokun3.usbrole.reversed（vendor_gaokun3_prop，
  * sepolicy允许system_app读取）：为1表示平板正在向不支持PD的对端供电且约6秒无数据连接
  * （无PD协商时内核无法执行ucsi_pr_swap）；条件解除或拔线后归0，通知随之撤下。
- * 同组的vendor.gaokun3.usbrole.broken不再发通知（待机后port0失效已由patches/kernel/dts/0014
+ * 同组的vendor.gaokun3.usbrole.broken不再发通知（待机后port0失效已由linux-patches:patches/dts/0017
  * 保持vreg_l9d常开解决），仅由HAL用于避免host未就绪时误报反向供电。
  *
  * 轮询策略：SystemProperties.addChangeCallback仅响应reportSyspropChanged()，init与vendor进程的

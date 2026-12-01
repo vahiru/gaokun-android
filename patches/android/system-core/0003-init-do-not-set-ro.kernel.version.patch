@@ -2,7 +2,7 @@ From: Akisaira <akisaira@outlook.com>
 Subject: [PATCH] init: do not set ro.kernel.version
 
 SetKernelVersion() sets ro.kernel.version from init's own uname() before
-any rc file is read. With patches/kernel/core/0008 the kernel reports a
+any rc file is read. With linux-patches:patches/core/0008 the kernel reports a
 configured release to apps, while init sees the real one. The property
 has no entry in property_contexts, so it is labelled default_prop, which
 apps can read, and it would contradict the release they are told.
@@ -12,7 +12,7 @@ The only users in rootdir/init.rc are the late-fs blocks for 4.19 and
 drop the call.
 
 Origin: local
-Upstream-Status: Inappropriate [goes with patches/kernel/core/0008]
+Upstream-Status: Inappropriate [goes with linux-patches:patches/core/0008]
 ---
  init/init.cpp | 5 +++--
  1 file changed, 3 insertions(+), 2 deletions(-)

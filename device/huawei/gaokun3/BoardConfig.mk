@@ -62,13 +62,13 @@ BOARD_BOOTIMAGE_PARTITION_SIZE := 67108864
 # - 禁止添加earlycon=efifb，会导致启动卡死（见docs/dev/android-bringup.md）。
 # - androidboot.selinux=enforcing：userdebug下可临时改为permissive排障；enforcing下要求ESP的GPT名称
 #   为esp或EFI system partition，否则postinstall无法扫描块设备定位ESP。
-# - efi_pstore.pstore_disable=1：阻止patches/kernel/core/0001的efi_pstore经uefisecapp写入UEFI NVRAM
+# - efi_pstore.pstore_disable=1：阻止linux-patches:patches/core/0001的efi_pstore经uefisecapp写入UEFI NVRAM
 #   （efi=noruntime无法阻止QSEECOM通路），避免oops日志写满NVRAM导致固件无法新建Boot####项；
 #   调试抓崩溃时可临时关闭并通过pstore-ctl clear清理。
 # - fw_devlink.sync_state=timeout：3d6a000.gmu无对应驱动导致GCC/GPUCC的sync_state无限等待，超时后
 #   由of_genpd_sync_state()关闭6个未使用的GDSC（2个UFS与4个MMNOC TBU），不受pd_ignore_unused影响。
 # - usbhid.quirks=0x12d1:0x10b8:0x21000000：HID_QUIRK_NO_INIT_REPORTS(0x20000000)与
-#   HID_QUIRK_IDLE_ON_RESUME(0x01000000，patches/kernel/input/0022)。MCU休眠后按接口扣留IN报文直至收到
+#   HID_QUIRK_IDLE_ON_RESUME(0x01000000，linux-patches:patches/input/0024)。MCU休眠后按接口扣留IN报文直至收到
 #   SET_IDLE或OUT，接口0（hid-generic）依赖此quirk恢复压感报文（0x55），避免复位MCU丢失唤醒按键。
 # - himax_hx83121a_spi.disable_pressure=0：只读模块参数，启用ABS_MT_TOUCH_MAJOR/PRESSURE上报，
 #   配合gaokun3-touch-mode.sh中的pressure_enabled=1使用。

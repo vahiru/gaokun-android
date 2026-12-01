@@ -59,7 +59,7 @@ m vulkan.freedreno
 | `patches/mesa/0003..0006`（`dd47c7c`、`b0e480d`、`f9a5524`、`1084ddd`） | 上游MR !41518 | 修复Soong全局`-Werror`下的编译警告 |
 | `patches/mesa/0007..0008`（`1fe5838`、`00261e5`） | 上游MR !41518 | 为寄存器XML `genrule`补齐`depend_files`声明，解决Soong沙箱内找不到`adreno_common.xml`的问题 |
 | `patches/mesa/0009..0011`（`cb614dd`、`12a0367`、`b6b0902`） | 上游MR !44278 | 向下游传递`vulkan_runtime`接口依赖，并启用`u_gralloc`的`IMapper5`后端（依赖`libui`） |
-| `patches/mesa/0012`（`ebdcf84`） | 上游MR !41604 | 分块渲染总是初始化VSC状态；内核报告抢占后Turnip走A6xx抢占路径，缺了它会触发CP故障，必须与`kernel/drm/0016`同时发布（详见[`gpu-turnip.md`](gpu-turnip.md)） |
+| `patches/mesa/0012`（`ebdcf84`） | 上游MR !41604 | 分块渲染总是初始化VSC状态；内核报告抢占后Turnip走A6xx抢占路径，缺了它会触发CP故障，必须与`linux-patches:patches/drm/0011`同时发布（详见[`gpu-turnip.md`](gpu-turnip.md)） |
 | `patches/mesa/0013` | 本仓 | msm上的A6xx队列也声明`MSM_SUBMITQUEUE_ALLOW_PREEMPT`；内核有多个ring时声明REALTIME队列优先级 |
 | `patches/mesa/0014` | 本仓 | 新增driconf选项`vk_drop_unsignaled_binary_waits`，只对微信打开：丢弃对没有signal的二值信号量的等待，避免微信的Impeller重复等待acquire信号量时卡死在`vkQueueSubmit`（详见[`gpu-turnip.md`](gpu-turnip.md)） |
 | `patches/mesa/0015`（`4df9d03`） | 上游MR !41661 | GLSL.std.450的`FMin`、`FMax`和`FClamp`总是保留无穷大，避免NIR删去依赖无穷大的clamp；修正《无限暖暖》（虚幻引擎5）的移动端色调映射输出全黑。基线包含该提交（26.1分支为26.1.1及以后）时删除（详见[`gpu-turnip.md`](gpu-turnip.md)） |

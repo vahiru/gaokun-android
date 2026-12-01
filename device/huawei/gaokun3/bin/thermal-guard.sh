@@ -3,7 +3,7 @@
 #
 # 主线arch/arm64/boot/dts/qcom/sc8280xp.dtsi的CPU温区（cpu0..7-thermal、cluster0-thermal）
 # 原先仅有110°C critical关机阈值而缺少passive trip与cooling-maps。该问题已由
-# patches/kernel/dts/0002-arm64-dts-sc8280xp-add-cpu-cooling-maps.patch在DTS层修复
+# linux-patches:patches/dts/0006-arm64-dts-sc8280xp-add-cpu-cooling-maps.patch在DTS层修复
 # （为8个CPU温区添加85°C passive trip并绑定对应簇的cpufreq cooling device）。
 #
 # 切勿在包含上述补丁的DTB上运行本脚本：内核thermal core接管cur_state后，用户态写入会与step_wise策略冲突。
