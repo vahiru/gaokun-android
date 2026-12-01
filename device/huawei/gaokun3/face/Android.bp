@@ -1,0 +1,63 @@
+// gaokun3人脸HAL（软件实现，Java）。
+//
+// 服务本体不是常驻native进程，而是init拉起的app_process加载本模块编出的jar。
+// 模型随源码入库（MIT，见model/README.md）；TensorFlow Lite的Java类与原生库
+// 不随源码入库，构建前由scripts/fetch-facehal-tflite.sh按SHA-256取回。
+
+java_import {
+    name: "tensorflow-lite-2.16.1",
+    jars: ["prebuilt/tensorflow-lite-2.16.1-classes.jar"],
+}
+
+java_library {
+    name: "gaokun3-facehal",
+    srcs: ["java/**/*.java"],
+    // 用到android.os.ServiceManager（@hide）。
+    platform_apis: true,
+    // app_process的类路径只有BOOTCLASSPATH与-java.class.path指定的这个jar，AIDL生成的
+    // 类必须静态并进jar，因此用static_libs而不是libs。整树里这些模块名若带版本后缀，
+    // 改成对应的-V<n>-java。
+    static_libs: [
+        "tensorflow-lite-2.16.1",
+        "android.hardware.biometrics.face-java",
+        "android.hardware.biometrics.common-java",
+        "android.hardware.common-java",
+        "android.hardware.keymaster-java",
+    ],
+    installable: true,
+    vendor: true,
+}
+
+prebuilt_etc {
+    name: "face-gaokun3-models",
+    srcs: [
+        "model/MobileFaceNet.tflite",
+        "model/FaceAntiSpoofing.tflite",
+    ],
+    sub_dir: "facehal/models",
+    vendor: true,
+}
+
+// TFLite原生库：不随源码入库，构建前取回并校验SHA-256。装到/vendor/etc/facehal/lib，
+// 由file_contexts标成facehal_vendor_configs_file，HAL按绝对路径System.load。
+prebuilt_etc {
+    name: "face-gaokun3-tflite",
+    src: "prebuilt/libtensorflowlite_jni.so",
+    filename: "libtensorflowlite_jni.so",
+    sub_dir: "facehal/lib",
+    vendor: true,
+}
+
+prebuilt_etc {
+    name: "face-gaokun3-init-rc",
+    src: "face-gaokun3.rc",
+    filename: "face-gaokun3.rc",
+    sub_dir: "init",
+    vendor: true,
+}
+
+vintf_fragment {
+    name: "face-gaokun3-vintf",
+    src: "face-gaokun3.xml",
+    vendor: true,
+}

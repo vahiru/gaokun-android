@@ -801,3 +801,6 @@ endif
 endif
 # 指纹HAL、TA与Goodix配置模板，见fingerprint/README.md。
 include $(LOCAL_PATH)/fingerprint/fingerprint.mk
+
+# 软件人脸HAL（前置相机+两个TFLite模型），见face/README.md与docs/dev/face.md。
+include $(LOCAL_PATH)/face/face.mk

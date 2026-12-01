@@ -1,0 +1,14 @@
+# 软件人脸HAL。进程是app_process而不是本模块的可执行文件，因此用seclabel固定域，
+# 否则init_daemon_domain不会把它放进hal_face_default。
+service vendor.face-gaokun3 /system/bin/app_process
+    class hal
+    user system
+    group system
+    seclabel u:r:hal_face_default:s0
+    # app_process的参数顺序：虚拟机参数、工作目录、主类。
+    args --nice-name=face-gaokun3 \
+         -Djava.class.path=/vendor/framework/gaokun3-facehal.jar \
+         /system/bin com.gaokun3.face.Main
+    interface aidl android.hardware.biometrics.face.IFace/default
+    # servicemanager与VINTF可能晚于本服务就绪，进程内自己重试注册，不要onrestart。
+    # 相机会在首次认证或录入时才打开，启动阶段不占用。

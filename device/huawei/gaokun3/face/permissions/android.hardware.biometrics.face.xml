@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 让框架认为本机具备人脸硬件。
+     注意：crDroid 17.0的SystemServer判断用的是"android.hardware.biometrics.face"
+     （不是AOSP常量PackageManager.FEATURE_FACE的"android.hardware.face"），
+     两个都声明，避免版本差异。 -->
+<permissions>
+    <feature name="android.hardware.biometrics.face" />
+    <feature name="android.hardware.face" />
+</permissions>

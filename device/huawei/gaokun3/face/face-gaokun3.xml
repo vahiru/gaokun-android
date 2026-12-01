@@ -1,0 +1,9 @@
+<manifest version="1.0" type="device">
+    <hal format="aidl">
+        <name>android.hardware.biometrics.face</name>
+        <!-- 与HAL运行时getInterfaceVersion()返回的1一致；服务实现的是当前AIDL形状
+             （getSensorProps/createSession），原因见docs/dev/face.md“接口版本”。 -->
+        <version>1</version>
+        <fqname>IFace/default</fqname>
+    </hal>
+</manifest>
