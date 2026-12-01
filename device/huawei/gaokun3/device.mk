@@ -408,12 +408,15 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/firmware/ath11k/WCN6855/hw2.0/m3.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/ath11k/WCN6855/hw2.1/m3.bin \
     $(LOCAL_PATH)/firmware/ath11k/WCN6855/hw2.0/regdb.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/ath11k/WCN6855/hw2.1/regdb.bin
 
-# cfg80211的无线监管数据库（wifi/regdb，wireless-regdb发布包）。cfg80211在/vendor挂载前加载它，
-# 所以安装至boot镜像ramdisk根目录的/lib/firmware（见下方ramdisk固件副本一节）。缺少它时，下发国家码后cfg80211会反复等待CRDA超时约30秒，
-# 期间后续的国家码请求都要排队。见wifi/regdb/README.md。
+# cfg80211的无线监管数据库（wifi/regdb，wireless-regdb发布包）。cfg80211在/vendor挂载前加载它，/vendor/firmware里也没有这份文件，
+# 所以安装至boot镜像ramdisk根目录的/lib/firmware，并在first_stage_ramdisk/lib/firmware再装一份（见下方ramdisk固件副本一节）：
+# 它在/init启动前后几十毫秒内异步请求，可能落在first stage init切进first_stage_ramdisk/之后。缺少它时，下发国家码后cfg80211会
+# 反复等待CRDA超时约30秒，期间后续的国家码请求都要排队。见wifi/regdb/README.md。
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/wifi/regdb/regulatory.db:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/regulatory.db \
-    $(LOCAL_PATH)/wifi/regdb/regulatory.db.p7s:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/regulatory.db.p7s
+    $(LOCAL_PATH)/wifi/regdb/regulatory.db.p7s:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/regulatory.db.p7s \
+    $(LOCAL_PATH)/wifi/regdb/regulatory.db:$(TARGET_COPY_OUT_RECOVERY)/root/first_stage_ramdisk/lib/firmware/regulatory.db \
+    $(LOCAL_PATH)/wifi/regdb/regulatory.db.p7s:$(TARGET_COPY_OUT_RECOVERY)/root/first_stage_ramdisk/lib/firmware/regulatory.db.p7s
 
 # goldfish命名空间：提供主线nl80211通用Wi-Fi HAL实现libwifi-hal-emu。
 PRODUCT_SOONG_NAMESPACES += device/generic/goldfish
@@ -498,11 +501,13 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/cdspr.jsn:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/cdspr.jsn
 
 # ramdisk固件副本：供remoteproc、GPU与蓝牙驱动在/vendor挂载前的首次probe阶段通过/lib/firmware回退路径加载。
-# remoteproc与cfg80211是内置驱动，在内核执行/init之前就请求固件（实机dmesg约1.3秒，/init约2.1秒），
+# remoteproc与cfg80211是内置驱动，在内核执行/init之前就请求固件（实机dmesg中remoteproc约1.3秒；cfg80211约在/init前8至
+# 15毫秒发起异步请求，见上方regulatory.db一节），
 # 这时根目录是boot镜像ramdisk的根，即recovery的根目录（BOARD_USES_RECOVERY_AS_BOOT），不是first_stage_ramdisk/，
-# 所以装在$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware。first stage init切进first_stage_ramdisk/之后、/vendor挂载
-# 之前（实机约0.15秒）这两处固件路径都不可见；实机dmesg里这段时间没有固件请求，新结构首次上机时仍须核对
-# 有没有"Direct firmware load ... failed"。
+# 所以装在$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware。内核按init（PID 1）的根目录查找固件：first stage init切进
+# first_stage_ramdisk/之后，recovery根目录下的/lib/firmware就不可见了，到切换至/system之前（实机约0.15秒；OTA后首次开机
+# 要映射快照，约0.4秒）只能找到first_stage_ramdisk/lib/firmware；切换至/system之后、/vendor挂载之前（约20毫秒）两处均
+# 不可见。切换至/system之前这段时间里可能请求的固件须在first_stage_ramdisk/lib/firmware再装一份：蓝牙（见下）与regulatory.db（见上）。
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcadsp8280.mbn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcadsp8280.mbn \
     $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qccdsp8280.mbn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qccdsp8280.mbn \
@@ -516,9 +521,14 @@ PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/battmgr.jsn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/battmgr.jsn \
     $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/cdspr.jsn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/cdspr.jsn
 
+# 蓝牙（hci_uart内置）在/init之前开始下载补丁（实机约1.4秒），经UART传完约需0.7秒，紧接着请求的NVM正好落在
+# first stage init切进first_stage_ramdisk/之后（实机约2.11秒，晚于切换0.06至0.12秒），所以两份文件在first_stage_ramdisk/lib/firmware
+# 也各装一份。缺少时首次初始化不带NVM，要到Android打开蓝牙、重新初始化时才从/vendor/firmware读到。
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/firmware/qca/wcnhpbtfw21.tlv:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qca/wcnhpbtfw21.tlv \
-    $(LOCAL_PATH)/firmware/qca/wcnhpnv21g.bin:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qca/wcnhpnv21g.bin
+    $(LOCAL_PATH)/firmware/qca/wcnhpnv21g.bin:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qca/wcnhpnv21g.bin \
+    $(LOCAL_PATH)/firmware/qca/wcnhpbtfw21.tlv:$(TARGET_COPY_OUT_RECOVERY)/root/first_stage_ramdisk/lib/firmware/qca/wcnhpbtfw21.tlv \
+    $(LOCAL_PATH)/firmware/qca/wcnhpnv21g.bin:$(TARGET_COPY_OUT_RECOVERY)/root/first_stage_ramdisk/lib/firmware/qca/wcnhpnv21g.bin
 
 # 硬件Vulkan（Turnip / freedreno on主线msm DRM）：
 # 由scripts/mesa-a17/regen.sh基于external/mesa3d（26.1+）与mesa/hermetic/生成Android.bp并构建
