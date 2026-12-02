@@ -1,6 +1,6 @@
 # 传感器VFS根目录（`hexagonrpcd`服务文件）
 
-本目录只保留本说明。下列专有配置文件由vendor仓库[`android_vendor_huawei_gaokun3`](https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3)安装至`/vendor/etc/hexagonrpcd-root/`（清单与校验值见[`../proprietary-files.txt`](../proprietary-files.txt)）；本文记录其结构要求与原始来源，更新文件的步骤见vendor仓库的说明。
+本目录只保留本说明。下列专有配置文件由vendor仓库[`android_vendor_huawei_gaokun3`](https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3)安装至`/vendor/etc/hexagonrpcd-root/`（清单与校验值见[`../proprietary-files.txt`](../proprietary-files.txt)）；本文记录其结构要求与原始来源，更新或新增文件的步骤见[`docs/dev/vendor-repo.md`](../../../../docs/dev/vendor-repo.md)。
 
 这些文件由AP侧的`hexagonrpcd`守护进程通过FastRPC作为只读虚拟文件系统（设备路径`/vendor/etc/hexagonrpcd-root/`）提供给SLPI DSP读取。协议与运行机制详见[`docs/dev/sensors-ssc-protocol.md`](../../../../docs/dev/sensors-ssc-protocol.md)。
 

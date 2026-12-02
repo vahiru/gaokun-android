@@ -194,7 +194,7 @@ PRODUCT_COPY_FILES += \
 
 # 麦克风降噪服务gk3denoised（denoise/README.md）：在CDSP的NPU上运行DeepFilterNet3，音频HAL采集钩子经
 # /dev/socket/gk3denoise调用。QNN运行库与头文件、CDSP外壳和DSP侧C++库、FastRPC源码不入库，构建前须按
-# denoise/prebuilt/README.md放入denoise/prebuilt/（模型已入库）；刻意不用wildcard，缺失时直接构建报错。
+# denoise/prebuilt/README.md放入denoise/prebuilt/（模型由vendor/huawei/gaokun3安装）；刻意不用wildcard，缺失时直接构建报错。
 # ELF经PRODUCT_COPY_FILES安装至vendor依赖BoardConfig.mk的BUILD_BROKEN_ELF_PREBUILT_PRODUCT_COPY_FILES。
 GAOKUN3_DENOISE := $(LOCAL_PATH)/denoise
 PRODUCT_PACKAGES += \
@@ -208,7 +208,6 @@ PRODUCT_COPY_FILES += \
     $(GAOKUN3_DENOISE)/prebuilt/dsp/fastrpc_shell_unsigned_3:$(TARGET_COPY_OUT_VENDOR)/dsp/gk3denoise/fastrpc_shell_unsigned_3 \
     $(GAOKUN3_DENOISE)/prebuilt/dsp/libc++.so.1:$(TARGET_COPY_OUT_VENDOR)/dsp/gk3denoise/libc++.so.1 \
     $(GAOKUN3_DENOISE)/prebuilt/dsp/libc++abi.so.1:$(TARGET_COPY_OUT_VENDOR)/dsp/gk3denoise/libc++abi.so.1 \
-    $(GAOKUN3_DENOISE)/model/dfn3_v2_cal2_x8_a16w8_v68.bin:$(TARGET_COPY_OUT_VENDOR)/etc/gk3denoise/dfn3_v2_cal2_x8_a16w8_v68.bin \
     $(GAOKUN3_DENOISE)/prebuilt/qairt/LICENSE.pdf:$(TARGET_COPY_OUT_VENDOR)/etc/gk3denoise/QNN-LICENSE.pdf \
     $(GAOKUN3_DENOISE)/prebuilt/qairt/NOTICE.txt:$(TARGET_COPY_OUT_VENDOR)/etc/gk3denoise/QNN-NOTICE.txt \
     $(GAOKUN3_DENOISE)/prebuilt/fastrpc/LICENSE.txt:$(TARGET_COPY_OUT_VENDOR)/etc/gk3denoise/fastrpc-LICENSE.txt \

@@ -1,0 +1,28 @@
+# vendor仓库（`vendor/huawei/gaokun3`）
+
+设备树只存放源码与配置，构建ROM所需的二进制文件放在vendor仓库[`android_vendor_huawei_gaokun3`](https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3)中：固件、传感器配置、华为Histen音效引擎、麦克风阵列系数与降噪模型。它在crDroid源码树中位于`vendor/huawei/gaokun3`，由[`manifests/local_manifest_gaokun3.xml`](../../manifests/local_manifest_gaokun3.xml)按提交固定，`repo sync`时随其他项目一并同步。
+
+做法沿用LineageOS的惯例：
+
+- [`device/huawei/gaokun3/proprietary-files.txt`](../../device/huawei/gaokun3/proprietary-files.txt)列出每个文件在设备上的安装路径，并固定其SHA-1。
+- [`extract-files.py`](../../device/huawei/gaokun3/extract-files.py)按该清单从gaokun3的构建中复制文件、核对SHA-1，并生成`gaokun3-vendor.mk`与`Android.bp`；`device.mk`继承`gaokun3-vendor.mk`，`BoardConfig.mk`引用`BoardConfigVendor.mk`。
+- vendor仓库的内容全部由脚本生成，不要手动编辑。每次完整提取都会先清空该目录（以`.`开头的文件除外）。
+
+各文件的原始来源见设备树中的说明：[`firmware/README.md`](../../device/huawei/gaokun3/firmware/README.md)（固件与指纹TA）、[`hexagonrpcd-root/README.md`](../../device/huawei/gaokun3/hexagonrpcd-root/README.md)（传感器配置）、[`effects/prebuilt/README.md`](../../device/huawei/gaokun3/effects/prebuilt/README.md)（Histen音效引擎）、[`micarray/prebuilt/README.md`](../../device/huawei/gaokun3/micarray/prebuilt/README.md)（麦克风阵列系数）、[`denoise/model/README.md`](../../device/huawei/gaokun3/denoise/model/README.md)（降噪模型）。
+
+## 一、重新生成
+
+在crDroid源码树根目录运行（需要`tools/extract-utils`与`prebuilts/extract-tools`，crDroid的manifest已包含两者）：
+
+```sh
+device/huawei/gaokun3/extract-files.py <OTA包或已解包的目录>   # 不带参数时经adb从已连接的设备提取
+```
+
+脚本按`proprietary-files.txt`提取文件、核对SHA-1，并重新生成makefile。只修改了`proprietary-files.txt`的注释或文件顺序时，运行`device/huawei/gaokun3/setup-makefiles.py`即可，它只重新生成makefile。
+
+## 二、更新或新增文件
+
+1. 按上述说明取得新文件，放到vendor仓库`proprietary/`下的同一路径（例如`proprietary/vendor/firmware/...`）。
+2. 在`proprietary-files.txt`中更新该文件的SHA-1；新增文件时添加一行。
+3. 运行`device/huawei/gaokun3/setup-makefiles.py`重新生成makefile。
+4. 在vendor仓库提交并推送，再在同一个gaokun-android PR中更新`manifests/local_manifest_gaokun3.xml`里该项目的`revision`，与使用该文件的代码改动一并提交。

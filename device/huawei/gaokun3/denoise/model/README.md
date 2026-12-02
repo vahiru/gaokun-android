@@ -1,6 +1,6 @@
 # DeepFilterNet3 QNN上下文模型（`denoise/model/`）
 
-本目录存放面向CDSP HTP（Hexagon v68）预编译的QNN上下文二进制文件`dfn3_v2_cal2_x8_a16w8_v68.bin`，包含DeepFilterNet3的神经网络推理图，由[`gk3denoised`](../README.md)加载至NPU执行；STFT分析、特征提取、ERB掩码应用、深度滤波（DF）与ISTFT合成则在CPU侧由服务源码完成。
+本目录存放模型的说明与DeepFilterNet的许可文本。面向CDSP HTP（Hexagon v68）预编译的QNN上下文二进制文件`dfn3_v2_cal2_x8_a16w8_v68.bin`在vendor仓库中（安装至`/vendor/etc/gk3denoise/`，见[`docs/dev/vendor-repo.md`](../../../../../docs/dev/vendor-repo.md)），包含DeepFilterNet3的神经网络推理图，由[`gk3denoised`](../README.md)加载至NPU执行；STFT分析、特征提取、ERB掩码应用、深度滤波（DF）与ISTFT合成则在CPU侧由服务源码完成。
 
 | 属性 | 参数值 |
 |---|---|

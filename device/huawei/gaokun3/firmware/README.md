@@ -1,6 +1,6 @@
 # 专有固件来源（`device/huawei/gaokun3/firmware/`）
 
-本目录只保留本说明。下列固件由vendor仓库[`android_vendor_huawei_gaokun3`](https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3)安装（在crDroid源码树中位于`vendor/huawei/gaokun3`，清单与SHA-1校验值见[`../proprietary-files.txt`](../proprietary-files.txt)），构建前无需手动放置。本文记录各文件的原始来源；更新或新增文件的步骤见vendor仓库的说明。硬件固件路径总表见[`docs/dev/hardware.md`](../../../../docs/dev/hardware.md)。
+本目录只保留本说明。下列固件由vendor仓库[`android_vendor_huawei_gaokun3`](https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3)安装（在crDroid源码树中位于`vendor/huawei/gaokun3`，清单与SHA-1校验值见[`../proprietary-files.txt`](../proprietary-files.txt)），构建前无需手动放置。本文记录各文件的原始来源；更新或新增文件的步骤见[`docs/dev/vendor-repo.md`](../../../../docs/dev/vendor-repo.md)。硬件固件路径总表见[`docs/dev/hardware.md`](../../../../docs/dev/hardware.md)。
 
 ## 一、从运行本项目系统的设备提取
 
@@ -19,7 +19,7 @@
 | `qcom/sc8280xp/HUAWEI/gaokun3/qcvss8280.mbn` | Iris / Venus硬件视频编解码固件 | 华为Windows驱动包 |
 | `qcom/sc8280xp/HUAWEI/gaokun3/{adspr,adspua,battmgr,cdspr}.jsn` | `pd-mapper`服务映射表 | 华为Windows驱动包 |
 
-**Wi-Fi板级数据名称**：从`linux-firmware`更新`board-2.bin`后，还需在crDroid源码树根目录对vendor仓库中的文件运行（再按vendor仓库的说明更新其校验值）：
+**Wi-Fi板级数据名称**：从`linux-firmware`更新`board-2.bin`后，还需在crDroid源码树根目录对vendor仓库中的文件运行（再按[`docs/dev/vendor-repo.md`](../../../../docs/dev/vendor-repo.md)更新其校验值）：
 
 ```bash
 python3 -I <本仓库>/scripts/wifi/ath11k-board-alias.py vendor/huawei/gaokun3/proprietary/vendor/firmware/ath11k/WCN6855/hw2.0/board-2.bin

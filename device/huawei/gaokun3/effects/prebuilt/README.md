@@ -1,6 +1,6 @@
 # 华为Histen音频引擎来源（`effects/prebuilt/`）
 
-本目录只保留本说明。供扬声器增强功能（[`../README.md`](../README.md)）调用的专有引擎`libhw_histen_processing`由vendor仓库[`android_vendor_huawei_gaokun3`](https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3)安装至`/vendor/lib64/soundfx/libhw_histen_processing.so`（清单与校验值见[`../../proprietary-files.txt`](../../proprietary-files.txt)）；更新文件的步骤见vendor仓库的说明。引擎不可用时，音效库在运行时自动回退为仅执行自研扬声器高通与限幅链路（日志输出`Histen unavailable -- speaker chain only`）。
+本目录只保留本说明。供扬声器增强功能（[`../README.md`](../README.md)）调用的专有引擎`libhw_histen_processing`由vendor仓库[`android_vendor_huawei_gaokun3`](https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3)安装至`/vendor/lib64/soundfx/libhw_histen_processing.so`（清单与校验值见[`../../proprietary-files.txt`](../../proprietary-files.txt)）；更新或新增文件的步骤见[`docs/dev/vendor-repo.md`](../../../../../docs/dev/vendor-repo.md)。引擎不可用时，音效库在运行时自动回退为仅执行自研扬声器高通与限幅链路（日志输出`Histen unavailable -- speaker chain only`）。
 
 ## 一、来源与二进制修改说明
 

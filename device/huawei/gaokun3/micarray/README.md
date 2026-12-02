@@ -65,7 +65,7 @@ python3 device/huawei/gaokun3/micarray/tplg-four-channel-capture.py \
     vendor/huawei/gaokun3/proprietary/vendor/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin
 ```
 
-该脚本校验原始拓扑的SHA-256（`ee911c74...`），将`MultiMedia4 Capture`的声道上限字节由`2`改为`4`并校验输出SHA-256（`8f5f040b...`），支持幂等执行。之后按vendor仓库的说明更新该文件在`proprietary-files.txt`中的校验值。
+该脚本校验原始拓扑的SHA-256（`ee911c74...`），将`MultiMedia4 Capture`的声道上限字节由`2`改为`4`并校验输出SHA-256（`8f5f040b...`），支持幂等执行。之后按[`docs/dev/vendor-repo.md`](../../../../docs/dev/vendor-repo.md)更新该文件在`proprietary-files.txt`中的校验值。
 
 ## 六、通话回声消除（AEC3）与NPU降噪串联
 

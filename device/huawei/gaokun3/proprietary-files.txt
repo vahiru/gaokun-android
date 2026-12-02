@@ -73,3 +73,7 @@ vendor/etc/hexagonrpcd-root/socinfo/soc_id|6544b11d2b08d574212d36da440a61496b551
 # Audio: Histen effect engine (dlopened by the effect library) and microphone array beamformer weights
 vendor/lib64/soundfx/libhw_histen_processing.so|400a321795eb88eb619fb415c1228c3fda476afc
 vendor/etc/micarray/hdrec_bf_data.bin|78a9b838888a86048dec1bb24741a8795bbf00e4
+
+# Microphone noise suppression: DeepFilterNet3 compiled for the CDSP HTP (denoise/model/README.md);
+# its licence texts stay in the device tree
+vendor/etc/gk3denoise/dfn3_v2_cal2_x8_a16w8_v68.bin|170789a795cd19db36902a9de5d2143539b4f1a1

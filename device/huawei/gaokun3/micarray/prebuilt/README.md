@@ -1,6 +1,6 @@
 # 麦克风阵列校准系数来源（`micarray/prebuilt/`）
 
-本目录只保留本说明。内置四麦采集、顶部三麦固定波束成形所需的校准系数文件`hdrec_bf_data.bin`由vendor仓库[`android_vendor_huawei_gaokun3`](https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3)安装至`/vendor/etc/micarray/hdrec_bf_data.bin`（清单与校验值见[`../../proprietary-files.txt`](../../proprietary-files.txt)）；更新文件的步骤见vendor仓库的说明。系数文件无法打开时，运行期`libgaokunmicarray`在日志中记录`weights: /vendor/etc/micarray/hdrec_bf_data.bin: cannot open: ... -- array off`，并自动旁路阵列处理，保持原始双声道采集行为。
+本目录只保留本说明。内置四麦采集、顶部三麦固定波束成形所需的校准系数文件`hdrec_bf_data.bin`由vendor仓库[`android_vendor_huawei_gaokun3`](https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3)安装至`/vendor/etc/micarray/hdrec_bf_data.bin`（清单与校验值见[`../../proprietary-files.txt`](../../proprietary-files.txt)）；更新或新增文件的步骤见[`docs/dev/vendor-repo.md`](../../../../../docs/dev/vendor-repo.md)。系数文件无法打开时，运行期`libgaokunmicarray`在日志中记录`weights: /vendor/etc/micarray/hdrec_bf_data.bin: cannot open: ... -- array off`，并自动旁路阵列处理，保持原始双声道采集行为。
 
 ## 一、来源
 
