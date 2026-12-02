@@ -14,6 +14,7 @@ cc_binary {
     relative_install_path: "hw",
     compile_multilib: "64",
     srcs: ["Core.cpp", "Transport.cpp", "Service.cpp"],
+    static_libs: ["libgaokun3-biometrics-auth"],
     init_rc: ["fingerprint-gaokun3.rc"],
     vintf_fragment_modules: ["fingerprint-gaokun3.xml"],
     shared_libs: [
@@ -42,6 +43,7 @@ cc_test {
     vendor: true,
     compile_multilib: "64",
     srcs: ["Core.cpp", "Transport.cpp", "test_session.cpp"],
+    static_libs: ["libgaokun3-biometrics-auth"],
     shared_libs: [
         "libbase",
         "libbinder_ndk",

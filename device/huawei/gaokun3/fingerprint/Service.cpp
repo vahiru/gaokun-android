@@ -253,6 +253,9 @@ class Session final : public BnSession {
             (st.st_mode & 0777) != 0700 || !store_.load()) {
             error(Error::UNABLE_TO_PROCESS); return false;
         }
+        // 无法写入的失败次数见Lockout::unsaved()。没有录入的手指时清零：下一次录入须先验证PIN。
+        if (store_.enrollments.empty()) lockout_->setUnsaved(0);
+        else store_.failures = std::max(store_.failures, lockout_->unsaved());
         updateLockoutTimer();
         return true;
     }
@@ -330,7 +333,11 @@ class Session final : public BnSession {
     }
     bool failedAttempt() {
         ++store_.failures;
-        if (!store_.save()) { error(Error::UNABLE_TO_PROCESS); return true; }
+        const bool saved = store_.save();
+        lockout_->setUnsaved(saved ? 0 : store_.failures);
+        // 无法写入时次数记在Lockout中（见load()），锁定照常生效。锁定回调与onError都会结束本次认证，
+        // 只能发出其中一个。
+        if (!saved) { if (!checkLockout()) error(Error::UNABLE_TO_PROCESS); return true; }
         cb_->onAuthenticationFailed();
         return checkLockout();
     }

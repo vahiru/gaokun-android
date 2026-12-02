@@ -86,5 +86,7 @@
 /dev/gk3_pen                 u:object_r:gaokun3_pen_device:s0
 # Gaokun3 FTE7001 candidate HAL and its private transport/storage.
 /vendor/bin/hw/android\.hardware\.biometrics\.fingerprint-service\.gaokun3 u:object_r:hal_fingerprint_default_exec:s0
+# 人脸HAL（详见sepolicy/hal_face_gaokun3.te）。
+/vendor/bin/hw/android\.hardware\.biometrics\.face-service\.gaokun3 u:object_r:hal_face_default_exec:s0
 /dev/gaokun3_fpcmd u:object_r:gaokun3_fpcmd_device:s0
 /dev/gpiochip4 u:object_r:gaokun3_fp_gpio_device:s0

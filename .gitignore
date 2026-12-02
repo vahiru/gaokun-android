@@ -66,6 +66,10 @@ device/huawei/gaokun3/micarray/prebuilt/**
 # 见device/huawei/gaokun3/denoise/prebuilt/README.md。
 device/huawei/gaokun3/denoise/prebuilt/**
 !device/huawei/gaokun3/denoise/prebuilt/README.md
+# 人脸HAL的模型（由InsightFace与Silent-Face的权重转换而来），随构建用的预置文件提供，
+# 见device/huawei/gaokun3/face/prebuilt/README.md。
+device/huawei/gaokun3/face/prebuilt/**
+!device/huawei/gaokun3/face/prebuilt/README.md
 
 # 指纹逆向报告（docs/dev/fingerprint/*.md）—— 对华为/高通【签名专有二进制】fingerpr.mbn
 # 与 Windows 驱动 QcTrEE.sys/FtWbioDriverUmdf.dll 的静态逆向笔记。

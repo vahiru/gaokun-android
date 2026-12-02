@@ -60,7 +60,8 @@ endif
 TARGET_DISABLE_FASTBOOTD := true
 
 # crDroid平板+无modem配置层。
-# 注：crDroid 17.0将FaceUnlock改为由TARGET_FACE_UNLOCK_SUPPORTED := true显式开启（本树保持关闭）；
+# 注：crDroid 17.0将FaceUnlock改为由TARGET_FACE_UNLOCK_SUPPORTED := true显式开启。本树使用自己的人脸HAL
+# （face/），不得开启：否则FaceUnlock与人脸HAL会同时注册人脸传感器；
 # 窗口模糊与禁用游戏默认帧率限制在device.mk中配置。
 $(call inherit-product, vendor/lineage/config/common_full_tablet_wifionly.mk)
 
