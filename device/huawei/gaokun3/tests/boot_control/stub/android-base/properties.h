@@ -6,9 +6,10 @@
 #include <string>
 #include <thread>
 namespace android::base {
-inline std::mutex& PropMu() { static std::mutex m; return m; }
+// 单例不析构：HAL的工作线程是detach的，main返回后仍在轮询属性，析构静态对象会造成释放后使用。
+inline std::mutex& PropMu() { static auto* m = new std::mutex; return *m; }
 inline std::map<std::string, std::string>& Props() {
-    static std::map<std::string, std::string> m = [] {
+    static auto* m = new std::map<std::string, std::string>([] {
         std::map<std::string, std::string> r;
         const char* f = getenv("GK3T_PROPS");
         if (f) {
@@ -20,8 +21,8 @@ inline std::map<std::string, std::string>& Props() {
             }
         }
         return r;
-    }();
-    return m;
+    }());
+    return *m;
 }
 inline std::string GetProperty(const std::string& k, const std::string& def) {
     std::lock_guard<std::mutex> g(PropMu());
