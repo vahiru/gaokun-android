@@ -4,6 +4,12 @@
 
 LOCAL_PATH := device/huawei/gaokun3
 
+# 专有文件（固件、传感器配置、Histen引擎、麦克风阵列系数）由vendor/huawei/gaokun3安装：清单与校验值见
+# proprietary-files.txt，用extract-files.py从gaokun3的构建中提取。下面另行安装的副本（recovery与first_stage_ramdisk、
+# hw2.1路径、拓扑别名）取自同一目录。
+$(call inherit-product, vendor/huawei/gaokun3/gaokun3-vendor.mk)
+GAOKUN3_PROPRIETARY := vendor/huawei/gaokun3/proprietary/vendor
+
 # vendor基础组件（vendor_compatibility_matrix.xml、/vendor/bin/sh与toybox_vendor等）
 # 随lineage_gaokun3.mk继承的full_base.mk -> base_vendor.mk一并安装。
 
@@ -135,12 +141,7 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/etc/histen.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/histen.rc
 
-# Histen专有引擎二进制（不入版本库，按wildcard可选安装；缺失时音效仅运行扬声器滤波链，见effects/prebuilt/README.md）。
-GAOKUN3_HISTEN_ENGINE := $(LOCAL_PATH)/effects/prebuilt/lib64/soundfx/libhw_histen_processing.so
-ifneq ($(wildcard $(GAOKUN3_HISTEN_ENGINE)),)
-PRODUCT_COPY_FILES += \
-    $(GAOKUN3_HISTEN_ENGINE):$(TARGET_COPY_OUT_VENDOR)/lib64/soundfx/libhw_histen_processing.so
-endif
+# Histen专有引擎（libhw_histen_processing，见effects/prebuilt/README.md）由vendor/huawei/gaokun3安装。
 
 # 音频策略配置：音频HAL按audio_policy_configuration.xml注册IModule实例，XInclude相对路径要求所有配置位于同目录。
 # audio_policy_volumes.xml与default_volume_tables.xml须成对取自同一frameworks/av源码树以保持曲线名一致。
@@ -181,16 +182,11 @@ PRODUCT_VENDOR_PROPERTIES += \
 # 内置麦克风阵列采集钩子（micarray/README.md）：由patches/android/hardware-interfaces/0010调用，
 # 接管时ALSA开启四路采集并将顶部三麦波束成形为双声道（延迟30ms；UNPROCESSED、VOICE_PERFORMANCE直通）。
 # 四路采集依赖修改后的拓扑（micarray/tplg-four-channel-capture.py）及内核linux-patches:patches/audio/0006、0007；
-# 系数文件不入版本库（wildcard可选安装，缺失时不接管，见micarray/prebuilt/README.md）。
+# 系数文件由vendor/huawei/gaokun3安装（见micarray/prebuilt/README.md）。
 PRODUCT_PACKAGES += \
     libgaokunmicarray
 PRODUCT_VENDOR_PROPERTIES += \
     ro.vendor.audio.primary.capture_hook=/vendor/lib64/soundfx/libgaokunmicarray.so
-GAOKUN3_MICARRAY_WEIGHTS := $(LOCAL_PATH)/micarray/prebuilt/hdrec_bf_data.bin
-ifneq ($(wildcard $(GAOKUN3_MICARRAY_WEIGHTS)),)
-PRODUCT_COPY_FILES += \
-    $(GAOKUN3_MICARRAY_WEIGHTS):$(TARGET_COPY_OUT_VENDOR)/etc/micarray/hdrec_bf_data.bin
-endif
 # 麦克风降噪的场景开关：Parts“声音 -> 麦克风降噪”写persist.sys.gaokun3.denoise.*，此rc镜像为
 # vendor.gaokun3.denoise.*供采集钩子读取（原因同histen.rc）。
 PRODUCT_COPY_FILES += \
@@ -219,16 +215,8 @@ PRODUCT_COPY_FILES += \
     $(GAOKUN3_DENOISE)/model/LICENSE-MIT:$(TARGET_COPY_OUT_VENDOR)/etc/gk3denoise/DeepFilterNet-LICENSE-MIT \
     $(GAOKUN3_DENOISE)/model/LICENSE-APACHE:$(TARGET_COPY_OUT_VENDOR)/etc/gk3denoise/DeepFilterNet-LICENSE-APACHE
 
-# 基础固件（配合命令行firmware_class.path=/vendor/firmware/保持相对路径；
-# 华为DSP .mbn专有固件不在linux-firmware中，须按firmware/README.md提取）。
-PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/firmware/qcom/a660_sqe.fw:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/a660_sqe.fw \
-    $(LOCAL_PATH)/firmware/qcom/a660_gmu.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/a660_gmu.bin \
-    $(LOCAL_PATH)/firmware/qca/wcnhpbtfw21.tlv:$(TARGET_COPY_OUT_VENDOR)/firmware/qca/wcnhpbtfw21.tlv \
-    $(LOCAL_PATH)/firmware/qca/wcnhpnv21g.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/qca/wcnhpnv21g.bin \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcadsp8280.mbn:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcadsp8280.mbn \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qccdsp8280.mbn:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qccdsp8280.mbn \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcslpi8280.mbn:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcslpi8280.mbn
+# 基础固件由vendor/huawei/gaokun3安装（配合命令行firmware_class.path=/vendor/firmware/保持相对路径；
+# 来源见firmware/README.md）。
 
 # 图形栈（参考device/linaro/dragonboard/shared/graphics/高通主线方案）
 
@@ -384,15 +372,10 @@ PRODUCT_COPY_FILES += \
 # 本机芯片上报qmi-chip-id=18，而linux-firmware只在qmi-chip-id=2下登记了HW_GK3，所以board-2.bin要先用
 # scripts/wifi/ath11k-board-alias.py补上qmi-chip-id=18的名称。缺少这个名称时驱动会改用通用板级数据，
 # 信号弱约22dB，因此构建直接失败。
-GAOKUN3_WLAN_BOARD := $(LOCAL_PATH)/firmware/ath11k/WCN6855/hw2.0/board-2.bin
+GAOKUN3_WLAN_BOARD := $(GAOKUN3_PROPRIETARY)/firmware/ath11k/WCN6855/hw2.0/board-2.bin
 ifneq ($(shell grep -qaF 'subsystem-device=0108,qmi-chip-id=18,qmi-board-id=255,variant=HW_GK3' $(GAOKUN3_WLAN_BOARD) 2>/dev/null && echo yes),yes)
 $(error WCN6855 board-2.bin lacks the qmi-chip-id=18 HW_GK3 board name: see device/huawei/gaokun3/firmware/README.md)
 endif
-PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/firmware/ath11k/WCN6855/hw2.0/amss.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/ath11k/WCN6855/hw2.0/amss.bin \
-    $(LOCAL_PATH)/firmware/ath11k/WCN6855/hw2.0/board-2.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/ath11k/WCN6855/hw2.0/board-2.bin \
-    $(LOCAL_PATH)/firmware/ath11k/WCN6855/hw2.0/m3.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/ath11k/WCN6855/hw2.0/m3.bin \
-    $(LOCAL_PATH)/firmware/ath11k/WCN6855/hw2.0/regdb.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/ath11k/WCN6855/hw2.0/regdb.bin
 
 # wifi.direct.interface：Wi-Fi HAL的createP2pIface按这个属性确定P2P接口名，只登记、不创建网卡，默认值p2p0在本机
 # 不存在。名称以p2p-dev-开头时，wpa_supplicant通过nl80211在wlan0所在的无线网卡上自行创建P2P Device（不是网卡，
@@ -403,10 +386,10 @@ PRODUCT_VENDOR_PROPERTIES += \
 
 # 硬件芯片为WCN6855 hw2.1，上游WHENCE将hw2.1软链至hw2.0，此处将hw2.0固件同步安装一份至hw2.1路径。
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/firmware/ath11k/WCN6855/hw2.0/amss.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/ath11k/WCN6855/hw2.1/amss.bin \
-    $(LOCAL_PATH)/firmware/ath11k/WCN6855/hw2.0/board-2.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/ath11k/WCN6855/hw2.1/board-2.bin \
-    $(LOCAL_PATH)/firmware/ath11k/WCN6855/hw2.0/m3.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/ath11k/WCN6855/hw2.1/m3.bin \
-    $(LOCAL_PATH)/firmware/ath11k/WCN6855/hw2.0/regdb.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/ath11k/WCN6855/hw2.1/regdb.bin
+    $(GAOKUN3_PROPRIETARY)/firmware/ath11k/WCN6855/hw2.0/amss.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/ath11k/WCN6855/hw2.1/amss.bin \
+    $(GAOKUN3_PROPRIETARY)/firmware/ath11k/WCN6855/hw2.0/board-2.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/ath11k/WCN6855/hw2.1/board-2.bin \
+    $(GAOKUN3_PROPRIETARY)/firmware/ath11k/WCN6855/hw2.0/m3.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/ath11k/WCN6855/hw2.1/m3.bin \
+    $(GAOKUN3_PROPRIETARY)/firmware/ath11k/WCN6855/hw2.0/regdb.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/ath11k/WCN6855/hw2.1/regdb.bin
 
 # cfg80211的无线监管数据库（wifi/regdb，wireless-regdb发布包）。cfg80211在/vendor挂载前加载它，/vendor/firmware里也没有这份文件，
 # 所以安装至boot镜像ramdisk根目录的/lib/firmware，并在first_stage_ramdisk/lib/firmware再装一份（见下方ramdisk固件副本一节）：
@@ -487,18 +470,11 @@ PRODUCT_VENDOR_PROPERTIES += \
     bluetooth.hfp.software_datapath.enabled=true
 
 # 专有固件双路安装（GPU zap shader qcdxkmsuc8280.mbn、音频拓扑audioreach-tplg.bin、视频固件qcvss8280.mbn、
-# pd_mapper服务表*.jsn；均不入库，见firmware/README.md）。
+# pd_mapper服务表*.jsn）：/vendor/firmware中的由vendor/huawei/gaokun3安装，ramdisk中的副本见下一节。
 # 内核sound/soc/qcom/qdsp6/topology.c按qcom/<driver_name>/<card_name>-tplg.bin查找拓扑，
 # 须同时安装为qcom/sc8280xp/SC8280XP-HUAWEI-GAOKUN3-tplg.bin，否则声卡无法注册。
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcdxkmsuc8280.mbn:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcdxkmsuc8280.mbn \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/sc8280xp/SC8280XP-HUAWEI-GAOKUN3-tplg.bin \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcvss8280.mbn:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcvss8280.mbn \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/adspr.jsn:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/adspr.jsn \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/adspua.jsn:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/adspua.jsn \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/battmgr.jsn:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/battmgr.jsn \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/cdspr.jsn:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/cdspr.jsn
+    $(GAOKUN3_PROPRIETARY)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin:$(TARGET_COPY_OUT_VENDOR)/firmware/qcom/sc8280xp/SC8280XP-HUAWEI-GAOKUN3-tplg.bin
 
 # ramdisk固件副本：供remoteproc、GPU与蓝牙驱动在/vendor挂载前的首次probe阶段通过/lib/firmware回退路径加载。
 # remoteproc与cfg80211是内置驱动，在内核执行/init之前就请求固件（实机dmesg中remoteproc约1.3秒；cfg80211约在/init前8至
@@ -509,26 +485,26 @@ PRODUCT_COPY_FILES += \
 # 要映射快照，约0.4秒）只能找到first_stage_ramdisk/lib/firmware；切换至/system之后、/vendor挂载之前（约20毫秒）两处均
 # 不可见。切换至/system之前这段时间里可能请求的固件须在first_stage_ramdisk/lib/firmware再装一份：蓝牙（见下）与regulatory.db（见上）。
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcadsp8280.mbn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcadsp8280.mbn \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qccdsp8280.mbn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qccdsp8280.mbn \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcslpi8280.mbn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcslpi8280.mbn \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcdxkmsuc8280.mbn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcdxkmsuc8280.mbn \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/SC8280XP-HUAWEI-GAOKUN3-tplg.bin \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcvss8280.mbn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcvss8280.mbn \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/adspr.jsn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/adspr.jsn \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/adspua.jsn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/adspua.jsn \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/battmgr.jsn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/battmgr.jsn \
-    $(LOCAL_PATH)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/cdspr.jsn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/cdspr.jsn
+    $(GAOKUN3_PROPRIETARY)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcadsp8280.mbn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcadsp8280.mbn \
+    $(GAOKUN3_PROPRIETARY)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qccdsp8280.mbn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qccdsp8280.mbn \
+    $(GAOKUN3_PROPRIETARY)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcslpi8280.mbn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcslpi8280.mbn \
+    $(GAOKUN3_PROPRIETARY)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcdxkmsuc8280.mbn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcdxkmsuc8280.mbn \
+    $(GAOKUN3_PROPRIETARY)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin \
+    $(GAOKUN3_PROPRIETARY)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/SC8280XP-HUAWEI-GAOKUN3-tplg.bin \
+    $(GAOKUN3_PROPRIETARY)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcvss8280.mbn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcvss8280.mbn \
+    $(GAOKUN3_PROPRIETARY)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/adspr.jsn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/adspr.jsn \
+    $(GAOKUN3_PROPRIETARY)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/adspua.jsn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/adspua.jsn \
+    $(GAOKUN3_PROPRIETARY)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/battmgr.jsn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/battmgr.jsn \
+    $(GAOKUN3_PROPRIETARY)/firmware/qcom/sc8280xp/HUAWEI/gaokun3/cdspr.jsn:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qcom/sc8280xp/HUAWEI/gaokun3/cdspr.jsn
 
 # 蓝牙（hci_uart内置）在/init之前开始下载补丁（实机约1.4秒），经UART传完约需0.7秒，紧接着请求的NVM正好落在
 # first stage init切进first_stage_ramdisk/之后（实机约2.11秒，晚于切换0.06至0.12秒），所以两份文件在first_stage_ramdisk/lib/firmware
 # 也各装一份。缺少时首次初始化不带NVM，要到Android打开蓝牙、重新初始化时才从/vendor/firmware读到。
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/firmware/qca/wcnhpbtfw21.tlv:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qca/wcnhpbtfw21.tlv \
-    $(LOCAL_PATH)/firmware/qca/wcnhpnv21g.bin:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qca/wcnhpnv21g.bin \
-    $(LOCAL_PATH)/firmware/qca/wcnhpbtfw21.tlv:$(TARGET_COPY_OUT_RECOVERY)/root/first_stage_ramdisk/lib/firmware/qca/wcnhpbtfw21.tlv \
-    $(LOCAL_PATH)/firmware/qca/wcnhpnv21g.bin:$(TARGET_COPY_OUT_RECOVERY)/root/first_stage_ramdisk/lib/firmware/qca/wcnhpnv21g.bin
+    $(GAOKUN3_PROPRIETARY)/firmware/qca/wcnhpbtfw21.tlv:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qca/wcnhpbtfw21.tlv \
+    $(GAOKUN3_PROPRIETARY)/firmware/qca/wcnhpnv21g.bin:$(TARGET_COPY_OUT_RECOVERY)/root/lib/firmware/qca/wcnhpnv21g.bin \
+    $(GAOKUN3_PROPRIETARY)/firmware/qca/wcnhpbtfw21.tlv:$(TARGET_COPY_OUT_RECOVERY)/root/first_stage_ramdisk/lib/firmware/qca/wcnhpbtfw21.tlv \
+    $(GAOKUN3_PROPRIETARY)/firmware/qca/wcnhpnv21g.bin:$(TARGET_COPY_OUT_RECOVERY)/root/first_stage_ramdisk/lib/firmware/qca/wcnhpnv21g.bin
 
 # 硬件Vulkan（Turnip / freedreno on主线msm DRM）：
 # 由scripts/mesa-a17/regen.sh基于external/mesa3d（26.1+）与mesa/hermetic/生成Android.bp并构建
@@ -630,15 +606,8 @@ PRODUCT_COPY_FILES += \
 # hexagonrpcd只读VFS根目录（路径由上游hexagonrpcd-sdsp.rc的-R参数固定）。
 # 0字节空registry使DSP采用默认启用配置；不可使用sscregistrygen预生成，否则会破坏加速度计。
 PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/etc/hexagonrpcd-empty-registry:$(TARGET_COPY_OUT_VENDOR)/etc/hexagonrpcd-root/sensors/registry/registry \
-    $(LOCAL_PATH)/hexagonrpcd-root/sensors/sns_reg.conf:$(TARGET_COPY_OUT_VENDOR)/etc/hexagonrpcd-root/sensors/sns_reg.conf \
-    $(LOCAL_PATH)/hexagonrpcd-root/dsp/sdsp/RSCS.bin:$(TARGET_COPY_OUT_VENDOR)/etc/hexagonrpcd-root/dsp/sdsp/RSCS.bin
-
-# 批量安装传感器JSON配置与socinfo文件。
-PRODUCT_COPY_FILES += $(foreach f,$(wildcard $(LOCAL_PATH)/hexagonrpcd-root/sensors/config/*.json),\
-    $(f):$(TARGET_COPY_OUT_VENDOR)/etc/hexagonrpcd-root/sensors/config/$(notdir $(f)))
-PRODUCT_COPY_FILES += $(foreach f,$(wildcard $(LOCAL_PATH)/hexagonrpcd-root/socinfo/*),\
-    $(f):$(TARGET_COPY_OUT_VENDOR)/etc/hexagonrpcd-root/socinfo/$(notdir $(f)))
+    $(LOCAL_PATH)/etc/hexagonrpcd-empty-registry:$(TARGET_COPY_OUT_VENDOR)/etc/hexagonrpcd-root/sensors/registry/registry
+# 其余文件（sns_reg.conf、RSCS.bin、传感器JSON配置与socinfo，见hexagonrpcd-root/README.md）由vendor/huawei/gaokun3安装。
 
 # OTA内核解包与postinstall部署：
 # boot_a/boot_b存放标准Android boot镜像（header v2）并由update_engine刷写。

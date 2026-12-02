@@ -1,11 +1,13 @@
 #!/usr/bin/env python3
-"""Verify and stage the ignored fingerprint firmware.
+"""Verify the fingerprint TA and export the Goodix configuration template.
 
 Offline only. Does not build, sync, flash, or contact a device.
 The TA comes either from QcTreeExtOem8280.cab of the Windows driver release
 (--ta) or from the private handoff ZIP (--handoff, used when --ta is absent).
 The Goodix configuration template comes from gfspi.dll of the same release
-(uup-drivers-sc8280xp 200.0.10.0, gfspi.cab).
+(uup-drivers-sc8280xp 200.0.10.0, gfspi.cab). Both are written into --firmware-dir,
+normally proprietary/vendor/firmware of the vendor repository (vendor/huawei/gaokun3)
+when updating it.
 """
 import argparse
 import hashlib
@@ -73,7 +75,9 @@ def main():
                         help="private handoff ZIP; read only when --ta is not given")
     parser.add_argument("--gfspi", type=Path, default=ROOT / "gfspi.dll",
                         help="gfspi.dll from the Windows driver release (gfspi.cab)")
-    parser.add_argument("--device-tree", type=Path, default=ROOT / "device/huawei/gaokun3")
+    parser.add_argument("--firmware-dir", type=Path, required=True,
+                        help="directory to write fingerpr.mbn and gaokun3-goodix-cfg.bin into, "
+                             "e.g. vendor/huawei/gaokun3/proprietary/vendor/firmware")
     args = parser.parse_args()
     if args.ta:
         ta = args.ta.read_bytes()
@@ -90,17 +94,17 @@ def main():
         raise ValueError("unexpected TA revision")
     goodix_cfg = goodix_template(args.gfspi.read_bytes())
     # Budget for a staged copy AND atomic-write temporary files, leaving 2 GiB.
-    args.device_tree.mkdir(parents=True, exist_ok=True)
+    args.firmware_dir.mkdir(parents=True, exist_ok=True)
     need = 2 * (len(ta) + len(goodix_cfg)) + 2 * 1024**3
-    if shutil.disk_usage(args.device_tree).free < need:
+    if shutil.disk_usage(args.firmware_dir).free < need:
         raise OSError("insufficient free space for staging plus 2 GiB reserve")
-    dest = args.device_tree / "firmware/fingerpr.mbn"
+    dest = args.firmware_dir / "fingerpr.mbn"
     atomic_copy(ta, dest)
-    print("Verified/staged ignored TA:", dest)
-    dest = args.device_tree / "firmware/gaokun3-goodix-cfg.bin"
+    print("Verified TA written to", dest)
+    dest = args.firmware_dir / "gaokun3-goodix-cfg.bin"
     atomic_copy(goodix_cfg, dest)
-    print("Verified/staged ignored Goodix template:", dest)
-    print("Free space after staging:", shutil.disk_usage(args.device_tree).free, "bytes")
+    print("Goodix template written to", dest)
+    print("Free space afterwards:", shutil.disk_usage(args.firmware_dir).free, "bytes")
 
 
 if __name__ == "__main__":

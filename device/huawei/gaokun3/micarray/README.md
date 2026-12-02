@@ -58,14 +58,14 @@ Huawei MateBook E Go（gaokun3）配备四颗数字麦克风（`DMIC0`–`DMIC3`
 
 ## 五、音频拓扑准备（构建机）
 
-在构建机同步固件目录后，需对`audioreach-tplg.bin`执行一次性的4声道上限补丁：
+vendor仓库（`vendor/huawei/gaokun3`）中的`audioreach-tplg.bin`已打好4声道上限补丁。从原始驱动包更新拓扑时，需对新文件执行一次：
 
 ```sh
 python3 device/huawei/gaokun3/micarray/tplg-four-channel-capture.py \
-    device/huawei/gaokun3/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin
+    vendor/huawei/gaokun3/proprietary/vendor/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin
 ```
 
-该脚本校验原始拓扑的SHA-256（`ee911c74...`），将`MultiMedia4 Capture`的声道上限字节由`2`改为`4`并校验输出SHA-256（`8f5f040b...`），支持幂等执行。`scripts/sync-device-tree.sh`会在同步设备树时校验构建机上的拓扑是否已打好该补丁。
+该脚本校验原始拓扑的SHA-256（`ee911c74...`），将`MultiMedia4 Capture`的声道上限字节由`2`改为`4`并校验输出SHA-256（`8f5f040b...`），支持幂等执行。之后按vendor仓库的说明更新该文件在`proprietary-files.txt`中的校验值。
 
 ## 六、通话回声消除（AEC3）与NPU降噪串联
 

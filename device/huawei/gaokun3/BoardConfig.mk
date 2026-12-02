@@ -192,6 +192,7 @@ TARGET_KERNEL_SOURCE :=
 
 # 可选GApps板级片段（未同步vendor/gapps时静默跳过）。
 -include vendor/gapps/arm64/BoardConfigVendor.mk
+include vendor/huawei/gaokun3/BoardConfigVendor.mk
 
 include vendor/lineage/config/BoardConfigLineage.mk
 

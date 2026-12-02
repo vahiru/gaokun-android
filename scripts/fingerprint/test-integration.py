@@ -44,16 +44,16 @@ with tempfile.TemporaryDirectory(prefix='gk3-fp-integration-') as tmp:
 
     archive = ROOT / 'gaokun3-fingerprint-driver-handoff-20261101.zip'
     gfspi = ROOT / 'gfspi.dll'
-    # A checkout that builds the ROM already has both inputs staged here (TA from the public
-    # driver package, QcTreeExtOem8280.cab); the private handoff ZIP is optional.
-    repo_fw = ROOT / 'device/huawei/gaokun3/firmware'
+    # The TA comes from the vendor repository (GK3_VENDOR=<crDroid>/vendor/huawei/gaokun3) or
+    # the private handoff ZIP; without either, these checks are skipped.
+    vendor_ta = Path(os.environ.get('GK3_VENDOR', '/nonexistent')) / 'proprietary/vendor/firmware/fingerpr.mbn'
     script = ROOT / 'scripts/fingerprint/prepare-crdroid.py'
-    tree = tmp / 'device'
-    ta = tree / 'firmware/fingerpr.mbn'
-    cfg = tree / 'firmware/gaokun3-goodix-cfg.bin'
-    if gfspi.exists() and (archive.exists() or (repo_fw / 'fingerpr.mbn').exists()):
-        ta_args = [] if archive.exists() else ['--ta', str(repo_fw / 'fingerpr.mbn')]
-        subprocess.run(['python3', str(script), '--device-tree', str(tree), *ta_args], check=True)
+    fwdir = tmp / 'firmware'
+    ta = fwdir / 'fingerpr.mbn'
+    cfg = fwdir / 'gaokun3-goodix-cfg.bin'
+    if gfspi.exists() and (archive.exists() or vendor_ta.exists()):
+        ta_args = [] if archive.exists() else ['--ta', str(vendor_ta)]
+        subprocess.run(['python3', str(script), '--firmware-dir', str(fwdir), *ta_args], check=True)
         expected = hashlib.sha256(ta.read_bytes()).hexdigest()
         if archive.exists():
             bad = tmp / 'bad.zip'
@@ -63,7 +63,7 @@ with tempfile.TemporaryDirectory(prefix='gk3-fp-integration-') as tmp:
                     if member == 'firmware/fingerpr.mbn':
                         data = bytes([data[0] ^ 1]) + data[1:]
                     out.writestr(member, data)
-            result = subprocess.run(['python3', str(script), '--device-tree', str(tree),
+            result = subprocess.run(['python3', str(script), '--firmware-dir', str(fwdir),
                                      '--handoff', str(bad)], capture_output=True)
             assert result.returncode != 0
             assert hashlib.sha256(ta.read_bytes()).hexdigest() == expected
@@ -75,31 +75,33 @@ with tempfile.TemporaryDirectory(prefix='gk3-fp-integration-') as tmp:
         for data in (bytes([dll[0] ^ 1]) + dll[1:], dll.replace(staged, damaged)):
             assert data != dll
             wrong.write_bytes(data)
-            result = subprocess.run(['python3', str(script), '--device-tree', str(tree),
+            result = subprocess.run(['python3', str(script), '--firmware-dir', str(fwdir),
                                      '--gfspi', str(wrong), *ta_args], capture_output=True)
             assert result.returncode != 0 and cfg.read_bytes() == staged
         # --ta takes the TA straight from the driver package; the handoff ZIP is then not read.
         ta_file = tmp / 'fingerpr.mbn'
         ta_bytes = ta.read_bytes()
         ta_file.write_bytes(ta_bytes)
-        tree_ta = tmp / 'device-ta'
-        command = ['python3', str(script), '--device-tree', str(tree_ta), '--ta', str(ta_file),
+        fwdir_ta = tmp / 'firmware-ta'
+        command = ['python3', str(script), '--firmware-dir', str(fwdir_ta), '--ta', str(ta_file),
                    '--handoff', str(tmp / 'absent.zip')]
         subprocess.run(command, check=True)
-        assert (tree_ta / 'firmware/fingerpr.mbn').read_bytes() == ta_bytes
+        assert (fwdir_ta / 'fingerpr.mbn').read_bytes() == ta_bytes
         ta_file.write_bytes(bytes([ta_bytes[0] ^ 1]) + ta_bytes[1:])
         assert subprocess.run(command, capture_output=True).returncode != 0
-        assert (tree_ta / 'firmware/fingerpr.mbn').read_bytes() == ta_bytes
+        assert (fwdir_ta / 'fingerpr.mbn').read_bytes() == ta_bytes
         print('PASS: handoff/--ta/template staging and corrupt input rejection leave existing input intact')
-    elif (repo_fw / 'fingerpr.mbn').exists() and (repo_fw / 'gaokun3-goodix-cfg.bin').exists():
+    elif vendor_ta.exists() and vendor_ta.with_name('gaokun3-goodix-cfg.bin').exists():
         cfg.parent.mkdir(parents=True)
-        shutil.copyfile(repo_fw / 'fingerpr.mbn', ta)
-        shutil.copyfile(repo_fw / 'gaokun3-goodix-cfg.bin', cfg)
-        print('SKIP: gfspi.dll unavailable; staging tests skipped, using the staged firmware/ inputs')
+        shutil.copyfile(vendor_ta, ta)
+        shutil.copyfile(vendor_ta.with_name('gaokun3-goodix-cfg.bin'), cfg)
+        print('SKIP: gfspi.dll unavailable; staging tests skipped, using the vendor repository inputs')
 
     if ta.exists() and cfg.exists():
         makefile = tmp / 'gate.mk'
-        makefile.write_text('LOCAL_PATH := ' + str(tree) + '\n'
+        # device.mk sets GAOKUN3_PROPRIETARY to the vendor repository's proprietary/vendor.
+        makefile.write_text('LOCAL_PATH := ' + str(tmp) + '\n'
+                            'GAOKUN3_PROPRIETARY := ' + str(tmp) + '\n'
                             'TARGET_COPY_OUT_VENDOR := vendor\n'
                             'include ' + str(FP / 'fingerprint.mk') + '\n'
                             '.PHONY: check copies\ncheck:\n\t@test "$(PRODUCT_PACKAGES)" = "$(EXPECTED)"\n'
@@ -112,11 +114,11 @@ with tempfile.TemporaryDirectory(prefix='gk3-fp-integration-') as tmp:
         assert make().returncode == 0
         copies = subprocess.run(['make', '-f', str(makefile), 'copies'], capture_output=True,
                                 check=True).stdout.decode().split()
-        assert sorted(copies) == sorted([
-            f'{ta}:vendor/firmware/fingerpr.mbn',
-            f'{cfg}:vendor/firmware/gaokun3-goodix-cfg.bin',
+        # The vendor repository's makefile installs the TA and the template; fingerprint.mk only
+        # checks them and installs the feature XML.
+        assert copies == [
             'frameworks/native/data/etc/android.hardware.fingerprint.xml:'
-            'vendor/etc/permissions/android.hardware.fingerprint.xml']), copies
+            'vendor/etc/permissions/android.hardware.fingerprint.xml'], copies
         for pinned in (ta, cfg):
             data = pinned.read_bytes()
             pinned.unlink()
@@ -127,8 +129,8 @@ with tempfile.TemporaryDirectory(prefix='gk3-fp-integration-') as tmp:
             assert result.returncode != 0 and b'SHA256 mismatch' in result.stderr, result.stderr
             pinned.write_bytes(data)
         assert make().returncode == 0
-        print('PASS: product always installs the HAL, TA, template and feature XML; missing or altered TA/Goodix template rejected')
+        print('PASS: product always installs the HAL and feature XML; missing or altered TA/Goodix template rejected')
     else:
-        print('SKIP: no fingerprint TA/Goodix template available (firmware/ or handoff + gfspi.dll); '
+        print('SKIP: no fingerprint TA/Goodix template available (GK3_VENDOR or handoff + gfspi.dll); '
               'fingerprint.mk checks require local input')
 print('PASS: offline integration checks (no Android compile or device validation)')

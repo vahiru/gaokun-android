@@ -74,7 +74,7 @@ SC8280XP在`gaokun3`上启用了3个DWC3控制器，各自的角色能力不同�
 
 ## 五、专用固件清单（`/vendor/firmware/`与ramdisk）
 
-以下专有固件从Windows驱动包或本机Windows分区（`/mnt/win/Windows/System32/DriverStore/FileRepository/`）提取，体积较大或受版权限制，不直接检入Git仓库（见`.gitignore`与[firmware/README.md](../../device/huawei/gaokun3/firmware/README.md)）：
+以下专有固件从Windows驱动包或本机Windows分区（`/mnt/win/Windows/System32/DriverStore/FileRepository/`）提取，放在vendor仓库`vendor/huawei/gaokun3`中，不在本仓库（来源见[firmware/README.md](../../device/huawei/gaokun3/firmware/README.md)）：
 
 | 相对路径（位于`/vendor/firmware/`及ramdisk `/lib/firmware/`） | 子系统 | 用途说明 |
 |---|---|---|

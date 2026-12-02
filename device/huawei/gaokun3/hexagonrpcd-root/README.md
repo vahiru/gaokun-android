@@ -1,10 +1,10 @@
 # 传感器VFS根目录（`hexagonrpcd`服务文件）
 
-`.gitignore`忽略本目录下的专有配置文件，仅保留本说明文档。
+本目录只保留本说明。下列专有配置文件由vendor仓库[`android_vendor_huawei_gaokun3`](https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3)安装至`/vendor/etc/hexagonrpcd-root/`（清单与校验值见[`../proprietary-files.txt`](../proprietary-files.txt)）；本文记录其结构要求与原始来源，更新文件的步骤见vendor仓库的说明。
 
 这些文件由AP侧的`hexagonrpcd`守护进程通过FastRPC作为只读虚拟文件系统（设备路径`/vendor/etc/hexagonrpcd-root/`）提供给SLPI DSP读取。协议与运行机制详见[`docs/dev/sensors-ssc-protocol.md`](../../../../docs/dev/sensors-ssc-protocol.md)。
 
-## 一、目录结构要求
+## 一、目录结构要求（安装后）
 
 ```
 sensors/config/*.json     26个SEE传感器驱动配置JSON
@@ -14,7 +14,7 @@ socinfo/{hw_platform,platform_subtype,platform_subtype_id,
           platform_version,soc_id,revision}
 ```
 
-注：`sensors/registry/registry`不在本目录中，而是作为0字节空文件受控于`../etc/hexagonrpcd-empty-registry`（保持空文件可使DSP回退至默认启用全部传感器；切勿使用`sscregistrygen`预生成注册表文件）。
+注：`sensors/registry/registry`不在vendor仓库中，而是作为0字节空文件受控于`../etc/hexagonrpcd-empty-registry`（保持空文件可使DSP回退至默认启用全部传感器；切勿使用`sscregistrygen`预生成注册表文件）。
 
 ## 二、提取方法
 
@@ -36,4 +36,4 @@ unzip -o 200.0.10.0.zip 'qc*.cab'
 1. 对所有JSON与文本文件执行`dos2unix`转换换行符。
 2. 将`sns_reg_config`重命名为`sensors/sns_reg.conf`。
 
-由于本仓对`external/hexagonrpc`应用了路径末尾`\r`（CR）剥离补丁（位于分段解析函数`copy_segment_and_advance()`），`socinfo/`目录下无需创建带`\r`后缀的符号链接即可由`PRODUCT_COPY_FILES`正常打包。
+由于本仓对`external/hexagonrpc`应用了路径末尾`\r`（CR）剥离补丁（位于分段解析函数`copy_segment_and_advance()`），`socinfo/`目录下无需创建带`\r`后缀的符号链接即可正常打包。

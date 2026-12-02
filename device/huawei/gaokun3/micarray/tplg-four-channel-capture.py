@@ -7,7 +7,7 @@ ThinkPad X13s topology, byte for byte: audioreach-topology fe7d4c4,
 prebuilt/qcom/sc8280xp/LENOVO/21BX/audioreach-tplg.bin. In its source, audioreach.conf in
 the same directory, the byte is channels_max of SectionPCMCapabilities."MultiMedia4 Capture".
 
-Usage: tplg-four-channel-capture.py device/huawei/gaokun3/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin
+Usage: tplg-four-channel-capture.py vendor/huawei/gaokun3/proprietary/vendor/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin
 Runs once; a file that already allows four channels is left alone.
 """
 import hashlib

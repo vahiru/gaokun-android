@@ -1,0 +1,75 @@
+# Proprietary files for the Huawei MateBook E Go (gaokun3).
+# extract-files.py copies them from a gaokun3 build into vendor/huawei/gaokun3;
+# setup-makefiles.py writes the makefiles that install them. Each line is pinned by SHA-1.
+# Where each file comes from: device/huawei/gaokun3/firmware/README.md,
+# hexagonrpcd-root/README.md, effects/prebuilt/README.md and micarray/prebuilt/README.md.
+
+# Adreno A690 GPU microcode (linux-firmware)
+vendor/firmware/qcom/a660_sqe.fw|595a2808c21e048a8d210158565bcfb169f134c9
+vendor/firmware/qcom/a660_gmu.bin|f071f421572cf8a4ccca7eb560bd4055def80a26
+
+# Bluetooth (WCN6855)
+vendor/firmware/qca/wcnhpbtfw21.tlv|6356d13a53ce99d32ffd8ced43fed27a932e340d
+vendor/firmware/qca/wcnhpnv21g.bin|c051fb8f60ac38f06ce9f601f0c7fabe506340c9
+
+# Wi-Fi (WCN6855); device.mk installs the same files under hw2.1/
+vendor/firmware/ath11k/WCN6855/hw2.0/amss.bin|a7dec3e40d55cf089506c5ab1d5b29d260c30b9c
+vendor/firmware/ath11k/WCN6855/hw2.0/board-2.bin|b69d198021bd782f9bf337c6719da5a48abea0af
+vendor/firmware/ath11k/WCN6855/hw2.0/m3.bin|b60f23bc31f680c4b1d3ad655b134ae377cb515f
+vendor/firmware/ath11k/WCN6855/hw2.0/regdb.bin|d8c56239c5adff3881ba0a5e770961fb63cad41d
+
+# DSPs, GPU zap shader, video, AudioReach topology, protection domains; device.mk adds the topology alias SC8280XP-HUAWEI-GAOKUN3-tplg.bin
+vendor/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcadsp8280.mbn|26c197d4a22935466e50c68a39593db051d67ac7
+vendor/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qccdsp8280.mbn|5f247932d422ec1972f870985191f0271cbff85e
+vendor/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcslpi8280.mbn|f4d48534c1cd162275eef0b8b898772bbd7b2e92
+vendor/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcdxkmsuc8280.mbn|53ba4e7805abe568b422fa9ac579d7beb7812fe3
+vendor/firmware/qcom/sc8280xp/HUAWEI/gaokun3/qcvss8280.mbn|de6b1ff33de5c59d8270485b3417d4aceb2e3796
+vendor/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin|869f910305d6de1fa04cfc9e14ebe1a2b286fcc1
+vendor/firmware/qcom/sc8280xp/HUAWEI/gaokun3/adspr.jsn|390c92e930c630b769fe583498d512afc1f17c7f
+vendor/firmware/qcom/sc8280xp/HUAWEI/gaokun3/adspua.jsn|2c47fbf58f1fe55598166a5a7a5fe589ce6ac4d8
+vendor/firmware/qcom/sc8280xp/HUAWEI/gaokun3/battmgr.jsn|633bba6323e736e6db5456742b9d1eb449749a08
+vendor/firmware/qcom/sc8280xp/HUAWEI/gaokun3/cdspr.jsn|7e91c7c8ea6b83176d849159a6711ae734e729e6
+
+# Fingerprint TA and Goodix configuration template
+vendor/firmware/fingerpr.mbn|3fe76444bfb4c4e9fa50a9d3319bf74c6741dd85
+vendor/firmware/gaokun3-goodix-cfg.bin|67953a95e5b3e7c84345b9fb33f758eb4784140e
+
+# Sensors: hexagonrpcd root served to the SLPI; device.mk adds the empty registry
+vendor/etc/hexagonrpcd-root/dsp/sdsp/RSCS.bin|caaa2aa593a54d38c94e20ac31c41c7261c3c08f
+vendor/etc/hexagonrpcd-root/sensors/sns_reg.conf|bc6dfe39f047a7075ef7f15bb0ed698063e00324
+vendor/etc/hexagonrpcd-root/sensors/config/8280_qrd_sh3001_0.json|a71169466d805498f2ea358015cedab29cfda762
+vendor/etc/hexagonrpcd-root/sensors/config/8280_qrd_sy3133cs_0.json|edefeccae45e9c8e33d5bb609aacbfb6fe15dbe5
+vendor/etc/hexagonrpcd-root/sensors/config/8280_qrd_t1000_0.json|547035d265d6efeaef1dc77b3a2107d1673ea5ac
+vendor/etc/hexagonrpcd-root/sensors/config/8280_qrd_tcs3701.json|dfd07872cee0ce64fc66e0df55fab53be09af1fd
+vendor/etc/hexagonrpcd-root/sensors/config/default_sensors.json|061bb464f0b1cde247853a424d9e74dda1e9abc5
+vendor/etc/hexagonrpcd-root/sensors/config/sh3001_0.json|a8e78d8bfc5a96ce8534086f95b4cbcdeca1f150
+vendor/etc/hexagonrpcd-root/sensors/config/sns_amd.json|3a7b47296649d3d760d64a7c407fd2849336d78b
+vendor/etc/hexagonrpcd-root/sensors/config/sns_amd_sw_disabled.json|78a6ceb2326200b7992e1b382ab9841531e3878e
+vendor/etc/hexagonrpcd-root/sensors/config/sns_amd_sw_enabled.json|54260957086fc56cc72add4b902baeea9d389bf2
+vendor/etc/hexagonrpcd-root/sensors/config/sns_aont.json|8c7018f39ae756a3ee14d859be18eeb1753ee75b
+vendor/etc/hexagonrpcd-root/sensors/config/sns_ccd.json|8ba2dd1e7488ad3777617173a15cb9267c903d22
+vendor/etc/hexagonrpcd-root/sensors/config/sns_cm.json|151179c525b6ec725dcf6bffdd6c43670d5f3fe0
+vendor/etc/hexagonrpcd-root/sensors/config/sns_dae.json|fa4ff6d84d49fcf213b636e29a065026f493f3f0
+vendor/etc/hexagonrpcd-root/sensors/config/sns_device_orient.json|5d13d66c8d4ec650d343080d08dc8b84f08411a9
+vendor/etc/hexagonrpcd-root/sensors/config/sns_diag_filter.json|498659323a111b414ba6e2eff285229d9459e24b
+vendor/etc/hexagonrpcd-root/sensors/config/sns_fmv.json|39bcedf4185eee9da8bdc35abedaddb51942c893
+vendor/etc/hexagonrpcd-root/sensors/config/sns_geomag_rv.json|b00c6fd37900c5175bdb425b68c5d1a6c749d114
+vendor/etc/hexagonrpcd-root/sensors/config/sns_gyro_cal.json|40eb1a04d5b1fcd19e5c4e9bdceef2b9412d78cb
+vendor/etc/hexagonrpcd-root/sensors/config/sns_mag_cal.json|59239f7d203fb35070b6f036108d21a846012dd4
+vendor/etc/hexagonrpcd-root/sensors/config/sns_rmd.json|ef07d4b75c3c9fc0c94baa78a6cdb77de69c8c14
+vendor/etc/hexagonrpcd-root/sensors/config/sns_rotv.json|31e16c0e94db21256c621efd88961ca03731d660
+vendor/etc/hexagonrpcd-root/sensors/config/sns_tilt_sw_disabled.json|307eeac8c3668c5c5d19fb9d01bc16809974f336
+vendor/etc/hexagonrpcd-root/sensors/config/stm_lid_angle.json|424f947437ecdf9877eeadd7687cc459d1b55415
+vendor/etc/hexagonrpcd-root/sensors/config/sy3133cs_0.json|956dfd491224b86ffa5ff01273fb36b9cd99baeb
+vendor/etc/hexagonrpcd-root/sensors/config/t1000_0.json|d1ba2ac6f33b54131496160867dcd809a6489d35
+vendor/etc/hexagonrpcd-root/sensors/config/tcs3701.json|cd96b4b88b353e3909391d921bec4404fc589110
+vendor/etc/hexagonrpcd-root/socinfo/hw_platform|bfcc9af08eb5d6f759fce99251be1ce808fa3dcd
+vendor/etc/hexagonrpcd-root/socinfo/platform_subtype|3fbd8ab0d426f3b6ab3772d69fc505e7785422c5
+vendor/etc/hexagonrpcd-root/socinfo/platform_subtype_id|09d2af8dd22201dd8d48e5dcfcaed281ff9422c7
+vendor/etc/hexagonrpcd-root/socinfo/platform_version|d758c903cedfca49f035887e6ebf1ecb7fd9fa63
+vendor/etc/hexagonrpcd-root/socinfo/revision|ca1e4a4e832c1b91f8ad3b00222eb45aeabaf1ee
+vendor/etc/hexagonrpcd-root/socinfo/soc_id|6544b11d2b08d574212d36da440a61496b551935
+
+# Audio: Histen effect engine (dlopened by the effect library) and microphone array beamformer weights
+vendor/lib64/soundfx/libhw_histen_processing.so|400a321795eb88eb619fb415c1228c3fda476afc
+vendor/etc/micarray/hdrec_bf_data.bin|78a9b838888a86048dec1bb24741a8795bbf00e4

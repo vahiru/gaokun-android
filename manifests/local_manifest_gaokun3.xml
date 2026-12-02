@@ -93,4 +93,11 @@
   -->
   <project path="vendor/gapps" name="MindTheGapps/vendor_gapps"
            remote="mindthegapps" revision="cinnamonbun" />
+  <!--
+    vendor/huawei/gaokun3 —— 专有文件（固件、传感器配置、Histen 引擎、麦克风阵列系数）。
+    由 device/huawei/gaokun3/extract-files.py 按 proprietary-files.txt 生成，device.mk 继承其中的
+    gaokun3-vendor.mk。revision 钉在提交上：设备树与它一起更新（见该仓库的 README.md）。
+  -->
+  <project path="vendor/huawei/gaokun3" name="gaokun3-dev/android_vendor_huawei_gaokun3"
+           remote="github" revision="34ae83b22316540231c17796ef5f63fddcc6c051" />
 </manifest>

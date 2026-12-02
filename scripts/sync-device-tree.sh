@@ -16,15 +16,10 @@
 #   我拿了一个不完整的本机树当参照。**参照物必须是"构建需要什么"，不是"本机有什么"。**
 #   恢复靠的是设备上 /vendor 里实际装进去的那一套（README 里写着的路）+ 上次构建的 out/。
 #
-# ★ 2026-09-26 第五样：effects/prebuilt/**（扬声器增强试验功能的 Histen 引擎，华为专有，PR #7）。
-#   device.mk 对它用 wildcard —— 缺了构建【照样通过】，ROM 里只是悄悄没了 Histen，
-#   正是上面那种"静默消失"。所以同样排除在 --delete 之外、单独同步、按 sha256 断言。
-#   确实不想带它构建时（例如别人的构建机）：GK3_ALLOW_NO_HISTEN=1。
-#
-# ★ 2026-11-03 第六样：micarray/prebuilt/**（内置麦克风阵列的系数文件，华为Windows驱动里的数据）。
-#   与Histen引擎同一套处理：排除在 --delete 之外、单独同步、按sha256断言。缺了构建照样通过，
-#   ROM里的阵列只是不接管录音。确实不想带它构建时：GK3_ALLOW_NO_MICARRAY=1。
-#   阵列还要构建机上的拓扑改成允许四路（firmware/不同步，第3b1b步核对它的sha256，同一个开关跳过）。
+# ★ 2026-12-02：firmware/**、hexagonrpcd-root/**、effects/prebuilt/**、micarray/prebuilt/** 里的专有文件改由
+#   vendor 仓库 vendor/huawei/gaokun3 提供（清单与校验值见 device/huawei/gaokun3/proprietary-files.txt），
+#   构建机用 repo sync 按 manifests/local_manifest_gaokun3.xml 钉住的提交取得。本脚本不再同步它们，
+#   只在第 3 步核对构建机上的 vendor 仓库正好在钉住的提交上；四个目录仍排除在 --delete 之外，留着旧副本不碰。
 #
 # ★ 2026-11-03 第七样：denoise/prebuilt/**（麦克风降噪服务要的QNN运行库、头文件和CDSP外壳，高通的东西）。
 #   不入库、也不转手，同步前由scripts/fetch-denoise-blobs.py从公开来源取（第0b步），排除在 --delete 之外、
@@ -67,6 +62,12 @@ echo "═══ 0b. 麦克风降噪服务要的高通文件（denoise/prebuilt�
 # 见denoise/prebuilt/README.md。取CDSP外壳要cabextract（brew install cabextract）。
 python3 -I "$REPO/scripts/fetch-denoise-blobs.py" --check >/dev/null ||
     python3 -I "$REPO/scripts/fetch-denoise-blobs.py" || die "降噪服务要的高通文件取不全（见上）"
+
+echo "═══ 0c. 中文输入法 fcitx5-android 的 APK：没有或不符就从 GitHub release 取 ═══"
+# 见prebuilt-apps/fcitx5/README.md。确实不要它时设 GK3_ALLOW_NO_FCITX5=1（第 3b2 步同一个开关）。
+python3 -I "$REPO/scripts/fetch-fcitx5.py" --check >/dev/null ||
+    python3 -I "$REPO/scripts/fetch-fcitx5.py" || [ "${GK3_ALLOW_NO_FCITX5:-0}" = 1 ] ||
+    die "fcitx5-android 的 APK 取不到（见上）；确实不要它就设 GK3_ALLOW_NO_FCITX5=1"
 ok "denoise/prebuilt 齐全"
 
 echo "═══ 1. 同步受版本控制的部分（--delete 但排除四样不入库的构建输入）═══"
@@ -76,7 +77,7 @@ echo "═══ 1. 同步受版本控制的部分（--delete 但排除四样不�
 rsync -a --delete \
       --exclude '._*' --exclude '.DS_Store' \
       --include 'firmware/README.md' --include 'hexagonrpcd-root/README.md' --include 'prebuilt-boot/README.md' \
-      --include 'prebuilt-gk3boot/README.md' \
+      --include 'prebuilt-gk3boot/README.md' --include 'effects/prebuilt/README.md' --include 'micarray/prebuilt/README.md' \
       --exclude 'adb_keys' --exclude 'firmware/**' --exclude 'hexagonrpcd-root/**' --exclude 'prebuilt-boot/**' \
       --exclude 'prebuilt-gk3boot/**' \
       --exclude 'effects/prebuilt/**' \
@@ -98,41 +99,6 @@ if [ -f "$SRC/prebuilt-boot/vmlinuz.efi" ]; then
     ok "prebuilt-boot 已同步（$(shasum -a 256 "$SRC/prebuilt-boot/vmlinuz.efi" | cut -c1-16)）"
 else
     echo "· 本机没有 prebuilt-boot/vmlinuz.efi，保留构建机上的那份"
-fi
-
-echo "═══ 2a. 指纹TA与Goodix配置模板（firmware/ 里两个不入库的文件）单独同步 ═══"
-# fingerprint.mk 缺了它们构建就失败，没有跳过的开关。与 prebuilt-boot 同一个规矩：本机有就核对后带过去，
-#   没有就保留构建机上的那份；第 3a 步按 sha256 断言构建机上的两份。来源见 firmware/README.md 第四节。
-#   --checksum：构建机上那份坏了而大小、时间没变时也要换掉。
-FP_TA_SHA=b081543c7b6ae4360969007836747601e8c48ec48a8335a5479e45ec0e34355a
-FP_CFG_SHA=273537378e759cc19b829c6c5a3b5226da603b55f96be6bcdf9a2e66c6c26725
-for fp in "fingerpr.mbn:$FP_TA_SHA" "gaokun3-goodix-cfg.bin:$FP_CFG_SHA"; do
-    f=${fp%%:*}; want=${fp#*:}
-    if [ -f "$SRC/firmware/$f" ]; then
-        [ "$(shasum -a 256 "$SRC/firmware/$f" | cut -d' ' -f1)" = "$want" ] || die "本机的 firmware/$f sha256 不符 —— 见 firmware/README.md 第四节"
-        rsync -a --checksum -e "$SSH" "$SRC/firmware/$f" "$DST/firmware/"
-        ok "firmware/$f 已同步（${want:0:16}）"
-    else
-        echo "· 本机没有 firmware/$f，保留构建机上的那份（若有）"
-    fi
-done
-
-echo "═══ 2b. effects/prebuilt（Histen 引擎）单独同步，【不带 --delete】═══"
-# README.md 也在这个目录里、且受版本控制 —— 第 1 步把整个目录排除了，所以它也靠这一步过去。
-rsync -a --exclude '._*' --exclude '.DS_Store' -e "$SSH" "$SRC/effects/prebuilt/" "$DST/effects/prebuilt/"
-if [ -f "$SRC/effects/prebuilt/lib64/soundfx/libhw_histen_processing.so" ]; then
-    ok "effects/prebuilt 已同步（含 Histen 引擎）"
-else
-    echo "· 本机没有 Histen 引擎，保留构建机上的那份（若有）"
-fi
-
-echo "═══ 2b1. micarray/prebuilt（麦克风阵列的系数文件）单独同步，【不带 --delete】═══"
-# 与2b同理：README.md受版本控制，靠这一步过去。
-rsync -a --exclude '._*' --exclude '.DS_Store' -e "$SSH" "$SRC/micarray/prebuilt/" "$DST/micarray/prebuilt/"
-if [ -f "$SRC/micarray/prebuilt/hdrec_bf_data.bin" ]; then
-    ok "micarray/prebuilt 已同步（含系数文件）"
-else
-    echo "· 本机没有麦克风阵列的系数文件，保留构建机上的那份（若有）"
 fi
 
 echo "═══ 2b2. denoise/prebuilt（麦克风降噪服务要的高通文件）单独同步 ═══"
@@ -165,85 +131,35 @@ else
     echo "· 本机没有 prebuilt-gk3boot/gk3boot.efi，保留构建机上的那份（若有）"
 fi
 
-echo "═══ 2e. Wi-Fi板级数据：给构建机上的board-2.bin补充qmi-chip-id=18的HW_GK3名称 ═══"
-# firmware/不同步，board-2.bin只在构建机上。设备树按HW_GK3选择板级数据（linux-patches:patches/dts/0027），缺少这个
-#   名称时驱动改用通用数据，信号弱约22 dB，device.mk也会因此使构建失败。脚本经stdin送到构建机执行：
-#   已包含该名称时不改动文件，数据的SHA-256不符时报错。见firmware/README.md第二节。
-$SSH "vahiru@$HOST" 'python3 -I - ~/crdroid/device/huawei/gaokun3/firmware/ath11k/WCN6855/hw2.0/board-2.bin' \
-    < "$REPO/scripts/wifi/ath11k-board-alias.py" || die "无法为构建机上的board-2.bin补充HW_GK3名称（见上）—— 见firmware/README.md第二节"
-ok "board-2.bin包含qmi-chip-id=18的HW_GK3名称"
-
-echo "═══ 3. 断言：构建机上不入库的构建输入都在 ═══"
+echo "═══ 3. 断言：构建机上的 vendor 仓库在钉住的提交上，不入库的构建输入都在 ═══"
+VENDOR_REV=$(python3 -I -c 'import sys, xml.etree.ElementTree as E
+for p in E.parse(sys.argv[1]).getroot().iter("project"):
+    if p.get("path") == "vendor/huawei/gaokun3": print(p.get("revision"))' "$REPO/manifests/local_manifest_gaokun3.xml")
+[ -n "$VENDOR_REV" ] || die "manifests/local_manifest_gaokun3.xml 里没有 vendor/huawei/gaokun3"
+got=$($SSH "vahiru@$HOST" 'git -C ~/crdroid/vendor/huawei/gaokun3 rev-parse HEAD 2>/dev/null' || true)
+[ "$got" = "$VENDOR_REV" ] ||
+    die "构建机上的 vendor/huawei/gaokun3 在 ${got:-（不存在）}，manifest 钉住的是 $VENDOR_REV —— 在构建机的 ~/crdroid 里更新 local manifest 后 repo sync vendor/huawei/gaokun3"
+ok "vendor/huawei/gaokun3 在钉住的提交上（${VENDOR_REV:0:12}）"
 # adb_keys 的下限：开发构建要 >500 字节（一把 RSA 公钥约 720），发布构建不要求（0）。
 if [ "${GAOKUN3_DEV_BUILD:-}" = 1 ]; then AK_MIN=500; AK_WHAT="adb_keys（开发构建）"
 else AK_MIN=-1; AK_WHAT="adb_keys 不要求（发布构建；开发构建设 GAOKUN3_DEV_BUILD=1 再跑）"; fi
 $SSH "vahiru@$HOST" "AK_MIN=$AK_MIN; "'cd ~/crdroid/device/huawei/gaokun3
-  fw=$(find firmware -type f ! -name README.md ! -name fingerpr.mbn ! -name gaokun3-goodix-cfg.bin 2>/dev/null | wc -l)
-  hx=$(find hexagonrpcd-root -type f ! -name README.md 2>/dev/null | wc -l)
   ak=$( (wc -c < adb_keys) 2>/dev/null || echo 0)
   dtb=$(ls prebuilt-boot/dtb/*.dtb 2>/dev/null | wc -l)
-  echo "firmware=$fw hexagonrpcd=$hx adb_keys=${ak}B dtb=$dtb"
-  [ "$fw" -eq 18 ] && [ "$hx" -eq 34 ] && [ "$ak" -gt "$AK_MIN" ] && [ "$dtb" -eq 1 ] && [ -f prebuilt-boot/vmlinuz.efi ]' \
-  | tee /dev/stderr | tail -1 >/dev/null || die "构建机上缺构建必需的输入 —— 见上一行；恢复方法在 firmware/README.md 与 hexagonrpcd-root/README.md"
-ok "18 个固件 · 34 个 hexagonrpcd 文件 · 1 个 dtb · vmlinuz.efi 都在 · $AK_WHAT"
+  echo "adb_keys=${ak}B dtb=$dtb"
+  [ "$ak" -gt "$AK_MIN" ] && [ "$dtb" -eq 1 ] && [ -f prebuilt-boot/vmlinuz.efi ]' \
+  | tee /dev/stderr | tail -1 >/dev/null || die "构建机上缺构建必需的输入 —— 见上一行；内核与 DTB 见 prebuilt-boot/README.md"
+ok "1 个 dtb · vmlinuz.efi 都在 · $AK_WHAT"
 
-echo "═══ 3a. 断言：指纹TA与Goodix配置模板在、构建机上的内核带指纹驱动 ═══"
+echo "═══ 3a. 断言：构建机上的内核带指纹驱动 ═══"
 # 设备树总是装上指纹HAL（fingerprint/fingerprint.mk）。内核没开 CONFIG_GAOKUN3_FPCMD 时构建照样通过，
 #   设置里能录入指纹，录入时却报硬件不可用（/dev/gaokun3_fpcmd 不存在）。配置从 vmlinuz.efi 里嵌的
 #   IKCONFIG 读，读法见 scripts/extract-kconfig.py（脚本经 stdin 送到构建机执行）。
-$SSH "vahiru@$HOST" "cd ~/crdroid/device/huawei/gaokun3/firmware &&
-  test \"\$(sha256sum fingerpr.mbn 2>/dev/null | cut -d' ' -f1)\" = $FP_TA_SHA &&
-  test \"\$(sha256sum gaokun3-goodix-cfg.bin 2>/dev/null | cut -d' ' -f1)\" = $FP_CFG_SHA" ||
-    die "构建机上的指纹TA或Goodix配置模板缺失或 sha256 不符 —— 见 firmware/README.md 第四节"
 KCFG=$($SSH "vahiru@$HOST" 'python3 -I - ~/crdroid/device/huawei/gaokun3/prebuilt-boot/vmlinuz.efi' \
     < "$REPO/scripts/extract-kconfig.py") || die "无法读取构建机上 prebuilt-boot/vmlinuz.efi 的内核配置（见上）"
 grep -qx 'CONFIG_GAOKUN3_FPCMD=y' <<<"$KCFG" ||
     die "构建机的 prebuilt-boot/vmlinuz.efi 没有开 CONFIG_GAOKUN3_FPCMD —— 用 scripts/kernel-prepare.sh 重新配置并编译内核（prebuilt-boot/README.md）"
-ok "指纹TA与Goodix配置模板都在，内核带指纹驱动（CONFIG_GAOKUN3_FPCMD=y）"
-
-echo "═══ 3b. 断言：Histen 引擎在、且是核对过的那一份 ═══"
-# 期望值与来源见 effects/prebuilt/README.md。
-HISTEN_SHA=338b774e70feeccd7718f9d2f25c5bfddf8254ddd2623fa25a778ffcaaf38a2e
-got=$($SSH "vahiru@$HOST" 'sha256sum ~/crdroid/device/huawei/gaokun3/effects/prebuilt/lib64/soundfx/libhw_histen_processing.so 2>/dev/null | cut -d" " -f1' || true)
-if [ "$got" = "$HISTEN_SHA" ]; then
-    ok "Histen 引擎在（${HISTEN_SHA:0:16}）"
-elif [ "${GK3_ALLOW_NO_HISTEN:-0}" = 1 ]; then
-    echo "· Histen 引擎不在或不符（${got:-缺失}），GK3_ALLOW_NO_HISTEN=1 ⇒ 这一版的扬声器增强只有扬声器链"
-else
-    if [ -n "$got" ]; then why="sha256 不符（${got}）"; else why="缺失"; fi
-    die "构建机上的 Histen 引擎$why —— 见 effects/prebuilt/README.md；确实不要它就设 GK3_ALLOW_NO_HISTEN=1"
-fi
-
-echo "═══ 3b1. 断言：麦克风阵列的系数文件在、且是核对过的那一份 ═══"
-# 期望值与来源见 micarray/prebuilt/README.md。
-MICARRAY_SHA=34a5fb58b694703c1db7b70f01b2cc56fc5283109ca9d3be4b8d6207a77e1654
-got=$($SSH "vahiru@$HOST" 'sha256sum ~/crdroid/device/huawei/gaokun3/micarray/prebuilt/hdrec_bf_data.bin 2>/dev/null | cut -d" " -f1' || true)
-if [ "$got" = "$MICARRAY_SHA" ]; then
-    ok "麦克风阵列的系数文件在（${MICARRAY_SHA:0:16}）"
-elif [ "${GK3_ALLOW_NO_MICARRAY:-0}" = 1 ]; then
-    echo "· 麦克风阵列的系数文件不在或不符（${got:-缺失}），GK3_ALLOW_NO_MICARRAY=1 ⇒ 这一版的内置麦按原来的两路录音"
-else
-    if [ -n "$got" ]; then why="sha256 不符（${got}）"; else why="缺失"; fi
-    die "构建机上的麦克风阵列系数文件$why —— 见 micarray/prebuilt/README.md；确实不要它就设 GK3_ALLOW_NO_MICARRAY=1"
-fi
-
-echo "═══ 3b1b. 断言：拓扑允许四路采集（麦克风阵列要它） ═══"
-# firmware/ 不同步，拓扑要在构建机的树里用 micarray/tplg-four-channel-capture.py 改过（micarray/README.md 第六节）。
-# 没改时构建照样通过，ROM 里的阵列、通话的回声消除和降噪却每次录音都悄悄不接管。
-TPLG_FOUR_SHA=8f5f040b181eab482576b8c48c2bd5d55d8c9b4dfc364bc7f067fc07e3e10765
-TPLG_TWO_SHA=ee911c748deadc0191af50074b26ad177c8a2e78ff00e9578504b71d5d27b08a
-TPLG=device/huawei/gaokun3/firmware/qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin
-got=$($SSH "vahiru@$HOST" "sha256sum ~/crdroid/$TPLG 2>/dev/null | cut -d' ' -f1" || true)
-if [ "$got" = "$TPLG_FOUR_SHA" ]; then
-    ok "拓扑允许四路采集（${TPLG_FOUR_SHA:0:16}）"
-elif [ "${GK3_ALLOW_NO_MICARRAY:-0}" = 1 ]; then
-    echo "· 拓扑不是四路那份（${got:-缺失}），GK3_ALLOW_NO_MICARRAY=1 ⇒ 这一版的内置麦按原来的两路录音"
-elif [ "$got" = "$TPLG_TWO_SHA" ]; then
-    die "构建机上的拓扑还是原来的两路版 —— 在构建机的 ~/crdroid 里跑一次 python3 device/huawei/gaokun3/micarray/tplg-four-channel-capture.py $TPLG（micarray/README.md 第六节）；确实不要阵列就设 GK3_ALLOW_NO_MICARRAY=1"
-else
-    if [ -n "$got" ]; then why="是没见过的版本（${got}）"; else why="缺失"; fi
-    die "构建机上的拓扑$why —— 见 firmware/README.md 与 micarray/README.md 第六节；确实不要阵列就设 GK3_ALLOW_NO_MICARRAY=1"
-fi
+ok "内核带指纹驱动（CONFIG_GAOKUN3_FPCMD=y；TA 与 Goodix 配置模板随 vendor 仓库，构建时 fingerprint.mk 再核对）"
 
 echo "═══ 3b1a. 断言：降噪服务要的高通文件在构建机上、且是钉住的那几份 ═══"
 # 本机这份第0b步核对过（值钉在fetch-denoise-blobs.py里）。两边逐个文件算sha256比整张清单：头文件、FastRPC源码、

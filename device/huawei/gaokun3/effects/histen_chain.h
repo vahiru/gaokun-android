@@ -46,7 +46,7 @@
  * FAILURE POLICY
  *   On any error the chain falls back to bit-exact passthrough so a library
  *   fault never silences output or crashes audioserver. The proprietary engine
- *   binary is not tracked in git -- see effects/prebuilt/README.md.
+ *   binary comes from the vendor repository -- see effects/prebuilt/README.md.
  */
 #ifndef GAOKUN_HISTEN_CHAIN_H
 #define GAOKUN_HISTEN_CHAIN_H
@@ -75,7 +75,7 @@ namespace gaokun {
 /* Search order for the proprietary Histen engine (libhw_histen_processing.so).
  * Absolute paths are required because dlopen() ignores linker search paths
  * when a '/' is present.
- *   /vendor first -- installed by the ROM build when effects/prebuilt/ holds the blob.
+ *   /vendor first -- installed by the ROM build from vendor/huawei/gaokun3.
  *   /system second -- compatibility with out-of-tree KernelSU overlay deployments.
  * Absence in both locations is non-fatal: init() returns false and the effect
  * runs the speaker chain alone. */

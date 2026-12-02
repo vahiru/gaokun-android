@@ -125,22 +125,22 @@ shutdown一旦失败，保留DMA缓冲且拒绝重试和重新open，重启后�
 
 ## 本地输入和Android构建
 
-TA和Goodix模板是专有二进制，不入库，放在设备树的`firmware/`（git忽略）中，来源见
-[`firmware/README.md`](../firmware/README.md)第三、四节。下面的准备脚本只离线写本地目录，不连接构建机或真机：
-它核对TA哈希（`--ta`给出驱动包里的`fingerpr.mbn`；不给时从私有交接包读取并核验整份交接包），
-再从`gfspi.dll`导出Goodix模板。可先用`--device-tree /tmp/fingerprint-candidate`输出到独立目录检查。
+TA和Goodix模板是专有二进制，不在本仓库，由vendor仓库（`vendor/huawei/gaokun3`）安装，来源见
+[`firmware/README.md`](../firmware/README.md)第三、四节。更新vendor仓库中的这两个文件时使用下面的脚本，它只离线写本地目录，
+不连接构建机或真机：它核对TA哈希（`--ta`给出驱动包里的`fingerpr.mbn`；不给时从私有交接包读取并核验整份交接包），
+再从`gfspi.dll`导出Goodix模板，写入`--firmware-dir`。可先输出到独立目录检查。
 
 ```sh
-python3 scripts/fingerprint/prepare-crdroid.py --ta /path/to/fingerpr.mbn --gfspi /path/to/gfspi.dll
+python3 scripts/fingerprint/prepare-crdroid.py --ta /path/to/fingerpr.mbn --gfspi /path/to/gfspi.dll \
+    --firmware-dir <vendor/huawei/gaokun3>/proprietary/vendor/firmware
 ```
 
 TA SHA256：`b081543c7b6ae4360969007836747601e8c48ec48a8335a5479e45ec0e34355a`；
 模板SHA256：`273537378e759cc19b829c6c5a3b5226da603b55f96be6bcdf9a2e66c6c26725`。
 含有TA的原交接ZIP同样不入库。
 
-`scripts/sync-device-tree.sh`在第2a步把本机的这两份带到构建机（本机没有时保留构建机上的那份），
-第3a步按sha256断言构建机上的两份，并从构建机上`prebuilt-boot/vmlinuz.efi`嵌入的配置确认
-`CONFIG_GAOKUN3_FPCMD=y`。在已经具备完整crDroid编译环境的构建机上：
+这两份随vendor仓库同步到构建机：`scripts/sync-device-tree.sh`第3步核对构建机上的vendor仓库在local manifest钉住的提交上，
+第3a步从构建机上`prebuilt-boot/vmlinuz.efi`嵌入的配置确认`CONFIG_GAOKUN3_FPCMD=y`。在已经具备完整crDroid编译环境的构建机上：
 
 ```sh
 # 从本仓同步（脚本只连接指定构建机，不访问平板）：
@@ -154,7 +154,6 @@ m android.hardware.biometrics.fingerprint-service.gaokun3 selinux_policy
 
 TA或Goodix模板缺失、哈希不符时，fingerprint.mk直接报错。内核不带驱动时Android构建本身不会失败，
 由上面的同步检查和`scripts/release.sh`对`boot.img`的检查拦下。
-不经`sync-device-tree.sh`直接同步设备树时，也要带上这两个不入库的文件。
 新增节点标签和ueventd权限为system:system 0600；SELinux仅允许指纹HAL访问。
 GPIO chip固定核对`f100000.pinctrl`/230 lines，使用line 185，输出加上拉，
 读回确认高10ms→低后等待400ms，并在TA使用期间持有GPIO。成功shutdown后

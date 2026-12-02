@@ -54,10 +54,17 @@ under other licenses; those keep their own terms.
       BSD-3-Clause), the QNN runtime and headers and the CDSP files are NOT in
       this repository: scripts/fetch-denoise-blobs.py fetches them at build time
       (device/huawei/gaokun3/denoise/prebuilt/README.md).
-* Proprietary firmware for this device (Huawei .mbn / .jsn / audioreach
-  topology blobs, and the SLPI sensor configuration) is NOT contained in this
-  repository. See device/huawei/gaokun3/firmware/README.md and
-  device/huawei/gaokun3/hexagonrpcd-root/README.md for how to obtain it.
+* Proprietary files for this device (Huawei .mbn / .jsn / audioreach
+  topology blobs, the SLPI sensor configuration, the Histen audio engine, the
+  microphone array weights and the fingerprint TA) are NOT contained in this
+  repository. They are in the separate vendor repository
+  https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3
+  (vendor/huawei/gaokun3), which carries the same third-party components as the
+  binary releases below and is not covered by this project's license. Where
+  each file comes from: device/huawei/gaokun3/firmware/README.md,
+  device/huawei/gaokun3/hexagonrpcd-root/README.md,
+  device/huawei/gaokun3/effects/prebuilt/README.md and
+  device/huawei/gaokun3/micarray/prebuilt/README.md.
 
 Third-party proprietary components in the binary releases
 ---------------------------------------------------------
