@@ -11,13 +11,10 @@ APK从fcitx5-android项目的GitHub Release获取（使用上游项目自身签�
 | 许可证 | LGPL-2.1（作为独立应用随ROM分发） |
 | 源码 | <https://github.com/fcitx5-android/fcitx5-android/tree/0.1.3>（含子模块`fcitx5` / `libime` / `fcitx5-chinese-addons`等） |
 
-下载与校验：
+下载与校验（在仓库根目录运行；`--check`只核对已有的文件）：
 
 ```sh
-cd device/huawei/gaokun3/prebuilt-apps/fcitx5
-curl -L -o fcitx5-android-arm64-v8a.apk \
-  https://github.com/fcitx5-android/fcitx5-android/releases/download/0.1.3/org.fcitx.fcitx5.android-0.1.3-0-g048f581c-arm64-v8a-release.apk
-shasum -a 256 -c fcitx5-android-arm64-v8a.apk.sha256
+python3 scripts/fetch-fcitx5.py
 ```
 
-构建：APK存在时自动打包进`product`分区（`device.mk`，`wildcard`）；设`GAOKUN3_WITH_FCITX5=false`可显式跳过。构建机上由`scripts/sync-device-tree.sh`同步并校验sha256。升级版本时同步更新上表、`.sha256`与`NOTICE`中的源码链接。
+构建：APK存在时自动打包进`product`分区（`device.mk`，`wildcard`）；设`GAOKUN3_WITH_FCITX5=false`可显式跳过。构建机上由`scripts/sync-device-tree.sh`下载、同步并校验sha256。升级版本时同步更新上表、`.sha256`、`scripts/fetch-fcitx5.py`中的地址与校验值以及`NOTICE`中的源码链接。
