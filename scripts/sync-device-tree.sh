@@ -62,16 +62,16 @@ echo "═══ 0b. 麦克风降噪服务要的高通文件（denoise/prebuilt�
 # 见denoise/prebuilt/README.md。取CDSP外壳要cabextract（brew install cabextract）。
 python3 -I "$REPO/scripts/fetch-denoise-blobs.py" --check >/dev/null ||
     python3 -I "$REPO/scripts/fetch-denoise-blobs.py" || die "降噪服务要的高通文件取不全（见上）"
+ok "denoise/prebuilt 齐全"
 
 echo "═══ 0c. 中文输入法 fcitx5-android 的 APK：没有或不符就从 GitHub release 取 ═══"
 # 见prebuilt-apps/fcitx5/README.md。确实不要它时设 GK3_ALLOW_NO_FCITX5=1（第 3b2 步同一个开关）。
 python3 -I "$REPO/scripts/fetch-fcitx5.py" --check >/dev/null ||
     python3 -I "$REPO/scripts/fetch-fcitx5.py" || [ "${GK3_ALLOW_NO_FCITX5:-0}" = 1 ] ||
     die "fcitx5-android 的 APK 取不到（见上）；确实不要它就设 GK3_ALLOW_NO_FCITX5=1"
-ok "denoise/prebuilt 齐全"
 
 echo "═══ 1. 同步受版本控制的部分（--delete 但排除四样不入库的构建输入）═══"
-# ★ 三个目录里的 README.md 受版本控制（第 4 步要逐字节对照），必须先 --include 放行 ——
+# ★ 被排除的目录里的 README.md 受版本控制（第 4 步要逐字节对照），必须先 --include 放行 ——
 #   rsync 取第一条匹配的规则。2026-09-26 踩到：firmware/README.md 09-24 改过，而
 #   'firmware/**' 把它也挡住了，第 4 步于是永远报差异、同步本身又永远修不好它。
 rsync -a --delete \
@@ -139,7 +139,9 @@ for p in E.parse(sys.argv[1]).getroot().iter("project"):
 got=$($SSH "vahiru@$HOST" 'git -C ~/crdroid/vendor/huawei/gaokun3 rev-parse HEAD 2>/dev/null' || true)
 [ "$got" = "$VENDOR_REV" ] ||
     die "构建机上的 vendor/huawei/gaokun3 在 ${got:-（不存在）}，manifest 钉住的是 $VENDOR_REV —— 在构建机的 ~/crdroid 里更新 local manifest 后 repo sync vendor/huawei/gaokun3"
-ok "vendor/huawei/gaokun3 在钉住的提交上（${VENDOR_REV:0:12}）"
+dirty=$($SSH "vahiru@$HOST" 'git -C ~/crdroid/vendor/huawei/gaokun3 status --porcelain 2>&1' || true)
+[ -z "$dirty" ] || { echo "$dirty" | head -10; die "构建机上的 vendor/huawei/gaokun3 有改动或多出的文件（见上）—— 在构建机上检查后恢复到钉住的提交（该仓库的内容都可重新生成，见 docs/dev/vendor-repo.md）"; }
+ok "vendor/huawei/gaokun3 在钉住的提交上（${VENDOR_REV:0:12}），没有改动"
 # adb_keys 的下限：开发构建要 >500 字节（一把 RSA 公钥约 720），发布构建不要求（0）。
 if [ "${GAOKUN3_DEV_BUILD:-}" = 1 ]; then AK_MIN=500; AK_WHAT="adb_keys（开发构建）"
 else AK_MIN=-1; AK_WHAT="adb_keys 不要求（发布构建；开发构建设 GAOKUN3_DEV_BUILD=1 再跑）"; fi

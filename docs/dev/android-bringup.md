@@ -69,7 +69,7 @@ UEFI 2.16 (关闭Secure Boot)
 ### 1. Wi-Fi（WCN6855 / `ath11k_pci`）
 
 - **固件与初始化**：PCIe设备`0006:01:00.0`（WCN6855 hw2.1，上报chip_id 0x12）加载`/vendor/firmware/ath11k/WCN6855/hw2.1/`下的`amss.bin`、`m3.bin`、`board-2.bin`与`regdb.bin`。
-- **板级数据（射频校准）**：`ath11k`以PCI ID、`qmi-chip-id=18`、`qmi-board-id=255`和设备树的`qcom,calibration-variant`组成名称，在`board-2.bin`中查找板级数据，找不到时去掉变体名再查一次。设备树使用`HW_GK3`（`linux-patches:patches/dts/0027`），这份数据在`linux-firmware`中也用于联想X13s的`qmi-chip-id=2`条目（X13s的`qmi-chip-id=18`条目与`NTM_TW220`共用另一份数据）。`linux-firmware`只在`qmi-chip-id=2`下登记了它，构建前需运行`scripts/wifi/ath11k-board-alias.py`补充`qmi-chip-id=18`的名称（见[`firmware/README.md`](../../device/huawei/gaokun3/firmware/README.md)）。三份候选数据的实测对比如下：
+- **板级数据（射频校准）**：`ath11k`以PCI ID、`qmi-chip-id=18`、`qmi-board-id=255`和设备树的`qcom,calibration-variant`组成名称，在`board-2.bin`中查找板级数据，找不到时去掉变体名再查一次。设备树使用`HW_GK3`（`linux-patches:patches/dts/0027`），这份数据在`linux-firmware`中也用于联想X13s的`qmi-chip-id=2`条目（X13s的`qmi-chip-id=18`条目与`NTM_TW220`共用另一份数据）。`linux-firmware`只在`qmi-chip-id=2`下登记了它，vendor仓库中的`board-2.bin`已用`scripts/wifi/ath11k-board-alias.py`补充`qmi-chip-id=18`的名称（见[`firmware/README.md`](../../device/huawei/gaokun3/firmware/README.md)）。三份候选数据的实测对比如下：
   - **`HW_GK3`**：固件按周围AP确定国家，2.4 GHz第12、13信道可被动扫描；5 GHz信号与吞吐量和`NTM_TW220`相同。
   - **`NTM_TW220`（此前使用）**：国家固定为US，无论设置哪个国家，2.4 GHz都只开放到第11信道（规则上限为2472 MHz），第12、13信道上的网络扫描不到。
   - **不指定变体（通用数据）**：信号减弱约22 dB，吞吐量只有前两者的几分之一。

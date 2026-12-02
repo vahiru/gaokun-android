@@ -12,17 +12,18 @@
 
 ## 一、重新生成
 
-在crDroid源码树根目录运行（需要`tools/extract-utils`与`prebuilts/extract-tools`，crDroid的manifest已包含两者）：
+在crDroid源码树的`device/huawei/gaokun3`目录中运行（脚本按当前目录找到`../../../tools/extract-utils`；`tools/extract-utils`与`prebuilts/extract-tools`已包含在crDroid的manifest中）：
 
 ```sh
-device/huawei/gaokun3/extract-files.py <OTA包或已解包的目录>   # 不带参数时经adb从已连接的设备提取
+cd device/huawei/gaokun3
+./extract-files.py <OTA包或已解包目录的绝对路径>   # 不带参数时经adb从已连接的设备提取
 ```
 
-脚本按`proprietary-files.txt`提取文件、核对SHA-1，并重新生成makefile。只修改了`proprietary-files.txt`的注释或文件顺序时，运行`device/huawei/gaokun3/setup-makefiles.py`即可，它只重新生成makefile。
+脚本按`proprietary-files.txt`提取文件、核对SHA-1，并重新生成makefile。只修改了`proprietary-files.txt`的注释或文件顺序时，在同一目录运行`./setup-makefiles.py`即可，它只重新生成makefile。
 
 ## 二、更新或新增文件
 
 1. 按上述说明取得新文件，放到vendor仓库`proprietary/`下的同一路径（例如`proprietary/vendor/firmware/...`）。
 2. 在`proprietary-files.txt`中更新该文件的SHA-1；新增文件时添加一行。
-3. 运行`device/huawei/gaokun3/setup-makefiles.py`重新生成makefile。
+3. 在`device/huawei/gaokun3`目录中运行`./setup-makefiles.py`重新生成makefile。
 4. 在vendor仓库提交并推送，再在同一个gaokun-android PR中更新`manifests/local_manifest_gaokun3.xml`里该项目的`revision`，与使用该文件的代码改动一并提交。

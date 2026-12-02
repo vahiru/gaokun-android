@@ -48,23 +48,25 @@ under other licenses; those keep their own terms.
 * device/huawei/gaokun3/denoise/ (microphone noise suppression service):
       service/: **Apache-2.0** (SPDX headers), so that it may load Qualcomm's
       proprietary QNN runtime; service/third_party/pocketfft: BSD-3-Clause.
-      model/: a DeepFilterNet3 network compiled for the Hexagon HTP; DeepFilterNet
-      is MIT OR Apache-2.0 (Copyright (c) 2021 Hendrik Schröter), licence texts
-      next to it. The FastRPC user library (github.com/qualcomm/fastrpc,
+      model/: notes and licence texts for the DeepFilterNet3 network compiled for
+      the Hexagon HTP, which is in the vendor repository below; DeepFilterNet is
+      MIT OR Apache-2.0 (Copyright (c) 2021 Hendrik Schröter). The FastRPC user library (github.com/qualcomm/fastrpc,
       BSD-3-Clause), the QNN runtime and headers and the CDSP files are NOT in
       this repository: scripts/fetch-denoise-blobs.py fetches them at build time
       (device/huawei/gaokun3/denoise/prebuilt/README.md).
-* Proprietary files for this device (Huawei .mbn / .jsn / audioreach
-  topology blobs, the SLPI sensor configuration, the Histen audio engine, the
-  microphone array weights and the fingerprint TA) are NOT contained in this
-  repository. They are in the separate vendor repository
+* Binary files for this device (Huawei .mbn / .jsn / audioreach topology
+  blobs, the SLPI sensor configuration, the Histen audio engine, the microphone
+  array weights, the fingerprint TA and the compiled noise suppression model)
+  are NOT contained in this repository. They are in the separate vendor repository
   https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3
   (vendor/huawei/gaokun3), which carries the same third-party components as the
-  binary releases below and is not covered by this project's license. Where
+  binary releases below and is not covered by this project's license (the
+  noise suppression model keeps DeepFilterNet's licence). Where
   each file comes from: device/huawei/gaokun3/firmware/README.md,
   device/huawei/gaokun3/hexagonrpcd-root/README.md,
-  device/huawei/gaokun3/effects/prebuilt/README.md and
-  device/huawei/gaokun3/micarray/prebuilt/README.md.
+  device/huawei/gaokun3/effects/prebuilt/README.md,
+  device/huawei/gaokun3/micarray/prebuilt/README.md and
+  device/huawei/gaokun3/denoise/model/README.md.
 
 Third-party proprietary components in the binary releases
 ---------------------------------------------------------

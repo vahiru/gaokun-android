@@ -4,7 +4,7 @@
 
 ## 一、从运行本项目系统的设备提取
 
-设备上已运行本项目的Android系统时，在crDroid源码树根目录运行`device/huawei/gaokun3/extract-files.py`（不带参数），即可经adb重新生成vendor仓库并核对全部校验值。传入OTA包或已解包的目录时，从中提取。
+设备上已运行本项目的Android系统时，在crDroid源码树的`device/huawei/gaokun3`目录中运行`./extract-files.py`（不带参数），即可经adb重新生成vendor仓库并核对全部校验值。传入OTA包或已解包目录的绝对路径时，从中提取。
 
 ## 二、固件清单与来源
 
@@ -15,7 +15,7 @@
 | `qca/wcnhpbtfw21.tlv`<br>`qca/wcnhpnv21g.bin` | WCN6855蓝牙固件 | `linux-firmware` ≥ 20241210 |
 | `ath11k/WCN6855/hw2.0/{amss,board-2,m3,regdb}.bin` | WCN6855 Wi-Fi固件（`board-2.bin`需补充板级数据名称，见下文） | `linux-firmware` ≥ 20241210 |
 | `qcom/sc8280xp/HUAWEI/gaokun3/qcadsp8280.mbn`<br>`qccdsp8280.mbn`<br>`qcslpi8280.mbn` | ADSP / CDSP / SLPI远端处理器固件 | 华为Windows驱动包 |
-| `qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin` | Audioreach声卡拓扑（构建前需运行`micarray/tplg-four-channel-capture.py`开启四声道采集上限，详见[`../micarray/README.md`](../micarray/README.md)） | `audioreach-topology` / 驱动包 |
+| `qcom/sc8280xp/HUAWEI/gaokun3/audioreach-tplg.bin` | Audioreach声卡拓扑（vendor仓库中的文件已用`micarray/tplg-four-channel-capture.py`开启四声道采集上限，详见[`../micarray/README.md`](../micarray/README.md)） | `audioreach-topology` / 驱动包 |
 | `qcom/sc8280xp/HUAWEI/gaokun3/qcvss8280.mbn` | Iris / Venus硬件视频编解码固件 | 华为Windows驱动包 |
 | `qcom/sc8280xp/HUAWEI/gaokun3/{adspr,adspua,battmgr,cdspr}.jsn` | `pd-mapper`服务映射表 | 华为Windows驱动包 |
 
