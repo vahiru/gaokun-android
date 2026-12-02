@@ -15,7 +15,7 @@ FP = ROOT / 'device/huawei/gaokun3/fingerprint'
 
 with tempfile.TemporaryDirectory(prefix='gk3-fp-integration-') as tmp:
     tmp = Path(tmp)
-    # The kernel driver comes from linux-patches (patches/fingerprint/0002, 0003); check it in a
+    # The kernel driver comes from linux-patches (patches/fingerprint/0002-0004); check it in a
     # kernel tree prepared by scripts/kernel-prepare.sh.
     ktree = os.environ.get('GK3_KTREE')
     if ktree:
@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory(prefix='gk3-fp-integration-') as tmp:
         assert 'static int fp_open(' in source and 'static int fp_release(' in source
         assert 'fp_shutdown_failed = true;' in source
         assert (dest / 'gaokun3_fpcmd_goodix.h').exists()
-        print('PASS: kernel driver in GK3_KTREE (linux-patches:patches/fingerprint/0002 + 0003), UAPI equality, exclusive owner/shutdown guard')
+        print('PASS: kernel driver in GK3_KTREE (linux-patches:patches/fingerprint/0002 + 0003 + 0004), UAPI equality, exclusive owner/shutdown guard')
     else:
         print('SKIP: kernel driver checks; set GK3_KTREE to a tree prepared by scripts/kernel-prepare.sh')
 

@@ -115,7 +115,7 @@ OTP修补DAC等寄存器。模板和TA来自同一个Windows驱动包（uup-driv
 ## 内核
 
 沿用Android自身的内核基线、配置、DTB和补丁链，不使用NixOS/HyperOS内核替代。
-linux-patches的[`patches/fingerprint/`](https://github.com/gaokun3-dev/linux-patches/tree/linux-7.4.y/patches/fingerprint)下的3个补丁（`0001` QSEECOM、`0002`常驻驱动、`0003` Goodix分支）已包含在发布的内核树中。`CONFIG_GAOKUN3_FPCMD`在Kconfig中默认关闭，由[linux-patches的`config/kernel-config-android.sh`](https://github.com/gaokun3-dev/linux-patches/blob/linux-7.4.y/config/kernel-config-android.sh)连同`QCOM_QSEECOM`和`GPIO_CDEV`一起打开，并断言为`=y`；按[`prebuilt-boot/README.md`](../prebuilt-boot/README.md)的常规流程编译即可，不需要单独的指纹内核。内核缺`0003`时，Goodix机器上的HAL会在日志里报`Fingerprint kernel driver has no Goodix support`。
+linux-patches的[`patches/fingerprint/`](https://github.com/gaokun3-dev/linux-patches/tree/linux-7.4.y/patches/fingerprint)下的4个补丁（`0001` QSEECOM、`0002`常驻驱动、`0003` Goodix分支、`0004` FocalTech初始化修正）已包含在发布的内核树中。`CONFIG_GAOKUN3_FPCMD`在Kconfig中默认关闭，由[linux-patches的`config/kernel-config-android.sh`](https://github.com/gaokun3-dev/linux-patches/blob/linux-7.4.y/config/kernel-config-android.sh)连同`QCOM_QSEECOM`和`GPIO_CDEV`一起打开，并断言为`=y`；按[`prebuilt-boot/README.md`](../prebuilt-boot/README.md)的常规流程编译即可，不需要单独的指纹内核。内核缺`0003`时，Goodix机器上的HAL会在日志里报`Fingerprint kernel driver has no Goodix support`。
 
 `0002`与原交付版本的差异：TA默认路径`/vendor/firmware/fingerpr.mbn`；
 驱动编为built-in；同一时刻只允许一个open；HAL崩溃后release请求shutdown；

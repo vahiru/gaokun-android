@@ -14,7 +14,7 @@ Android FingerprintService
         │  AIDL IFingerprint/ISession
    [指纹HAL（用户态）]  ── 解码、匹配、模板库；报告STRONG，签发HAT
         │  固定ioctl，/dev/gaokun3_fpcmd
-   [fpcmd驱动（linux-patches:patches/fingerprint/0002、0003）]  ── LOAD、INIT、CAPTURE、GET_FINGER_STATUS等固定操作
+   [fpcmd驱动（linux-patches:patches/fingerprint/0002–0004）]  ── LOAD、INIT、CAPTURE、GET_FINGER_STATUS等固定操作
         │  qcom_scm_qseecom_app_load / _app_send / listener（linux-patches:patches/fingerprint/0001）
    [QSEECOM / TZ]  ── 验签并映射TA，TA经QSEE-SPI直连传感器MCU
         │
@@ -43,10 +43,11 @@ Android FingerprintService
 * **`FF_CMD_TA_CREATE`（`0x1001`）、`FF_CMD_TA_INIT`（`0x1004`）不能当wire命令发**：它们走TA之间的GP内部通道，普通世界设不了那条路径的标志位；把`0x1001`当wire命令发会让TA的状态变量不可逆地进入错误状态。
 * 采图只用`0x8020`/`0x8021`（SPI写/读）和MCU子命令；`0x8029`会写入或删除TA的安全存储文件，`0x802B`会删除已有的模板槽，二者都有副作用，不能当作只读查询。
 
-### 3.2 fpcmd驱动（`linux-patches:patches/fingerprint/0002`、`0003`）
+### 3.2 fpcmd驱动（`linux-patches:patches/fingerprint/0002`–`0004`）
 
 * **`0002`**：字符设备`/dev/gaokun3_fpcmd`（`CONFIG_GAOKUN3_FPCMD`，编为built-in），只提供LOAD、UNLOAD、INIT、PROBE、WAKE、CAPTURE和GET_FINGER_STATUS几个固定操作，没有debugfs，也没有任意QSEE命令的入口。TA从`/vendor/firmware/fingerpr.mbn`读取。同一时刻只允许一个进程打开；进程退出时驱动关闭TA；关闭失败则保留共享缓冲并拒绝再次打开，避免安全环境仍在使用的内存被释放，重启后才能恢复。
 * **`0003`**：在`0002`上加Goodix分支，`SET_SENSOR`在INIT前选型号，不调用时是FocalTech。INIT按Windows驱动开机时的顺序初始化MCU，DAC、tcode和FDT阈值由每台机器的OTP算出；传感器配置模板从`/vendor/firmware/gaokun3-goodix-cfg.bin`读取，只接受已知的那一份。MCU空闲约30秒后会睡眠，唤醒它的那条命令会丢，所以超过5秒没有命令时先发一个NOP。
+* **`0004`**：FocalTech的睡眠模式初始化中有一次0x89间接读取（寄存器`0x1d`），驱动只要求这次安全通道交换完成，不检查回复内容。Windows驱动内嵌的MCU固件没有0x89的处理，不会准备回复，读回的是SPI的填充字节，因机器而异：一台为6个`0xf8`（上一条`0x20`回复末尾的XOR字节），另一台为6个`0x00`。驱动不使用读到的值，随后的`0x20`读取仍须返回合法帧。
 
 ### 3.3 Android HAL
 
