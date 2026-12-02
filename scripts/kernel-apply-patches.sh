@@ -390,6 +390,7 @@ KPATCHES=(
     kernel/fingerprint/0001-firmware-qcom-scm-qseecom-app-load-shutdown-listener.patch
     kernel/fingerprint/0002-firmware-qcom-gaokun3-fingerprint-ioctl.patch
     kernel/fingerprint/0003-firmware-qcom-gaokun3-fpcmd-add-the-Goodix-GDIX5125-sensor.patch
+    kernel/fingerprint/0004-firmware-qcom-gaokun3-fpcmd-accept-any-reply-to-the-FTE7001-indirect-read.patch
 )
 
 # 初版 kernel/core/0008 曾直接改写 init/version.c 的 init_uts_ns；现已不再触碰该文件，
