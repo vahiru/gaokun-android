@@ -10,13 +10,20 @@
 // Not yet verified in a full ROM build; previously built with the NDK and tested on-device
 // as a KernelSU module.
 
+// The soc_id override, also linked into the face HAL (face/), which runs its models through the
+// same QNN runtime. Both executables export the open() family with the same ldflags.
+filegroup {
+    name: "gk3-socid-override",
+    srcs: ["service/socid_override.c"],
+}
+
 cc_binary {
     name: "gk3denoised",
     vendor: true,
     srcs: [
         "service/gk3denoised.cpp",
         "service/dfn3_engine.cpp",
-        "service/socid_override.c",
+        ":gk3-socid-override",
     ],
     local_include_dirs: [
         "service",

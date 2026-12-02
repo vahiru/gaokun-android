@@ -3,6 +3,7 @@
 set -euo pipefail
 fp_repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
 fp_src="$fp_repo/device/huawei/gaokun3/fingerprint"
+fp_auth="$fp_repo/device/huawei/gaokun3/biometrics"
 fp_tmp=$(mktemp -d "${TMPDIR:-/tmp}/gaokun3-fp-tests.XXXXXX")
 trap 'rm -rf -- "$fp_tmp"' EXIT
 if [ "$(uname -s)" = Darwin ]; then
@@ -17,7 +18,7 @@ fi
 ${CC:-clang} -std=c11 -Wall -Wextra -Werror -g -fsanitize=address,undefined \
     -c "$fp_src/gaokun3-matcher.c" -o "$fp_tmp/matcher.o"
 ${CXX:-clang++} -std=c++17 -Wall -Wextra -Werror -g -fsanitize=address,undefined \
-    $fp_inc "$fp_src/Core.cpp" "$fp_src/test_core.cpp" "$fp_tmp/matcher.o" \
+    $fp_inc -I"$fp_auth" "$fp_auth/Auth.cpp" "$fp_src/Core.cpp" "$fp_src/test_core.cpp" "$fp_tmp/matcher.o" \
     $fp_lib -lcrypto -o "$fp_tmp/core-test"
 "$fp_tmp/core-test"
 ${CXX:-clang++} -std=c++17 -Wall -Wextra -Werror -g -fsanitize=address,undefined \

@@ -784,3 +784,5 @@ endif
 endif
 # 指纹HAL、TA与Goodix配置模板，见fingerprint/README.md。
 include $(LOCAL_PATH)/fingerprint/fingerprint.mk
+# 人脸HAL与模型，见face/README.md；模型不在时不编入人脸功能。
+include $(LOCAL_PATH)/face/face.mk

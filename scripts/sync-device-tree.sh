@@ -25,6 +25,10 @@
 #   不入库、也不转手，同步前由scripts/fetch-denoise-blobs.py从公开来源取（第0b步），排除在 --delete 之外、
 #   单独同步、按sha256断言。【没有跳过的开关】：ROM里一定要有降噪服务（用户11-03定），缺了就停。
 #
+# ★ 2026-12-02 第八样：face/prebuilt/**（人脸HAL的四个模型，由InsightFace与Silent-Face的权重转换而来）。
+#   随构建用的预置文件提供，不入库。与Histen引擎同一套处理：排除在 --delete 之外、单独同步、按sha256断言
+#   （期望值钉在 face/face.mk）。缺了构建照样通过，ROM里只是没有人脸解锁。确实不想带它构建时：GK3_ALLOW_NO_FACE=1。
+#
 # ★ 2026-10-04（B1）：adb_keys 只有开发构建（GAOKUN3_DEV_BUILD=1）才用 —— 发布构建不设
 #   PRODUCT_ADB_KEYS（见 lineage_gaokun3.mk），缺了它照样能编。所以第 3 步只在本机环境里
 #   GAOKUN3_DEV_BUILD=1 时才要求它在；平时只报大小。它仍排除在 --delete 之外（留给开发构建）。
@@ -91,9 +95,10 @@ rsync -a --delete \
       --exclude 'effects/prebuilt/**' \
       --exclude 'micarray/prebuilt/**' \
       --exclude 'denoise/prebuilt/**' \
+      --exclude 'face/prebuilt/**' \
       --exclude 'prebuilt-apps/fcitx5/*.apk' \
       -e "$SSH" "$SRC/" "$DST/"
-ok "device/ 已同步（不动 adb_keys / firmware / hexagonrpcd-root / prebuilt-boot / prebuilt-gk3boot / effects/prebuilt / micarray/prebuilt / denoise/prebuilt / fcitx5 APK）"
+ok "device/ 已同步（不动 adb_keys / firmware / hexagonrpcd-root / prebuilt-boot / prebuilt-gk3boot / effects/prebuilt / micarray/prebuilt / denoise/prebuilt / face/prebuilt / fcitx5 APK）"
 # 2026-12-02 起 libgk3core 由 bootable/gk3boot 提供（第 3 步核对）：设备树里过去从 tools/gk3boot/core 拷来的
 #   gk3core/ 不再排除，上面的 --delete 会删掉它，否则 Soong 会报 libgk3core 重复定义。
 # fcitx5 APK 不入库（.gitignore）。2026-10-25 踩到：从一个新 worktree 同步时，本机没有这个 APK，
@@ -114,6 +119,15 @@ echo "═══ 2b2. denoise/prebuilt（麦克风降噪服务要的高通文件�
 # 第0b步核对过本机这份，构建机上的只是它的镜像：--delete 让换版本后旧文件不留下，--checksum 不信大小和时间。
 rsync -a --delete --checksum --exclude '._*' --exclude '.DS_Store' -e "$SSH" "$SRC/denoise/prebuilt/" "$DST/denoise/prebuilt/"
 ok "denoise/prebuilt 已同步"
+
+echo "═══ 2b3. face/prebuilt（人脸HAL的模型）单独同步，【不带 --delete】═══"
+# 与2b同理：README.md受版本控制，靠这一步过去。
+rsync -a --exclude '._*' --exclude '.DS_Store' -e "$SSH" "$SRC/face/prebuilt/" "$DST/face/prebuilt/"
+if [ -f "$SRC/face/prebuilt/w600k_r50_a8w8_v68.bin" ]; then
+    ok "face/prebuilt 已同步（含模型）"
+else
+    echo "· 本机没有人脸模型，保留构建机上的那份（若有）"
+fi
 
 echo "═══ 2c. prebuilt-gk3boot（gk3boot.efi、fastboot.img、version）单独同步 ═══"
 # 第 0d 步按 gk3boot.lock 核对过本机这份；--checksum 不信大小和时间。本机没有时（GK3_ALLOW_NO_GK3BOOT=1）
@@ -174,6 +188,20 @@ for p in paths:
 got=$($SSH "vahiru@$HOST" "cd ~/crdroid/device/huawei/gaokun3/denoise/prebuilt && find . -type f ! -name '._*' ! -name .DS_Store | LC_ALL=C sort | xargs sha256sum" 2>/dev/null || true)
 [ "$want" = "$got" ] || { diff <(echo "$want") <(echo "$got") | head -20 || true; die "构建机上的降噪服务文件和本机核对过的不一致（上面是差别，< 本机，> 构建机）—— 见denoise/prebuilt/README.md"; }
 ok "降噪服务要的高通文件都在（$(echo "$want" | wc -l | tr -d ' ') 个）"
+
+echo "═══ 3b1c. 断言：人脸HAL的四个模型在、且是钉住的那几份 ═══"
+# 期望值钉在 face/face.mk（GAOKUN3_FACE_MODELS），来源见 face/prebuilt/README.md。构建机上多出的 .bin 也算不符。
+want=$(grep -oE '[a-z0-9_]+_v68\.bin:[0-9a-f]{64}' "$SRC/face/face.mk" | awk -F: '{print $2 "  ./" $1}' | LC_ALL=C sort -k2)
+[ "$(echo "$want" | wc -l | tr -d ' ')" = 4 ] || die "face/face.mk 里没读出四个模型的哈希"
+got=$($SSH "vahiru@$HOST" 'cd ~/crdroid/device/huawei/gaokun3/face/prebuilt 2>/dev/null && sha256sum ./*.bin 2>/dev/null' | LC_ALL=C sort -k2 || true)
+if [ "$want" = "$got" ]; then
+    ok "人脸HAL的模型都在（4 个）"
+elif [ -z "$got" ] && [ "${GK3_ALLOW_NO_FACE:-0}" = 1 ]; then
+    echo "· 构建机上没有人脸模型，GK3_ALLOW_NO_FACE=1 ⇒ 这一版不含人脸解锁"
+else
+    diff <(echo "$want") <(echo "$got") | head -10 || true
+    die "构建机上的人脸模型缺失或不符（上面是差别，< 期望，> 构建机）—— 见 face/prebuilt/README.md；确实不要人脸解锁就删掉构建机上的模型并设 GK3_ALLOW_NO_FACE=1"
+fi
 
 echo "═══ 3b2. 断言：中文输入法 fcitx5-android 的 APK 在、且是钉住的那一份 ═══"
 # 来源与版本见 prebuilt-apps/fcitx5/README.md（用户 2026-10-06 定：GitHub release）。期望值入库在 .sha256 里。

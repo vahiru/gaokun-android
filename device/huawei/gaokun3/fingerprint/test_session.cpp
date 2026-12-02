@@ -470,7 +470,7 @@ TEST(ReadyFlag, GoodixFingerHeldIsNotCaptured) {
 }
 
 namespace aidl::android::hardware::biometrics::fingerprint {
-// 令牌：录入和解除锁定只接受签名正确的PIN令牌；认证成功时签发令牌；authenticatorId在录入
+// 令牌：录入只接受签名正确的PIN令牌，解除锁定也接受签名正确的生物识别令牌（不取其SID）；认证成功时签发令牌；authenticatorId在录入
 // 新手指和invalidate时更换，删除手指时不变。
 static gaokun3::Store syntheticStore(const TemporaryStore& dir) {
     return gaokun3::Store(dir.data()+"/gaokun3-templates.db",gaokun3::kFocalTech);
@@ -570,15 +570,22 @@ TEST(Token, LockoutResetNeedsFreshSignedCredentialToken) {
     gaokun3::AuthToken fingerprintToken=fromHat(credentialHat(0,77));
     fingerprintToken.authenticatorType=gaokun3::kAuthFingerprint;
     ASSERT_TRUE(gaokun3::signAuthToken(kTestKey,&fingerprintToken));
+    gaokun3::AuthToken biometricNoSid=fromHat(credentialHat(0,0));
+    biometricNoSid.authenticatorType=gaokun3::kAuthFingerprint;
+    ASSERT_TRUE(gaokun3::signAuthToken(kTestKey,&biometricNoSid));
     const std::vector<Hat> rejected={toHat(stale),toHat(future),toHat(farPast),forged,
-                                     credentialHat(0,77,otherKey),toHat(fingerprintToken)};
+                                     credentialHat(0,77,otherKey),toHat(biometricNoSid)};
     int expected=0;
     for (const auto& hat : rejected) {
         ASSERT_TRUE(session->resetLockout(hat).isOk());ASSERT_TRUE(waitAtLeast(cb->errors,++expected));
     }
     EXPECT_EQ(cb->lockoutsCleared.load(),0);
     { auto store=syntheticStore(dir);ASSERT_TRUE(store.load());EXPECT_EQ(store.failures,5u);EXPECT_EQ(store.secureUserId,0); }
-    ASSERT_TRUE(session->resetLockout(credentialHat(0,77)).isOk());ASSERT_TRUE(waitFor(cb->lockoutsCleared));
+    // 人脸等Class 3生物识别认证成功后，框架用它签发的令牌清除指纹的锁定（resetLockoutTimeBound）。
+    // SID只取自PIN令牌。
+    ASSERT_TRUE(session->resetLockout(toHat(fingerprintToken)).isOk());ASSERT_TRUE(waitFor(cb->lockoutsCleared));
+    { auto store=syntheticStore(dir);ASSERT_TRUE(store.load());EXPECT_EQ(store.failures,0u);EXPECT_EQ(store.secureUserId,0); }
+    ASSERT_TRUE(session->resetLockout(credentialHat(0,77)).isOk());ASSERT_TRUE(waitAtLeast(cb->lockoutsCleared,2));
     session->close();EXPECT_TRUE(waitFor(cb->closes));
     EXPECT_EQ(cb->errors.load(),expected);
     auto store=syntheticStore(dir);ASSERT_TRUE(store.load());
