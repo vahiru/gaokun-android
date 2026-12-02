@@ -1,4 +1,0 @@
-# mediaserver、mediaswcodec与cameraserver在进程内加载minigbm gralloc mapper时均需读取vendor.minigbm.debug。
-get_prop(mediaserver, vendor_minigbm_debug_prop)
-get_prop(mediaswcodec, vendor_minigbm_debug_prop)
-get_prop(cameraserver, vendor_minigbm_debug_prop)

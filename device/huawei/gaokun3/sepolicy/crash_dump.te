@@ -1,7 +1,0 @@
-# 允许crash_dump读写映射自身创建的memfd，避免应用崩溃时无法生成tombstone。
-# crDroid的bionic（custom_rom_hide.cpp）在应用进程读取/proc/*/maps时会先将其复制至memfd再返回，
-# 应用崩溃时crash_dump以应用UID运行并触发该路径。
-# 因当前策略未开启policycap memfd_class且crash_dump不是tmpfs_domain，memfd按tmpfs:file检查；
-# 若未授予此权限，unwinder解析maps将失败并导致tombstoned收到空输出。
-# 若后续策略开启memfd_class，需将此规则同步改写为针对memfd_file类的授权。
-allow crash_dump tmpfs:file { read write getattr map };

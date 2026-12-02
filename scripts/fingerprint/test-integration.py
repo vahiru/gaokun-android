@@ -11,7 +11,10 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[2]
-FP = ROOT / 'device/huawei/gaokun3/fingerprint'
+# The device tree: a checkout of android_device_huawei_gaokun3 or <source tree>/device/huawei/gaokun3.
+if not os.environ.get('GK3_DT'):
+    raise SystemExit('set GK3_DT to the device tree (android_device_huawei_gaokun3 or <source tree>/device/huawei/gaokun3)')
+FP = Path(os.environ['GK3_DT']) / 'fingerprint'
 
 with tempfile.TemporaryDirectory(prefix='gk3-fp-integration-') as tmp:
     tmp = Path(tmp)

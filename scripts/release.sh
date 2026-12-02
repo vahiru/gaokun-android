@@ -284,9 +284,10 @@ PY
         echo
         echo "## 5. ROM sources (crDroid 16.0)"
         echo "$MAN"
-        echo "This project's changes to the AOSP / crDroid tree (device/huawei/gaokun3/, scripts/crdroid-tree-fixes.py,"
-        echo "patches/) are all in the repository commit below (uncommitted changes to the kernel recipe files"
-        echo "at release time: $RDIRTY)."
+        echo "This project's changes to the AOSP / crDroid tree (scripts/crdroid-tree-fixes.py, patches/) are in the"
+        echo "repository commit below (uncommitted changes to the kernel recipe files at release time: $RDIRTY);"
+        echo "its manifests/local_manifest_gaokun3.xml pins the device tree (device/huawei/gaokun3, repository"
+        echo "gaokun3-dev/android_device_huawei_gaokun3) and the other projects listed above."
         echo "repository  https://github.com/gaokun3-dev/gaokun-android  commit $RC"
         echo
         echo "## 6. Rebuilding the kernel"

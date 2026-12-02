@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Fetch the blobs the microphone noise suppression service needs (device/huawei/gaokun3/denoise/)
-into device/huawei/gaokun3/denoise/prebuilt/, which git ignores.
+"""Fetch the blobs the microphone noise suppression service needs (denoise/ in the device tree)
+into the device tree's denoise/prebuilt/, which git ignores.
 
 None of them may go into this repository (denoise/prebuilt/README.md says why), so every build
 fetches them from their public sources, pinned by sha256:
@@ -17,7 +17,8 @@ fetches them from their public sources, pinned by sha256:
   * The FastRPC user library's sources (github.com/qualcomm/fastrpc, BSD-3-Clause) at a pinned
     commit: src/, inc/ and LICENSE.txt, built by denoise/Android.bp as libcdsprpc.
 
-usage: python3 scripts/fetch-denoise-blobs.py [--check] [OUTDIR]
+usage: python3 scripts/fetch-denoise-blobs.py [--check] OUTDIR
+  OUTDIR   the device tree's denoise/prebuilt/ (<source tree>/device/huawei/gaokun3/denoise/prebuilt)
   --check  only verify what is there; exit 1 if anything is missing or different
 """
 import fnmatch
@@ -147,9 +148,9 @@ def extract(z, member, dest):
 def main():
     args = [a for a in sys.argv[1:] if a != "--check"]
     check_only = "--check" in sys.argv[1:]
-    here = os.path.dirname(os.path.abspath(__file__))
-    out = os.path.abspath(args[0]) if args else os.path.join(here, "..", "device", "huawei", "gaokun3",
-                                                              "denoise", "prebuilt")
+    if len(args) != 1 or args[0].startswith("-"):
+        sys.exit(__doc__.split("\n\n")[-1].strip())
+    out = os.path.abspath(args[0])
     qdir = os.path.join(out, "qairt")
     ddir = os.path.join(out, "dsp")
     fdir = os.path.join(out, "fastrpc")
@@ -174,7 +175,7 @@ def main():
                 or not os.path.isfile(os.path.join(fdir, "LICENSE.txt")) \
                 or sha256(os.path.join(fdir, "LICENSE.txt")) != FASTRPC_LICENSE_SHA:
             bad.append("fastrpc/")
-        if not bad:  # the list sync-device-tree.sh compares against
+        if not bad:  # the list a build host can compare against
             try:
                 with open(os.path.join(out, "SHA256SUMS")) as f:
                     if f.read() != sums():

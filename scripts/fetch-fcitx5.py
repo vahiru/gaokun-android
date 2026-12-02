@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Fetch the preinstalled Chinese input method, fcitx5-android, from its GitHub release
-into device/huawei/gaokun3/prebuilt-apps/fcitx5/, which git ignores.
+into the device tree's prebuilt-apps/fcitx5/, which git ignores.
 
 The release and its sha256 are pinned here and in fcitx5-android-arm64-v8a.apk.sha256 next to
 the APK (prebuilt-apps/fcitx5/README.md); the download is checked against both before it
 replaces anything.
 
-usage: python3 scripts/fetch-fcitx5.py [--check] [OUTDIR]
+usage: python3 scripts/fetch-fcitx5.py [--check] OUTDIR
+  OUTDIR   the device tree's prebuilt-apps/fcitx5/ (<source tree>/device/huawei/gaokun3/prebuilt-apps/fcitx5),
+           which holds fcitx5-android-arm64-v8a.apk.sha256
   --check  only verify what is there; exit 1 if it is missing or different
 """
 import hashlib
@@ -19,8 +21,6 @@ URL = ("https://github.com/fcitx5-android/fcitx5-android/releases/download/0.1.3
        "org.fcitx.fcitx5.android-0.1.3-0-g048f581c-arm64-v8a-release.apk")
 SHA256 = "8e5de1036aea1f55895b39b4fc25a2d563e7b0663fa2708c86598f81768b106d"
 NAME = "fcitx5-android-arm64-v8a.apk"
-ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_OUT = os.path.join(ROOT, "device/huawei/gaokun3/prebuilt-apps/fcitx5")
 
 
 def sha256(path):
@@ -35,8 +35,12 @@ def main():
     args = sys.argv[1:]
     check = "--check" in args
     args = [a for a in args if a != "--check"]
-    out = os.path.abspath(args[0]) if args else DEFAULT_OUT
-    pinned = os.path.join(DEFAULT_OUT, NAME + ".sha256")
+    if len(args) != 1 or args[0].startswith("-"):
+        sys.exit(__doc__.split("\n\n")[-1].strip())
+    out = os.path.abspath(args[0])
+    pinned = os.path.join(out, NAME + ".sha256")
+    if not os.path.isfile(pinned):
+        sys.exit(f"{out} has no {NAME}.sha256: OUTDIR must be the device tree's prebuilt-apps/fcitx5/")
     with open(pinned) as f:
         if f.read().split()[0] != SHA256:
             sys.exit(f"{pinned} disagrees with the sha256 in this script")

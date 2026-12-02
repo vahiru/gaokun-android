@@ -1,6 +1,6 @@
 # 指纹Bringup与TA测试工具
 
-本目录包含用于验证gaokun3侧边指纹（FocalTech `FTE7001`与Goodix `GDIX5125`）QSEECOM可信应用（`fingerpr.mbn`，单一secelf，TA名`fingerprint`）加载、协议探测、主机侧模板存储参考实现（[`host-store/`](host-store/README.md)）及故障注入测试的内核模块与工具集。完整驱动与HAL架构见[`docs/dev/fingerprint-driver-design.md`](../../docs/dev/fingerprint-driver-design.md)与[`device/huawei/gaokun3/fingerprint/README.md`](../../device/huawei/gaokun3/fingerprint/README.md)。
+本目录包含用于验证gaokun3侧边指纹（FocalTech `FTE7001`与Goodix `GDIX5125`）QSEECOM可信应用（`fingerpr.mbn`，单一secelf，TA名`fingerprint`）加载、协议探测、主机侧模板存储参考实现（[`host-store/`](host-store/README.md)）及故障注入测试的内核模块与工具集。完整驱动与HAL架构见[`docs/dev/fingerprint-driver-design.md`](../../docs/dev/fingerprint-driver-design.md)与[`device/huawei/gaokun3/fingerprint/README.md`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/fingerprint/README.md)。
 
 > **说明**：测试使用的是厂商QSEECOM SMC加载路径与厂商签名的TA镜像，TrustZone仍逐段验签，性质与GPU/DSP/Wi-Fi固件加载相同。
 

@@ -1,9 +1,0 @@
-// Wi-Fi模块资源（com.android.wifi.resources）的运行时overlay。
-// 参考AOSP device/google/cuttlefish/shared/phone/overlays/CuttlefishWifiOverlay；
-// 静态overlay（DEVICE_PACKAGE_OVERLAYS）无法覆盖APEX内的资源包，必须使用RRO。
-runtime_resource_overlay {
-    name: "Gaokun3WifiOverlay",
-    resource_dirs: ["res"],
-    vendor: true,
-    sdk_version: "current",
-}

@@ -1,7 +1,0 @@
-# EC充电上限服务（health/ChargingControl.cpp）权限扩展。
-# 复用LineageOS的hal_lineage_health_default域（域定义与HAL基础规则位于device/lineage/sepolicy/common/vendor/hal_lineage_health_default.te）。
-# 读写/sys/class/power_supply/gaokun-ec-battery/下的charge_control_start_threshold、charge_control_end_threshold、
-# battery_adaptive_charge与smart_charge_delay（真实路径由genfs_contexts标为sysfs_batteryinfo）。
-# 核心策略对sysfs_batteryinfo的neverallow仅约束coredomain，本域为vendor域。
-allow hal_lineage_health_default sysfs_batteryinfo:dir search;
-allow hal_lineage_health_default sysfs_batteryinfo:file rw_file_perms;

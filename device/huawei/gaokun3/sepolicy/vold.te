@@ -1,5 +1,0 @@
-# 允许vold向userdata NVMe块设备发送NVME_IOCTL_ADMIN_CMD（0x4e41）：
-# AOSP system/vold/NvmeDeviceUtils.cpp（GetNvmeStorageLifeTime，由IdleMaint调用）通过GET_LOG_PAGE查询SMART寿命，
-# 但核心策略未对userdata_block_device放行该ioctl。
-# 注意：xperm无法进一步限制NVMe管理命令opcode，但vold已具备对userdata执行BLKSECDISCARD的同级信任。
-allowxperm vold userdata_block_device:blk_file ioctl 0x4e41;

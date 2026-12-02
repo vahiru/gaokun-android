@@ -165,7 +165,7 @@ Android NDK的`libc++`使用内联命名空间`std::__ndk1`，而AOSP平台源�
 
 ## 五、自研AIDL Camera HAL（`device/huawei/gaokun3/camera/`）
 
-HAL实现`android.hardware.camera.provider-V3`，组件说明详见[`device/huawei/gaokun3/camera/README.md`](../../device/huawei/gaokun3/camera/README.md)。核心实现要点如下：
+HAL实现`android.hardware.camera.provider-V3`，组件说明详见[`device/huawei/gaokun3/camera/README.md`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/camera/README.md)。核心实现要点如下：
 
 1. **枚举顺序固定**：`Provider.cpp`按`Location`排序（后摄`BACK`固定为`device@1.1/internal/0`，前摄`FRONT`固定为`internal/1`），避免因内核media节点探测先后波动导致相机ID翻转。
 2. **画面与格式**：`qcom-ife`流水线输出全范围BT.601的NV12。HAL按各路流的尺寸向流水线要一幅与传感器阵列同宽高比、刚好覆盖它们的画面，传感器模式由流水线选，IFE缩放；YUV流由CPU裁剪、缩放后直接写进Gralloc缓冲（半平面布局按行复制，平面布局写J420），不做颜色转换；JPEG由J420以YCbCr原始数据交给`libjpeg-turbo`编码（末尾附8字节`CameraBlob`尾标），并写入EXIF与缩略图。

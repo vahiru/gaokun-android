@@ -1,4 +1,0 @@
-# 手写笔电量：InputManager为gk3pend的uinput虚拟触控笔关联m-pencil电池节点后（见genfs_contexts），
-# 读取capacity与status以显示触控笔电量与低电量提醒。
-allow system_server sysfs_gaokun3_pen_battery:dir r_dir_perms;
-allow system_server sysfs_gaokun3_pen_battery:file r_file_perms;

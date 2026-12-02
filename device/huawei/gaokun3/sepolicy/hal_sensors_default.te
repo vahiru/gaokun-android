@@ -1,4 +1,0 @@
-# 传感器HAL（hal_sensors_default）权限扩展。
-# 本机传感器运行于SLPI DSP，HAL作为QMI客户端经QRTR（AF_QIPCRTR）与SSC通信。
-# 仅授予实际所需的四个权限，不放开bind/connect。
-allow hal_sensors_default self:qipcrtr_socket { create getattr read write };

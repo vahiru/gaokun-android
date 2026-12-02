@@ -3,7 +3,8 @@
 # 【不刷机、不重启】：bind-mount 换上带 0051/0052 的 HAL 二进制与仓库里的策略 XML，重启音频 HAL 与 audioserver，
 # 用 gaokun3-mic-smoke 从应用视角录几段，最后撤掉 bind-mount、再重启两个服务。设备重启也会回到原样。
 #
-#   SER=<ip>:5555 bash scripts/audio/mic-verify.sh <带补丁的 HAL 二进制> [gaokun3-mic-smoke]
+#   SER=<ip>:5555 GK3_DT=<设备树> bash scripts/audio/mic-verify.sh <带补丁的 HAL 二进制> [gaokun3-mic-smoke]
+#   GK3_DT：android_device_huawei_gaokun3的检出，或<源码树>/device/huawei/gaokun3（取其中的策略XML）
 #   可选环境变量：
 #     HAL_B=<第二份 HAL>  第一份录完后换上第二份，同样的用例再录一遍（A/B，#127 §6：H1 = 0051+0052，H2 = 再加 0063）
 #     EXTRA=1             每份带补丁的 HAL 额外跑三组（都不出声）：120 s 长录、启停 20 次、HAL 进程停顿 0.12 s / 0.3 s
@@ -32,7 +33,8 @@ SER=${SER:?SER=<ip>:5555}
 HAL=${1:?用法：$0 <带补丁的 HAL 二进制> [gaokun3-mic-smoke]}
 SMOKE=${2:-$(cd "$(dirname "$0")/../.." && pwd)/out/micverify/gaokun3-mic-smoke}
 REPO=$(cd "$(dirname "$0")/../.." && pwd)
-XML=$REPO/device/huawei/gaokun3/audio/primary_audio_policy_configuration.xml
+# 设备树：android_device_huawei_gaokun3的检出，或<源码树>/device/huawei/gaokun3。
+XML=${GK3_DT:?GK3_DT=<设备树目录>}/audio/primary_audio_policy_configuration.xml
 OUT=$REPO/out/micverify/$(date +%Y%m%d-%H%M%S)
 D=/data/local/tmp/micverify
 HAL_ON_DEV=/apex/com.android.hardware.audio/bin/hw/android.hardware.audio.service-aidl.example

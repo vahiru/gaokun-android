@@ -4,9 +4,9 @@ This repository brings Android (crDroid) to the **Huawei MateBook E Go (`gaokun3
 
 ## 1. Repository Layout & Boundaries
 
-This repository contains the Android device tree, custom HALs and system services, patch queues for upstream trees, and standalone UEFI boot and installer tools:
+This repository pins the source tree (the local manifest), holds the patch queues for upstream trees and the script that prepares a source tree for building, and contains the standalone installer tools. The Android device tree lives in its own repository:
 
-- [`device/huawei/gaokun3/`](device/huawei/gaokun3/): Android device configuration, custom AIDL HALs (camera, sensors, light, LiveDisplay adaptive backlight, thermal, health, fingerprint, USB, boot control, audio hooks/mic array/NPU denoise/speaker effects), `lineage-libperfmgr` power configuration, stylus daemon, Parts settings app, RRO overlays, and SELinux policies.
+- Device tree: [android_device_huawei_gaokun3](https://github.com/gaokun3-dev/android_device_huawei_gaokun3), checked out at `device/huawei/gaokun3/` in the source tree and pinned by commit in [`manifests/local_manifest_gaokun3.xml`](manifests/local_manifest_gaokun3.xml) together with the vendor repository ([`docs/dev/vendor-repo.md`](docs/dev/vendor-repo.md)) and gk3boot. Device tree changes go to that repository; the pin here moves with them. It holds the Android device configuration, custom AIDL HALs (camera, sensors, light, LiveDisplay adaptive backlight, thermal, health, fingerprint, USB, boot control, audio hooks/mic array/NPU denoise/speaker effects), `lineage-libperfmgr` power configuration, stylus daemon, Parts settings app, RRO overlays, and SELinux policies.
 - [`patches/`](patches/README.md): Patch queues organized by target tree and subsystem (`android/`, `mesa/`, `libcamera/`, `bakasu/`, `e2fsprogs/`), applied by [`scripts/crdroid-tree-fixes.py`](scripts/crdroid-tree-fixes.py), [`scripts/mesa-a17/regen.sh`](scripts/mesa-a17/regen.sh), [`scripts/camera/setup-libcamera-tree.sh`](scripts/camera/setup-libcamera-tree.sh), [`scripts/kernel-setup-bakasu.sh`](scripts/kernel-setup-bakasu.sh), and [`installer/backend/mke2fs/build.sh`](installer/backend/mke2fs/build.sh).
 - Kernel: the Linux kernel patch queue and its config scripts live in [gaokun3-dev/linux-patches](https://github.com/gaokun3-dev/linux-patches), whose CI publishes replayed trees to [gaokun3-dev/linux](https://github.com/gaokun3-dev/linux). [`scripts/kernel-source.conf`](scripts/kernel-source.conf) pins the tree tag and queue commit this repository builds; [`scripts/kernel-prepare.sh`](scripts/kernel-prepare.sh) fetches the tree, wires in BakaSU, and configures it. Kernel changes go to linux-patches; `linux-patches:patches/<subsystem>/<NNNN>` in this repository refers to a patch there.
 - [`scripts/crdroid-tree-fixes.py`](scripts/crdroid-tree-fixes.py): Applies the `patches/android/<project>/` queues to other AOSP/crDroid repositories. Put any AOSP change outside `device/huawei/gaokun3/` into such a queue as a patch; a new project also needs an entry in the script's `PROJECTS` table.
@@ -50,7 +50,8 @@ Modifications to upstream source trees (AOSP/crDroid repositories, Mesa, `libcam
 - **Respect module boundaries**: Place fixes in the driver or module where the problem originates rather than layering workarounds elsewhere. Keep code, scripts, and configs host-agnostic (never hardcode personal file paths, hostnames, network addresses, or credentials).
 - **Hardware safety**: Writing `boot` partitions, altering ESP boot entries, writing EC charging thresholds, or issuing untested TrustZone SMCs requires explicit user confirmation beforehand.
 - **Local verification commands**:
-  - Boot manager & fastboot: in the gk3boot repository (its README §7); the device-side host tests: `bash device/huawei/gaokun3/tests/boot_control/run.sh`, then `bash device/huawei/gaokun3/tests/postinstall/run.sh`
+  - Boot manager & fastboot: in the gk3boot repository (its README §7); the device tree's host tests (`tests/boot_control`, `tests/postinstall`, `tests/fingerprint`): in the device tree repository (its README)
+  - Source tree preparation: `bash scripts/prepare-tree.sh <source-tree>` after every `repo sync` ([`docs/BUILDING.zh-CN.md`](docs/BUILDING.zh-CN.md))
   - Installer backend: `make -C installer/backend test`; container tests: `bash installer/tools/test/test-in-container.sh installer/backend/test/linux/test-{probe,apply,jobs,live}.sh`
   - Installer frontend: `flutter test` inside `installer/live/` and `installer/windows/`
   - Kernel tree & config: `bash scripts/kernel-prepare.sh <kernel-tree> <kout>` (fetches the pinned tree, wires in BakaSU, runs the linux-patches config scripts and their assertions)
@@ -64,7 +65,7 @@ Modifications to upstream source trees (AOSP/crDroid repositories, Mesa, `libcam
 - **Developer communication, developer docs (`docs/dev/`, component `README.md`, `docs/TODO.md`), code comments in our own modules, and repository commit messages**: Simplified Chinese.
 - **Patch headers and descriptions (`patches/**/*.patch`) and runtime log messages (`dmesg` / `logcat`)**: English, following upstream commit format (`Subject: [PATCH] <subsystem>: <summary>` with `Origin:` and `Upstream-Status:` trailers).
 - **User-facing documentation (`README*`, `docs/INSTALL*`, `docs/FAQ*`, `docs/known-limitations*`, `docs/relnotes/`)**: Maintained in both English (`.md`) and Simplified Chinese (`.zh-CN.md`).
-- **User-facing UI strings (`installer/*/lib/l10n/*.arb`, `device/huawei/gaokun3/parts/res/values*/strings.xml`)**: Maintained in both English and Simplified Chinese.
+- **User-facing UI strings (`installer/*/lib/l10n/*.arb`, the device tree's `parts/res/values*/strings.xml`)**: Maintained in both English and Simplified Chinese.
 - **End-user CLI / script output**: Formal Simplified Chinese (or bilingual where appropriate).
 
 ### User-Facing Copy & Terminology
@@ -88,7 +89,7 @@ Applies to user-facing documentation, UI strings (`.arb`, Android `strings.xml`)
 
 1. **Document hierarchy**:
    - [`docs/`](docs/) top level: User- and contributor-facing documents only (`INSTALL`, `FAQ`, `known-limitations`, `BUILDING`, `TODO`, `relnotes/`). Do not place developer design docs or planning files at the top level of `docs/`.
-   - Component `README.md` (`device/huawei/gaokun3/<module>/`, `tools/<tool>/`, `scripts/<dir>/`, `installer/<app>/`): Document single-component usage, interfaces, parameters, and verification next to the code.
+   - Component `README.md` (the device tree's `<module>/`, `tools/<tool>/`, `scripts/<dir>/`, `installer/<app>/`): Document single-component usage, interfaces, parameters, and verification next to the code.
    - [`docs/dev/`](docs/dev/): Cross-layer and subsystem architecture documentation. Prefer updating existing files; create a new file under `docs/dev/` only when introducing a distinct new subsystem, and register it in [`docs/README.md`](docs/README.md).
 2. **Content & tone**:
    - Document **current architecture, design rationale (why), build/verification steps, and known limitations**. Code comments should explain non-obvious hardware or framework constraints, not change history.

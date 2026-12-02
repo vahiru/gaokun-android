@@ -94,6 +94,13 @@
   <project path="vendor/gapps" name="MindTheGapps/vendor_gapps"
            remote="mindthegapps" revision="cinnamonbun" />
   <!--
+    device/huawei/gaokun3 —— 设备树（设备配置、HAL、Parts、RRO与SELinux策略）。revision钉在提交上；
+    设备树中prebuilt-gk3boot/gk3boot.lock的commit须与下面bootable/gk3boot的revision相同。
+    repo sync之后运行scripts/prepare-tree.sh（docs/BUILDING.zh-CN.md）。
+  -->
+  <project path="device/huawei/gaokun3" name="gaokun3-dev/android_device_huawei_gaokun3"
+           remote="github" revision="8f4cfe225fe4fcb41e47392c40629ba74c8e2340" />
+  <!--
     vendor/huawei/gaokun3 —— 二进制文件（固件、传感器配置、Histen 引擎、麦克风阵列系数、降噪模型）。
     由 device/huawei/gaokun3/extract-files.py 按 proprietary-files.txt 生成，device.mk 继承其中的
     gaokun3-vendor.mk。revision 钉在提交上：设备树与它一起更新（见 docs/dev/vendor-repo.md）。
@@ -104,7 +111,7 @@
     bootable/gk3boot —— 统一启动入口gk3boot。ROM从这里按源码编libgk3core（core/Android.bp，
     boot_control HAL与gaokun3-bootimg-extract静态链接）；gk3boot.efi与fastboot.img取自同一版本的
     release，由device/huawei/gaokun3/prebuilt-gk3boot/gk3boot.lock钉住。revision钉在该版本tag
-    所指的提交上，须与gk3boot.lock的commit相同（scripts/fetch-gk3boot.py与sync-device-tree.sh核对）。
+    所指的提交上，须与gk3boot.lock的commit相同（scripts/fetch-gk3boot.py核对）。
   -->
   <project path="bootable/gk3boot" name="gaokun3-dev/gk3boot"
            remote="github" revision="21450afeb164a0e0d7bba0d6eeaa8c22fc729c7a" />

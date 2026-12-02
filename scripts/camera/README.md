@@ -1,6 +1,6 @@
 # 相机V4L2 / Media Controller诊断与ISP标定工具
 
-本目录包含不依赖`media-ctl`/`v4l2-ctl`的最小化V4L2/Media Controller诊断程序（直接使用内核UAPI头文件构建），以及从华为Windows驱动调校包提取色彩矫正矩阵（CCM）与自动白平衡（AWB）先验数据的生成脚本。相机子系统完整架构详见[`../../docs/dev/camera.md`](../../docs/dev/camera.md)与[`../../device/huawei/gaokun3/camera/README.md`](../../device/huawei/gaokun3/camera/README.md)。
+本目录包含不依赖`media-ctl`/`v4l2-ctl`的最小化V4L2/Media Controller诊断程序（直接使用内核UAPI头文件构建），以及从华为Windows驱动调校包提取色彩矫正矩阵（CCM）与自动白平衡（AWB）先验数据的生成脚本。相机子系统完整架构详见[`../../docs/dev/camera.md`](../../docs/dev/camera.md)与[`../../device/huawei/gaokun3/camera/README.md`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/camera/README.md)。
 
 | 工具 | 用途 |
 |---|---|
@@ -35,7 +35,7 @@ msm_vfe0_rdi0:1 -> msm_vfe0_video0   [固定连接] => /dev/videoN
 
 ## 三、AWB与CCM数据生成
 
-`gen-ov13b10-ccm.py`与`gen-hi846-ccm.py`输出的是软件ISP格式的完整调校文件（最早给软件ISP用）。硬件ISP（qcom-ife）的调校文件[`../../device/huawei/gaokun3/camera/ipa-data/qcom-ife/`](../../device/huawei/gaokun3/camera/ipa-data/qcom-ife/)原样采用其中的`Awb`与`Ccm`两段；该目录须与`patches/libcamera`里`src/ipa/qcom-ife/data/`的同名文件一致。
+`gen-ov13b10-ccm.py`与`gen-hi846-ccm.py`输出的是软件ISP格式的完整调校文件（最早给软件ISP用）。硬件ISP（qcom-ife）的调校文件[`../../device/huawei/gaokun3/camera/ipa-data/qcom-ife/`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/tree/lineage-24.0/camera/ipa-data/qcom-ife)原样采用其中的`Awb`与`Ccm`两段；该目录须与`patches/libcamera`里`src/ipa/qcom-ife/data/`的同名文件一致。
 
 ### 后摄（`ov13b10`）：`gen-ov13b10-ccm.py`
 

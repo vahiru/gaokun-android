@@ -38,9 +38,9 @@ m vulkan.freedreno
 | --- | --- | --- |
 | 1 | 检查`VERSION`为`26.1.*`且`python3 >= 3.11`（需标准库`tomllib`） | [`scripts/mesa-a17/regen.sh`](../../scripts/mesa-a17/regen.sh) |
 | 2 | 按固定SHA浅克隆生成器至`~/.cache/gaokun-mesa/mesonbuild-<SHA>`（或由`--generator`指定本地路径） | 同上 |
-| 3 | 校验根`Android.bp`末尾的`gfxstream`手写兼容块与存档副本逐字一致，生成后原样贴回 | [`device/huawei/gaokun3/mesa/hermetic/android/gfxstream_workaround.txt`](../../device/huawei/gaokun3/mesa/hermetic/android/gfxstream_workaround.txt) |
+| 3 | 校验根`Android.bp`末尾的`gfxstream`手写兼容块与存档副本逐字一致，生成后原样贴回 | [`device/huawei/gaokun3/mesa/hermetic/android/gfxstream_workaround.txt`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/mesa/hermetic/android/gfxstream_workaround.txt) |
 | 4 | 幂等应用源码补丁：[`patches/mesa/0001..0018`](../../patches/mesa/)（含ANB延迟绑定、P010支持、上游12个backport提交、A6xx抢占、微信的信号量规避、原神的深度写回与ir3对未定义φ来源的处理） | [`patches/mesa/`](../../patches/mesa/) |
-| 5 | 清理带`The Magma GPU Project`头部的旧生成文件，执行`meson convert` | [`device/huawei/gaokun3/mesa/hermetic/android/`](../../device/huawei/gaokun3/mesa/hermetic/android/aosp_mesa3d.toml) |
+| 5 | 清理带`The Magma GPU Project`头部的旧生成文件，执行`meson convert` | [`device/huawei/gaokun3/mesa/hermetic/android/`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/mesa/hermetic/android/aosp_mesa3d.toml) |
 | 6 | 后处理：为`vulkan.freedreno`补齐`compile_multilib: "64"` | [`scripts/mesa-a17/postprocess.py`](../../scripts/mesa-a17/postprocess.py) |
 | 7 | 运行`bpfmt -l`检查语法，运行`check-output.py`验证模块闭合性与编译参数 | [`scripts/mesa-a17/check-output.py`](../../scripts/mesa-a17/check-output.py) |
 

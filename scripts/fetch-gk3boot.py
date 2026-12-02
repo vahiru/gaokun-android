@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Fetch gk3boot.efi, fastboot.img and version from the gk3boot release pinned in
-device/huawei/gaokun3/prebuilt-gk3boot/gk3boot.lock into prebuilt-gk3boot/, which git ignores.
+prebuilt-gk3boot/gk3boot.lock of the device tree into that directory, which git ignores.
 
 The lock pins the version, the commit and the sha256 of both binaries; the commit must be the
 revision of bootable/gk3boot in manifests/local_manifest_gaokun3.xml (libgk3core is built from
 that checkout) and the commit the release was built from (its `commit` asset, kept next to the
 binaries). Every download is checked before it replaces anything.
 
-usage: python3 scripts/fetch-gk3boot.py [--check] [OUTDIR]
+usage: python3 scripts/fetch-gk3boot.py [--check] OUTDIR
+  OUTDIR   the device tree's prebuilt-gk3boot/ (<source tree>/device/huawei/gaokun3/prebuilt-gk3boot),
+           which holds gk3boot.lock
   --check  only verify what is there; exit 1 if anything is missing or different
 """
 import hashlib
@@ -19,8 +21,6 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DEFAULT_OUT = os.path.join(ROOT, "device/huawei/gaokun3/prebuilt-gk3boot")
-LOCK = os.path.join(DEFAULT_OUT, "gk3boot.lock")
 MANIFEST = os.path.join(ROOT, "manifests/local_manifest_gaokun3.xml")
 URL = "https://github.com/gaokun3-dev/gk3boot/releases/download/v{version}/{name}"
 BINARIES = ("gk3boot.efi", "fastboot.img")
@@ -34,24 +34,24 @@ def sha256(path):
     return h.hexdigest()
 
 
-def read_lock():
+def read_lock(path):
     lock = {}
-    with open(LOCK) as f:
+    with open(path) as f:
         for line in f:
             line = line.strip()
             if line and not line.startswith("#"):
                 key, sep, value = line.partition("=")
                 if not sep:
-                    sys.exit(f"{LOCK}: not key=value: {line}")
+                    sys.exit(f"{path}: not key=value: {line}")
                 lock[key.strip()] = value.strip()
     v = lock.get("version", "")
     if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?", v):
-        sys.exit(f"{LOCK}: version must be a release version like 0.2.1, not {v!r}")
+        sys.exit(f"{path}: version must be a release version like 0.2.1, not {v!r}")
     if not re.fullmatch(r"[0-9a-f]{40}", lock.get("commit", "")):
-        sys.exit(f"{LOCK}: commit must be a full commit id")
+        sys.exit(f"{path}: commit must be a full commit id")
     for name in BINARIES:
         if not re.fullmatch(r"[0-9a-f]{64}", lock.get(name, "")):
-            sys.exit(f"{LOCK}: {name} must be a sha256")
+            sys.exit(f"{path}: {name} must be a sha256")
     return lock
 
 
@@ -90,10 +90,12 @@ def main():
     args = sys.argv[1:]
     check = "--check" in args
     args = [a for a in args if a != "--check"]
-    if len(args) > 1 or (args and args[0].startswith("-")):
+    if len(args) != 1 or args[0].startswith("-"):
         sys.exit(__doc__.split("\n\n")[-1].strip())
-    out = os.path.abspath(args[0]) if args else DEFAULT_OUT
-    lock = read_lock()
+    out = os.path.abspath(args[0])
+    if not os.path.isfile(os.path.join(out, "gk3boot.lock")):
+        sys.exit(f"{out} has no gk3boot.lock: OUTDIR must be the device tree's prebuilt-gk3boot/")
+    lock = read_lock(os.path.join(out, "gk3boot.lock"))
     rev = manifest_revision()
     if rev != lock["commit"]:
         sys.exit(f"gk3boot.lock pins commit {lock['commit']}, the manifest pins bootable/gk3boot at {rev}")

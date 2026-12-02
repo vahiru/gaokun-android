@@ -1,7 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- StylusBatteryPopup背景：圆角卡片，颜色随系统深浅色与动态取色变化。 -->
-<shape xmlns:android="http://schemas.android.com/apk/res/android"
-    android:shape="rectangle">
-    <corners android:radius="24dp" />
-    <solid android:color="?attr/colorSurfaceContainerHigh" />
-</shape>

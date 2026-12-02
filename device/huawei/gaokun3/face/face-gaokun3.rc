@@ -1,8 +1,0 @@
-# 人脸HAL（face/README.md）。用户system：/dev/fastrpc-cdsp由ueventd.gaokun3.rc给system，
-# 人脸库在/data/vendor_de/<用户>/facedata（vold建立，属主system）。前置相机经cameraserver
-# 打开，不直接访问设备节点。常驻：模型与QNN上下文在开机后加载一次，不占用解锁的时间。
-service vendor.face-gaokun3 /vendor/bin/hw/android.hardware.biometrics.face-service.gaokun3
-    class hal
-    user system
-    group system
-    interface aidl android.hardware.biometrics.face.IFace/default

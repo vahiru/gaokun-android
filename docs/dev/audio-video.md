@@ -39,7 +39,7 @@
   SpkrLeft DAC Switch = 1, SpkrRight DAC Switch = 1
   ```
 - **数字增益与模拟功放增益分离**：
-  - `WSA_RX0 Digital Volume`与`WSA_RX1 Digital Volume`不得高于`84`（0 dB单位增益），否则满幅信号会在数字域直接硬削顶，产生约−20 dB的三次谐波失真（刺耳破音）。引入动态DRE与WSA静态端口映射（`linux-patches:patches/audio/0002`、`0003`与`linux-patches:patches/dts/0019`）后，`audio-route.sh`将基准数字音量设为**`78`（−6 dB）**（并关闭`VISENSE`；仅旧内核回退至`84`），由[`speakerfx/`](../../device/huawei/gaokun3/speakerfx/README.md)与[`effects/`](../../device/huawei/gaokun3/effects/README.md)（低音增强 / 华为Histen）按需管理后处理与余量。
+  - `WSA_RX0 Digital Volume`与`WSA_RX1 Digital Volume`不得高于`84`（0 dB单位增益），否则满幅信号会在数字域直接硬削顶，产生约−20 dB的三次谐波失真（刺耳破音）。引入动态DRE与WSA静态端口映射（`linux-patches:patches/audio/0002`、`0003`与`linux-patches:patches/dts/0019`）后，`audio-route.sh`将基准数字音量设为**`78`（−6 dB）**（并关闭`VISENSE`；仅旧内核回退至`84`），由[`speakerfx/`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/speakerfx/README.md)与[`effects/`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/effects/README.md)（低音增强 / 华为Histen）按需管理后处理与余量。
   - 响度提升通过WSA8830的模拟功放增益`SpkrLeft/Right PA Volume`实现。根据内核`wsa883x.c`的TLV定义（`0..14`固定为−3 dB，`15..29`每档+1.5 dB），上游机器驱动`sc8280xp.c`原本调用`snd_soc_limit_volume(card, "SpkrLeft PA Volume", 17)`将上限锁在17（0 dB）。`linux-patches:patches/audio/0001`将该上限放宽至23（+9 dB），`audio-route.sh`在运行期将其设为**`21`（+6 dB）**，在不触发数字削顶的前提下获得充足外放音量。
 - **消除启停流爆音（Pop）**：
   - `SpkrLeft BOOST Switch`与`SpkrRight BOOST Switch`控制WSA8830的Boost SoundWire数据端口，与模拟PA增益无关。启用该开关会在每次音频流启动/停止时引发明显的瞬态电流冲击声（Pop），而稳态音量完全不变。因此`audio-route.sh`显式将其保持为`0`（关闭）。
@@ -76,7 +76,7 @@
 
 ### 1. 混音器路由
 
-内置四数字麦克风通过LPASS VA Macro采集至`MultiMedia4`（`hw:0,3`），基础双路路由如下（配合`linux-patches:patches/audio/0006`、`0007`及扩展后的四声道拓扑可同步采集`DMIC0`–`DMIC3`，供[`micarray/`](../../device/huawei/gaokun3/micarray/README.md)三麦固定波束成形、WebRTC AEC3回声消除与[`denoise/`](../../device/huawei/gaokun3/denoise/README.md) CDSP NPU降噪使用）：
+内置四数字麦克风通过LPASS VA Macro采集至`MultiMedia4`（`hw:0,3`），基础双路路由如下（配合`linux-patches:patches/audio/0006`、`0007`及扩展后的四声道拓扑可同步采集`DMIC0`–`DMIC3`，供[`micarray/`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/micarray/README.md)三麦固定波束成形、WebRTC AEC3回声消除与[`denoise/`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/denoise/README.md) CDSP NPU降噪使用）：
 
 ```
 MultiMedia4 Mixer VA_CODEC_DMA_TX_0 = 1

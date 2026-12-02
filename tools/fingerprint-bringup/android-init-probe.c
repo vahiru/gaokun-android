@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 /* Fixed gaokun3 initialization-only diagnostic; never captures image data.
  * Stop the Android HAL before use. No timeout may reset an active secure call. */
-#include "../../device/huawei/gaokun3/fingerprint/gaokun3_fpcmd.h"
+/* Build with -I<device tree>, the device tree being a checkout of android_device_huawei_gaokun3
+ * or <source tree>/device/huawei/gaokun3. */
+#include "fingerprint/gaokun3_fpcmd.h"
 #include <errno.h>
 #include <fcntl.h>
 #include <linux/gpio.h>

@@ -4,11 +4,11 @@
 
 做法沿用LineageOS的惯例：
 
-- [`device/huawei/gaokun3/proprietary-files.txt`](../../device/huawei/gaokun3/proprietary-files.txt)列出每个文件在设备上的安装路径，并固定其SHA-1。
-- [`extract-files.py`](../../device/huawei/gaokun3/extract-files.py)按该清单从gaokun3的构建中复制文件、核对SHA-1，并生成`gaokun3-vendor.mk`与`Android.bp`；`device.mk`继承`gaokun3-vendor.mk`，`BoardConfig.mk`引用`BoardConfigVendor.mk`。
+- [`device/huawei/gaokun3/proprietary-files.txt`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/proprietary-files.txt)列出每个文件在设备上的安装路径，并固定其SHA-1。
+- [`extract-files.py`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/extract-files.py)按该清单从gaokun3的构建中复制文件、核对SHA-1，并生成`gaokun3-vendor.mk`与`Android.bp`；`device.mk`继承`gaokun3-vendor.mk`，`BoardConfig.mk`引用`BoardConfigVendor.mk`。
 - vendor仓库的内容全部由脚本生成，不要手动编辑。每次完整提取都会先清空该目录（以`.`开头的文件除外）。
 
-各文件的原始来源见设备树中的说明：[`firmware/README.md`](../../device/huawei/gaokun3/firmware/README.md)（固件与指纹TA）、[`hexagonrpcd-root/README.md`](../../device/huawei/gaokun3/hexagonrpcd-root/README.md)（传感器配置）、[`effects/prebuilt/README.md`](../../device/huawei/gaokun3/effects/prebuilt/README.md)（Histen音效引擎）、[`micarray/prebuilt/README.md`](../../device/huawei/gaokun3/micarray/prebuilt/README.md)（麦克风阵列系数）、[`denoise/model/README.md`](../../device/huawei/gaokun3/denoise/model/README.md)（降噪模型）。
+各文件的原始来源见设备树中的说明：[`firmware/README.md`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/firmware/README.md)（固件与指纹TA）、[`hexagonrpcd-root/README.md`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/hexagonrpcd-root/README.md)（传感器配置）、[`effects/prebuilt/README.md`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/effects/prebuilt/README.md)（Histen音效引擎）、[`micarray/prebuilt/README.md`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/micarray/prebuilt/README.md)（麦克风阵列系数）、[`denoise/model/README.md`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/denoise/model/README.md)（降噪模型）。
 
 ## 一、重新生成
 
@@ -24,6 +24,6 @@ cd device/huawei/gaokun3
 ## 二、更新或新增文件
 
 1. 按上述说明取得新文件，放到vendor仓库`proprietary/`下的同一路径（例如`proprietary/vendor/firmware/...`）。
-2. 在`proprietary-files.txt`中更新该文件的SHA-1；新增文件时添加一行。
+2. 在设备树的`proprietary-files.txt`中更新该文件的SHA-1；新增文件时添加一行。
 3. 在`device/huawei/gaokun3`目录中运行`./setup-makefiles.py`重新生成makefile。
-4. 在vendor仓库提交并推送，再在同一个gaokun-android PR中更新`manifests/local_manifest_gaokun3.xml`里该项目的`revision`，与使用该文件的代码改动一并提交。
+4. 在vendor仓库提交并推送；再在设备树仓库提交`proprietary-files.txt`与使用该文件的改动。最后在gaokun-android的同一个PR中，把`manifests/local_manifest_gaokun3.xml`里这两个项目的`revision`更新为对应的提交。

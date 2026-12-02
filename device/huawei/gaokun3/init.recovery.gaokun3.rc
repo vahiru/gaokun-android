@@ -1,8 +1,0 @@
-# recovery的设备配置：bootable/recovery/etc/init.rc按ro.hardware导入/init.recovery.gaokun3.rc。
-# recovery与正常启动共用boot镜像（BoardConfig.mk的BOARD_USES_RECOVERY_AS_BOOT），本文件只在recovery里生效。
-
-# USB（adb、sideload）：recovery的init.rc在`on fs && property:sys.usb.configfs=1`中建立configfs gadget，
-# 该条件在fs触发时求值，须在init阶段设好。UDC取自sys.usb.controller（PRODUCT_PROPERTY_OVERRIDES，recovery的
-# prop.default里有），USB序列号取自ro.serialno（gk3boot.efi传入的androidboot.serialno，recovery不挂载vendor）。
-on init
-    setprop sys.usb.configfs 1

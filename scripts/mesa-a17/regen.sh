@@ -7,6 +7,8 @@
 #     --allow-crdroid-tree  允许直接改 ~/crdroid/external/mesa3d（默认拒绝，先在副本上跑）
 #     --export FILE.tar.gz  生成后把全部 Android.bp + 补丁动过的源文件打包（备份进 R2 用）
 #     --tree ROOT           交给 check-output.py：在整棵 crDroid 树里核对外部模块名（慢，约 1–3 分钟）
+#     --device-tree DIR     设备树（读取其中的 mesa/hermetic/android 配置）。默认为 ROOT/device/huawei/gaokun3；
+#                           未指定 --tree 时为 <mesa3d 目录>/../../device/huawei/gaokun3
 #     --log FILE            生成器日志写到这里（默认 ${TMPDIR:-/tmp}/mesa-a17-regen.<pid>.log）
 #   退出码：0 = 生成 + 自检全过；1 = 某一步失败（看输出最后一行）；2 = 参数 / 环境不对。
 #
@@ -36,19 +38,19 @@ M2H_SHA=1217e6125d76e87912c71b15d517473c46d7b13f
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/../.." && pwd)
-CFG=$REPO/device/huawei/gaokun3/mesa/hermetic/android
 MESA_PATCHES=$REPO/patches/mesa
 
 die() { echo "✗ $*" >&2; exit 1; }
-usage() { sed -n '2,12p' "$0" >&2; exit 2; }
+usage() { sed -n '2,14p' "$0" >&2; exit 2; }
 
-MESA= GEN= ALLOW_CRDROID=0 EXPORT= TREE= LOG=
+MESA= GEN= ALLOW_CRDROID=0 EXPORT= TREE= LOG= DT=
 while [ $# -gt 0 ]; do
   case "$1" in
     --generator) GEN=$2; shift 2 ;;
     --allow-crdroid-tree) ALLOW_CRDROID=1; shift ;;
     --export) EXPORT=$2; shift 2 ;;
     --tree) TREE=$2; shift 2 ;;
+    --device-tree) DT=$2; shift 2 ;;
     --log) LOG=$2; shift 2 ;;
     -h|--help) usage ;;
     -*) echo "未知选项 $1" >&2; usage ;;
@@ -58,6 +60,11 @@ done
 [ -n "$MESA" ] || usage
 [ -d "$MESA" ] || { echo "✗ 不是目录：$MESA" >&2; exit 2; }
 MESA=$(cd "$MESA" && pwd -P)
+if [ -z "$DT" ]; then
+  if [ -n "$TREE" ]; then DT=$TREE/device/huawei/gaokun3; else DT=$MESA/../../device/huawei/gaokun3; fi
+fi
+[ -d "$DT" ] || { echo "✗ 未找到设备树：$DT（用 --device-tree 指定）" >&2; exit 2; }
+CFG=$(cd "$DT" && pwd)/mesa/hermetic/android
 LOG=${LOG:-${TMPDIR:-/tmp}/mesa-a17-regen.$$.log}
 
 # ── 1. 前提 ──────────────────────────────────────────────────────────────

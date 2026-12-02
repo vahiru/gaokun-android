@@ -1,3 +1,0 @@
-# 软件KeyMint（com.android.hardware.keymint.rust_nonsecure）读取ro.serialno用于设备证明。
-# hal_keymint_server位于system/sepolicy/private/domain.te对serialno读取限制的豁免名单中。
-get_prop(hal_keymint_default, serialno_prop)
