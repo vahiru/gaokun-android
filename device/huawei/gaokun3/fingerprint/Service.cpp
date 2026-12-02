@@ -170,8 +170,8 @@ class Session final : public BnSession {
     }
     ScopedAStatus resetLockout(const Hat& hat) override {
         return command([this,hat] {
-            // 框架在用户确认PIN后传入Gatekeeper签发的令牌，须是几分钟内签发的
-            // （ISession#resetLockout）。
+            // 框架在用户确认PIN后传入Gatekeeper签发的令牌，或在人脸等Class 3生物识别认证成功后
+            // 传入它签发的令牌，须是几分钟内签发的（ISession#resetLockout）。
             // 时间戳来自调用方，先比较再做减法，避免有符号溢出。
             const int64_t now = gaokun3::bootTimeMs(), issued = hat.timestamp.milliSeconds;
             if (issued > now || issued < now - kCredentialTokenMaxAgeMs) {
@@ -179,11 +179,16 @@ class Session final : public BnSession {
                            << kCredentialTokenMaxAgeMs / 60000 << " minutes";
                 error(Error::UNABLE_TO_PROCESS); return;
             }
-            if (!verifiedCredential(hat)) { error(Error::UNABLE_TO_PROCESS); return; }
+            if (!verifiedCredential(hat,false)) { error(Error::UNABLE_TO_PROCESS); return; }
             if (!load()) return;
-            store_.failures = 0;
-            store_.secureUserId = hat.userId;
-            if (!store_.save()) { error(Error::UNABLE_TO_PROCESS); return; }
+            // SID只取自PIN令牌：其他HAL签发的令牌带的是它自己记录的SID，可能已经过时。每次强生物识别
+            // 解锁后都会收到这个调用，没有变化时不重写模板库。
+            const bool pin = static_cast<int32_t>(hat.authenticatorType) & gaokun3::kAuthPassword;
+            if (store_.failures || (pin && store_.secureUserId != hat.userId)) {
+                store_.failures = 0;
+                if (pin) store_.secureUserId = hat.userId;
+                if (!store_.save()) { error(Error::UNABLE_TO_PROCESS); return; }
+            }
             lockout_->reset(); clearLockoutTimer(); cb_->onLockoutCleared();
         });
     }
@@ -276,10 +281,12 @@ class Session final : public BnSession {
         LOG(ERROR) << "Fingerprint auth token key unavailable";
         return false;
     }
-    // Gatekeeper签发的PIN令牌：类型含密码，SID非零，MAC与令牌密钥相符。
-    bool verifiedCredential(const Hat& hat) {
-        if (!hat.userId || !(static_cast<int32_t>(hat.authenticatorType) & gaokun3::kAuthPassword)) {
-            LOG(ERROR) << "Fingerprint credential token rejected: not a password token";
+    // 令牌须SID非零、MAC与令牌密钥相符；password时还须是Gatekeeper签发的PIN令牌。录入要求PIN令牌；
+    // resetLockout按AIDL只要求令牌真实且较新：Class 3生物识别（例如人脸）认证成功后，框架用它签发的
+    // 令牌清除其他生物识别的锁定（BiometricService#resetLockoutTimeBound，锁屏与BiometricPrompt都会）。
+    bool verifiedCredential(const Hat& hat, bool password) {
+        if (!hat.userId || (password && !(static_cast<int32_t>(hat.authenticatorType) & gaokun3::kAuthPassword))) {
+            LOG(ERROR) << "Fingerprint credential token rejected: " << (hat.userId ? "not a password token" : "no SID");
             return false;
         }
         gaokun3::AuthKey key;
@@ -384,7 +391,7 @@ class Session final : public BnSession {
                 LOG(ERROR) << "Fingerprint enrollment rejected: unknown or expired challenge";
                 error(Error::UNABLE_TO_PROCESS); return;
             }
-            if (!verifiedCredential(hat)) { error(Error::UNABLE_TO_PROCESS); return; }
+            if (!verifiedCredential(hat,true)) { error(Error::UNABLE_TO_PROCESS); return; }
             if (store_.enrollments.size() >= gaokun3::kMaxFingers) { error(Error::NO_SPACE); return; }
         }
         if (kind == 2 && store_.enrollments.empty()) { error(Error::UNABLE_TO_PROCESS); return; }

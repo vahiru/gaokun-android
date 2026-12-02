@@ -27,7 +27,8 @@
 密钥证明或Play Integrity的应用会因KeyMint是软件实现而拒绝。
 
 录入要求本HAL生成、仍在有效期内的challenge，以及Gatekeeper为它签发、MAC校验通过的PIN令牌；`resetLockout`
-要求10分钟内签发、MAC校验通过的PIN令牌。HAL持久化失败计数：每5次失败锁定30秒，20次永久锁定，
+要求10分钟内签发、MAC校验通过的令牌：PIN令牌，或人脸等Class 3生物识别认证成功后框架转来的令牌
+（AIDL只要求令牌真实且较新）。HAL持久化失败计数：每5次失败锁定30秒，20次永久锁定，
 resetLockout成功时清零。单调时钟计时；进程重启在timed边界重新等待完整30秒，不缩短锁定。
 
 challenge按用户保存在服务里，不随会话销毁：每个用户最多16个，生成后10分钟内有效。传感器出错时HAL报
@@ -63,8 +64,8 @@ KeyMint的其他服务（IKeyMintDevice、ISecureClock等）、IGatekeeper和`co
 
 签发的令牌：challenge为认证的operationId（锁屏为0），userId为用户的SID，authenticatorId为本HAL当前的值，
 类型为指纹，时间戳为`CLOCK_BOOTTIME`毫秒，与KeyMint、Gatekeeper相同。Keystore中同时接受PIN和指纹的密钥，
-以及设为不随新录入失效的指纹密钥，都绑定在SID上。SID取自校验通过的录入或`resetLockout`令牌（已录入指纹时，每次输入PIN后
-框架都会调用`resetLockout`），存在模板库旁的`gaokun3-secure-user-id`里（见“模板”一节）；升级后用户输入一次
+以及设为不随新录入失效的指纹密钥，都绑定在SID上。SID取自校验通过的录入令牌或`resetLockout`收到的PIN令牌（已录入指纹时，每次输入PIN后
+框架都会调用`resetLockout`；生物识别令牌带的SID不采用），存在模板库旁的`gaokun3-secure-user-id`里（见“模板”一节）；升级后用户输入一次
 PIN之前SID为0，这两类密钥暂时无法用指纹解锁。
 
 authenticatorId在录入新手指和`invalidateAuthenticatorId`时更换，删除手指时不变，没有手指时为0
@@ -249,7 +250,7 @@ AddressSanitizer + UBSan下运行：
 不采集图像，只使用临时目录中的合成模板，覆盖旧会话替换、HW_UNAVAILABLE回调内重试、close回调重入、
 退役会话的challenge在新会话中仍然有效、FocalTech等待抬起期间读出并丢弃待读的帧，以及令牌：录入拒绝伪造、
 错误密钥、非密码类型或没有SID的PIN令牌且不启动传感器；resetLockout拒绝过期、晚于当前时间、伪造、错误密钥
-或非密码类型的令牌，接受后清零失败计数并保存SID；认证成功时签发带operationId、SID和authenticatorId的令牌，
+或没有SID的令牌，接受PIN令牌与生物识别令牌，接受后清零失败计数，只从PIN令牌保存SID；认证成功时签发带operationId、SID和authenticatorId的令牌，
 取不到密钥时不启动传感器；录入完成时更换authenticatorId并保存SID；删除手指不更换authenticatorId，invalidate
 更换。
 `test-integration.py`检查补丁能否打上、UAPI是否一致、V4接口覆盖、镜像总是装入HAL与固件、缺失或改动的输入被拒绝，以及输入准备。
