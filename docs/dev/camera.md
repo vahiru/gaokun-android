@@ -27,7 +27,7 @@
 - **帧编号与时间戳**：参数在CAMIF epoch 0（第20行）中断时应用到下一帧；图像、参数、统计与RDI原始帧按epoch统一编号，同一请求的各路缓冲始终属于同一传感器帧。像素通路、显示与统计缓冲的时间戳取该帧epoch 0的中断时刻（队列标记`V4L2_BUF_FLAG_TSTAMP_SRC_SOE`），RDI缓冲仍为写完时刻。
 - **双IFE**：单个IFE一行最多3840像素，后摄全尺寸（OV13B10为4208列宽，S5K3L6为4160列宽）由两个CSID各取约一半送两个IFE，主IFE持有缓冲，从IFE按主IFE的步幅写右半幅；参数同时下发两侧，统计按条带拆分后合入同一统计缓冲。
 - **出错恢复**：VFE总线错误或CSID FIFO溢出后，像素通路不会自行恢复，内核以`vb2_queue_error()`使相关队列全部失败，用户态收到`EPOLLERR`/`-EIO`后重启数据流（实测60–70 ms恢复出帧）；CSI-2 CRC/ECC错误只使当帧的FULL与显示缓冲失败。
-- **供电与时钟**：CAMSS按各时钟频率投MMCX电压档（屏幕关闭时显示控制器不再抬高MMCX，未投票会导致全尺寸通路溢出甚至整机复位）；`rpmhpd`使MX不低于MMCX，`camcc`为PLL投MX；各CSIPHY使用自己的供电（`patches/kernel/dts/0023`、`0024`）。
+- **供电与时钟**：CAMSS按各时钟频率投MMCX电压档（屏幕关闭时显示控制器不再抬高MMCX，未投票会导致全尺寸通路溢出甚至整机复位）；`rpmhpd`使MX不低于MMCX，`camcc`为PLL投MX；各CSIPHY使用自己的供电（`patches/kernel/dts/0023`、`0024`）。在这份DT中，CSIPHY0/1的供电`vreg_l6d`同时是USB 2.0 PHY与PCIe PHY的供电，CSIPHY2/3的供电`vreg_l6b`同时是CSID、两个DSI PHY与Type-C口1的USB 2.0 PHY的供电；这两条稳压器固定投HPM，不随负载切换（`patches/kernel/dts/0036`）。USB与PCIe的PHY、CSID都不设负载，CAMSS为每个CSIPHY各设17.5 mA，低于HPM门限30 mA；若按负载切换，打开一次后摄（CSIPHY0）后`vreg_l6d`会一直被投为LPM直到重启，`vreg_l6b`则在熄屏（DSI PHY关闭）期间被投为LPM。
 
 ### 2. 视频节点
 
