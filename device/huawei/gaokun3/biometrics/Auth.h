@@ -70,10 +70,15 @@ class Lockout {
         : timedDurationMs_(timedDurationMs > 0 ? timedDurationMs : 30000) {}
     int64_t remaining(uint32_t failures, int64_t nowMs);
     void reset();
+    // 无法写入存储（例如存储已满）的失败次数，写入成功时记0。Lockout按用户在会话之间共享，会话重建、
+    // 重新读取存储后HAL仍按它计数，否则无法写入期间可以不受锁定限制地一直尝试。reset()时清零。
+    void setUnsaved(uint32_t failures);
+    uint32_t unsaved();
   private:
     std::mutex mutex_;
     const int64_t timedDurationMs_;
     uint32_t timedCount_ = 0;
     int64_t untilMs_ = 0;
+    uint32_t unsaved_ = 0;
 };
 }  // namespace gaokun3

@@ -47,7 +47,15 @@ bool Challenges::valid(int32_t user, int64_t challenge, int64_t nowMs) {
 }
 void Lockout::reset() {
     std::lock_guard lock(mutex_);
-    timedCount_ = 0; untilMs_ = 0;
+    timedCount_ = 0; untilMs_ = 0; unsaved_ = 0;
+}
+void Lockout::setUnsaved(uint32_t failures) {
+    std::lock_guard lock(mutex_);
+    unsaved_ = failures;
+}
+uint32_t Lockout::unsaved() {
+    std::lock_guard lock(mutex_);
+    return unsaved_;
 }
 
 int64_t randomId() {
