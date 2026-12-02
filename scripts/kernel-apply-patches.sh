@@ -385,6 +385,7 @@ KPATCHES=(
     kernel/dts/0033-arm64-dts-qcom-sc8280xp-huawei-gaokun3-Probe-the-camera-modules.patch
     kernel/dts/0034-arm64-dts-qcom-sc8280xp-huawei-gaokun3-Describe-the-S5K3L6-rear-camera.patch
     kernel/dts/0035-arm64-dts-qcom-sc8280xp-limit-the-video-core-clock-to-444-MHz.patch
+    kernel/dts/0036-arm64-dts-qcom-sc8280xp-huawei-gaokun3-Keep-vreg_l6b-and-vreg_l6d-in-high-power-mode.patch
 
     # ─── 11. kernel/fingerprint：QSEECOM 与指纹传输驱动（/dev/gaokun3_fpcmd，CONFIG_GAOKUN3_FPCMD 由 kernel-config-android.sh 打开）───
     kernel/fingerprint/0001-firmware-qcom-scm-qseecom-app-load-shutdown-listener.patch
