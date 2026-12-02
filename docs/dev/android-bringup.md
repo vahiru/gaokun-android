@@ -6,7 +6,7 @@
 
 ### 1. 双阶段引导流程
 
-`gaokun3`不采用传统高通手机的ABL `boot.img`直接引导，而是由UEFI加载`systemd-boot`（`\EFI\BOOT\BOOTAA64.EFI`），再由默认BLS条目启动统一启动入口`gk3boot.efi`（详见[`tools/gk3boot/README.md`](../../tools/gk3boot/README.md)）：
+`gaokun3`不采用传统高通手机的ABL `boot.img`直接引导，而是由UEFI加载`systemd-boot`（`\EFI\BOOT\BOOTAA64.EFI`），再由默认BLS条目启动统一启动入口`gk3boot.efi`（详见[gk3boot仓库README](https://github.com/gaokun3-dev/gk3boot/blob/main/README.md)）：
 
 ```
 UEFI 2.16 (关闭Secure Boot)

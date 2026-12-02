@@ -3,7 +3,7 @@
  *   - RAW 原样写；FILL 按 4 字节图案填；DONT_CARE 跳过、【不写零】；CRC32 块只消费、不校验。
  *   - 输入提前结束、块数或 chunk 数对不上、chunk 长度与类型不符、展开后超过目标大小、最后一个 chunk 之后还有字节，
  *     一律失败。
- * 格式：refs/lineage-system-core/libsparse/sparse_format.h:25-51（与 tools/gk3boot/fastbootd/sparse.c 同一份规格）。 */
+ * 格式：refs/lineage-system-core/libsparse/sparse_format.h:25-51（与 third_party/gk3boot/fastbootd/sparse.c 同一份规格）。 */
 #ifndef GK3W_SPARSE_H
 #define GK3W_SPARSE_H
 

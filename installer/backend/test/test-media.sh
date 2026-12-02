@@ -30,7 +30,7 @@ echo "═══ 编 media_host ═══"
 B=installer/backend
 gcc -O2 -w -I$B/third_party/zstd/lib -c -o "$W/zstd.o" $B/third_party/zstd/zstd_dec.c || { echo "zstd 编不过"; exit 1; }
 gcc -std=gnu11 -O1 -g -Wall -Wextra -Wshadow -Wno-unused-parameter -Werror -fsanitize=address,undefined -fno-sanitize-recover=all \
-    -Itools/gk3boot/core/include -I$B/third_party/zstd/lib -o "$W/mh" $B/test/media_host.c $B/src/*.c tools/gk3boot/core/src/*.c "$W/zstd.o" \
+    -I$B/third_party/gk3boot/core/include -I$B/third_party/zstd/lib -o "$W/mh" $B/test/media_host.c $B/src/*.c $B/third_party/gk3boot/core/src/*.c "$W/zstd.o" \
     || { echo "media_host 编不过"; exit 1; }
 M=$W/mh
 ok "ASan 版编出来了"

@@ -1,0 +1,7 @@
+# 随ROM打包的gk3boot发布版本（https://github.com/gaokun3-dev/gk3boot/releases）。
+# scripts/fetch-gk3boot.py按此下载gk3boot.efi与fastboot.img并校验sha256，写入version；
+# commit须与manifests/local_manifest_gaokun3.xml中bootable/gk3boot的revision相同。更新方法见README.md。
+version=0.2.1
+commit=21450afeb164a0e0d7bba0d6eeaa8c22fc729c7a
+gk3boot.efi=99d9196fb3c44ef9b18a1f32abd258307c62b2180c81bef3b7cf28af60819f2e
+fastboot.img=bbbd376bf6db5bce61c2cbee73b4cdab49783a04e83825a884fd8e0311586280

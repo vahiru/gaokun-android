@@ -76,7 +76,7 @@ MOUNTED=1
 # 从目标槽位的直连BLS条目反推<machine-id>目录，避免与其他systemd-boot系统共用ESP时写错目录。
 # 仅匹配<32位小写十六进制>-android-<槽>.conf，排除无linux行的gk3boot/gk3prev EFI条目；
 # 直连条目必须恰好存在一个且linux行严格匹配/<MID>/android/slot_<槽>/Image，否则中止OTA。
-# 匹配规则与tools/gk3boot/efi/boot/gk3boot.c（direct_cb）及installer/backend/src/linux/apply.c（esp_pick_mid）保持一致。
+# 匹配规则与gk3boot仓库的efi/boot/gk3boot.c（direct_cb）及installer/backend/src/linux/apply.c（esp_pick_mid）保持一致。
 # $1=条目文件名（不含目录），$2=槽位字母；为直连条目时返回0。
 is_direct_entry() {
     _id=${1%-android-"$2".conf}
@@ -182,7 +182,7 @@ fi
 
 # 同步旧版安装器创建的救援条目options（<MID>-rescue.conf复用slot_a内核，<MID>-rescue-b.conf复用slot_b内核）：
 # 去除androidboot.*、init=*、firmware_class.path=*，追加loglevel=3 panic=10 gk3.squash=/gaokun3/rescue.squashfs
-# （与tools/gk3boot/test/postinstall/run.sh校验规则一致）。
+# （与device/huawei/gaokun3/tests/postinstall/run.sh校验规则一致）。
 # 仅处理linux行指向本槽Image且含gk3.squash=/gaokun3/rescue.squashfs的条目；若目标为b槽且缺少rescue-b条目则自动派生，
 # 同时将旧标题"(runs from RAM)"修正为"(slot <槽> kernel)"。本节失败仅记日志，不中止OTA。
 rescue_cmdline() {   # $1=Android cmdline
@@ -229,7 +229,7 @@ if [ -s "$DEST/cmdline.txt" ] && [ -f "$RA" ]; then
     done
 fi
 
-# 统一启动入口gk3boot.efi部署（详见tools/gk3boot/README.md），由persist.vendor.gaokun3.gk3boot控制（默认off）：
+# 统一启动入口gk3boot.efi部署（详见gk3boot仓库README.md），由persist.vendor.gaokun3.gk3boot控制（默认off）：
 # - off：删除所有gk3boot-android-*、gk3prev-android-*（含.staged）与gk3boot-tools.conf，回退至直连条目；
 #   EFI/gk3boot/<ver>/目录留待新槽boot_control HAL回收（postinstall运行于旧槽策略下，无vfat:dir rmdir权限）。
 # - observe/action：从新vendor的boot/gk3boot/同步gk3boot.efi及可选fastboot.img至EFI/gk3boot/<ver>/（.new->sync->cmp->mv）；
@@ -397,7 +397,7 @@ gk3_deploy() {
 }
 gk3_deploy
 
-# 将旧版安装器生成的loader.conf默认菜单等待时间由15秒调整为5秒（详见tools/gk3boot/README.md）；
+# 将旧版安装器生成的loader.conf默认菜单等待时间由15秒调整为5秒（详见gk3boot仓库README.md）；
 # 仅精确匹配"timeout 15"行，保留用户自定义配置。修改loader.conf仅影响PCR5（不触发BitLocker恢复），
 # 且仅需既有vfat:file权限；失败不中止OTA。
 LC="$MNT/loader/loader.conf"

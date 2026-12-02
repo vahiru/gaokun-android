@@ -1,5 +1,5 @@
 /*
- * 启动选项页（参见tools/gk3boot/README.md）。
+ * 启动选项页（参见gk3boot仓库README.md）。
  *
  * 各选项的显示条件由boot_control HAL（boot_control/Gk3Boot.cpp）开机后导出的属性决定：
  * - “重启到Windows”（vendor.gaokun3.bootentry.windows=1，ESP存在EFI/Microsoft/Boot/bootmgfw.efi）：

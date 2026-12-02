@@ -75,10 +75,10 @@ docker run --rm --privileged "${MOUNTS[@]}" -e PAYLOAD="$PAYLOAD" -e ALLOW_NO_IS
     O=/build/out; mkdir -p $O /build/boot
     # 仓库只读挂进来；构建脚本按自己所在目录找 overlay 与清单，所以拷一份可写的
     mkdir -p /build/installer/tools && cp -a /repo/installer/tools/build /build/installer/tools/
-    # gk3l 的源码（build-rootfs.sh 用 installer/backend/linux/build.sh 现编），连同它用的 libgk3core（tools/gk3boot/core）
-    mkdir -p /build/installer/backend /build/tools/gk3boot
+    # gk3l 的源码（build-rootfs.sh 用 installer/backend/linux/build.sh 现编），连同它用的 libgk3core
+    # （third_party/gk3boot/core，submodule）
+    mkdir -p /build/installer/backend
     cp -a /repo/installer/backend/src /repo/installer/backend/linux /repo/installer/backend/third_party /build/installer/backend/
-    cp -a /repo/tools/gk3boot/core /build/tools/gk3boot/
     # 体检核对 systemd-boot 与 e2fsprogs 用的版本：与 Windows 安装器带的相同（build-rootfs.sh 开头 SNAPSHOT 的说明）
     mkdir -p /build/installer/backend/sdboot /build/installer/backend/mke2fs
     cp /repo/installer/backend/sdboot/fetch.sh /build/installer/backend/sdboot/

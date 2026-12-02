@@ -93,6 +93,8 @@ jobs:
             echo "prerelease=no" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: true # libgk3core (installer/backend/third_party/gk3boot)
       - name: tag matches the installer version
         if: startsWith(github.ref, 'refs/tags/live-installer-v')
         run: |

@@ -58,7 +58,7 @@
 
 各工具、脚本与HAL子目录自带的`README.md`说明该模块的使用与测试方式：
 
-- 启动入口与Fastboot：[`tools/gk3boot/README.md`](../tools/gk3boot/README.md)、[`device/huawei/gaokun3/prebuilt-gk3boot/README.md`](../device/huawei/gaokun3/prebuilt-gk3boot/README.md)
+- 启动入口与Fastboot：[gk3boot仓库README](https://github.com/gaokun3-dev/gk3boot/blob/main/README.md)、[`device/huawei/gaokun3/prebuilt-gk3boot/README.md`](../device/huawei/gaokun3/prebuilt-gk3boot/README.md)
 - 安装器：[`installer/tools/README.md`](../installer/tools/README.md)、[`installer/live/README.md`](../installer/live/README.md)、[`installer/common/README.md`](../installer/common/README.md)、[`installer/windows/README.md`](../installer/windows/README.md)
 - 补丁队列：[`patches/README.md`](../patches/README.md)、[`patches/libcamera/README.md`](../patches/libcamera/README.md)、[`patches/bakasu/README.md`](../patches/bakasu/README.md)
 - 设备树HAL、音频后处理与内置配置：[`camera/README.md`](../device/huawei/gaokun3/camera/README.md)、[`fingerprint/README.md`](../device/huawei/gaokun3/fingerprint/README.md)、[`power/README.md`](../device/huawei/gaokun3/power/README.md)、[`sensors-hal/README.md`](../device/huawei/gaokun3/sensors-hal/README.md)、[`ssc/README.md`](../device/huawei/gaokun3/ssc/README.md)、[`micarray/README.md`](../device/huawei/gaokun3/micarray/README.md)、[`denoise/README.md`](../device/huawei/gaokun3/denoise/README.md)、[`speakerfx/README.md`](../device/huawei/gaokun3/speakerfx/README.md)、[`effects/README.md`](../device/huawei/gaokun3/effects/README.md)、[`wifi/regdb/README.md`](../device/huawei/gaokun3/wifi/regdb/README.md)

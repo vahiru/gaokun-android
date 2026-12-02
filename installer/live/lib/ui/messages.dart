@@ -103,7 +103,7 @@ String errText(L10n l, Gk3Record e) {
     'esp-umount' => l.errEspUmount(f('esp')),
     'verify-remount' => l.errVerifyRemount(f('dev')),
     'esp-verify' => l.errEspVerify(f('file')),
-    // 双系统（见 tools/gk3boot/README.md）
+    // 双系统（见 gk3boot 仓库 README.md）
     'default-os-no-windows' => l.errDefaultOsNoWindows,
     'esp-windows-hibernated' => l.errEspWindowsHibernated(f('part')),
     'bitlocker-key-unconfirmed' => l.errBitlockerKeyUnconfirmed,

@@ -41,7 +41,7 @@ say() { echo; echo "══ $*"; }
 ok()  { echo "   ✓ $*"; }
 
 # 启动项的内核参数：boot.img的cmdline去掉只给Android的（androidboot.*、init=、firmware_class.path=），
-# 加上LiveCD自己的。统一启动入口的执行端用的是同一条规则（tools/gk3boot/core/src/cmdline.c）
+# 加上LiveCD自己的。统一启动入口的执行端用的是同一条规则（gk3boot 仓库的 core/src/cmdline.c）
 live_cmdline() {
     local keep
     keep=$(printf '%s\n' "$1" | tr ' ' '\n' \

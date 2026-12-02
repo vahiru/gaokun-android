@@ -415,7 +415,7 @@ class Session extends ChangeNotifier {
     await computePlan();
   }
 
-  // ── 双系统（见 tools/gk3boot/README.md）──────────────────────────────────
+  // ── 双系统（见 gk3boot 仓库 README.md）──────────────────────────────────
   /// 这次装完是不是双系统：ESP 上有 Windows 的启动管理器，而且是装在它旁边 / 在它旁边重新安装
   bool get dual {
     final w = espInfo?.windows ?? false;

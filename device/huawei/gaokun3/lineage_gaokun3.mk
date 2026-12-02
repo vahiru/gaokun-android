@@ -55,7 +55,7 @@ PRODUCT_ADB_KEYS := device/huawei/gaokun3/adb_keys
 endif
 
 # 禁用vendor/lineage/config/common.mk默认编入recovery ramdisk的fastbootd：
-# 本机fastboot由gk3boot执行端承担（tools/gk3boot/README.md），避免上游fastbootd开放对任意by-name节点的擦写。
+# 本机fastboot由gk3boot执行端承担（gk3boot仓库README.md），避免上游fastbootd开放对任意by-name节点的擦写。
 # 须置于inherit common_full_tablet_wifionly.mk之前。
 TARGET_DISABLE_FASTBOOTD := true
 

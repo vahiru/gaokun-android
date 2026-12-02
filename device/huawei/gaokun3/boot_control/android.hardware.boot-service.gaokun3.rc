@@ -5,7 +5,7 @@ service vendor.boot-gaokun3 /vendor/bin/hw/android.hardware.boot-service.gaokun3
     user root
     group root
 
-# 统一启动入口（tools/gk3boot/README.md）：将sys.boot_completed中转为vendor属性，
+# 统一启动入口（gk3boot仓库README.md）：将sys.boot_completed中转为vendor属性，
 # 供boot_control HAL的开机完成线程等待（HAL无权直接读取boot_status_prop）。
 on property:sys.boot_completed=1
     setprop vendor.gaokun3.boot.done 1

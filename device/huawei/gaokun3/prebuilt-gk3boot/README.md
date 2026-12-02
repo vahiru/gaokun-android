@@ -1,31 +1,39 @@
 # 统一启动入口与执行端预置目录（`prebuilt-gk3boot/`）
 
-本目录通过`.gitignore`忽略所有二进制文件，仅将本说明文件纳入版本控制。统一启动入口（`gk3boot.efi`）与fastboot执行端（`fastboot.img`）的完整设计与实现规范见[`tools/gk3boot/README.md`](../../../../tools/gk3boot/README.md)。
+统一启动入口（`gk3boot.efi`）与fastboot执行端（`fastboot.img`）由[gk3boot仓库](https://github.com/gaokun3-dev/gk3boot)维护，完整设计与实现规范见该仓库的[README](https://github.com/gaokun3-dev/gk3boot/blob/main/README.md)。本目录只纳入本说明与钉住版本的`gk3boot.lock`，二进制文件由`.gitignore`忽略。
 
 ## 一、目录结构与文件要求
 
 ```text
-gk3boot.efi    tools/gk3boot/build/efi/gk3boot.efi（aarch64 UEFI PE镜像，约100 KB）
-version        单行文本：构建时的BOOT_VERSION（仅限[A-Za-z0-9._+-]，不超过64字符，且不可为"log"）
-fastboot.img   可选：执行端initramfs（gzip压缩cpio，2–4 MiB），来自tools/gk3boot/build/fastboot/fastboot.img
+gk3boot.lock   钉住的发布版本、其tag所指的提交，以及gk3boot.efi与fastboot.img的sha256（纳入版本控制）
+gk3boot.efi    aarch64 UEFI PE镜像（约100 KB），来自该版本的release
+fastboot.img   执行端initramfs（gzip压缩cpio，2–4 MiB），来自该版本的release
+version        单行文本：版本号（仅限[A-Za-z0-9._+-]，不超过64字符，且不可为"log"）
+commit         该版本构建所用的提交，来自release，用于核对（不打包）
 ```
 
-- **可选打包机制**：[`device.mk`](../device.mk)通过`wildcard`检查本目录。当`gk3boot.efi`与`version`同时存在时，安装至`/vendor/boot/gk3boot/{gk3boot.efi,version}`；若`fastboot.img`一并存在，则同步安装至`/vendor/boot/gk3boot/fastboot.img`。文件缺失时不影响ROM编译。
+- **可选打包机制**：[`device.mk`](../device.mk)通过`wildcard`检查本目录。当`gk3boot.efi`与`version`同时存在时，安装至`/vendor/boot/gk3boot/{gk3boot.efi,version}`；若`fastboot.img`一并存在，则同步安装至`/vendor/boot/gk3boot/fastboot.img`。文件缺失时不影响ROM编译；文件存在但`version`与`gk3boot.lock`不一致时停止构建。
 - **版本号约束（`version`）**：
-  - ESP上的部署目录命名为`EFI/gk3boot/<version>/`，`boot_control` HAL与OTA `postinstall`均依据`version`判断ESP上的启动入口是否已更新。
+  - ESP上的部署目录命名为`EFI/gk3boot/<version>/`，`boot_control` HAL与OTA `postinstall`均依据`version`判断ESP上的启动入口是否已更新（只比较是否相同）。
   - `version`内容必须与`gk3boot.efi`内部嵌入的版本串（`gk3boot-<version>`）完全一致，`scripts/sync-device-tree.sh`会在同步时提取二进制字符串进行比对。
-  - `fastboot.img`与`gk3boot.efi`共用同一个`version`，同步部署至同一`EFI/gk3boot/<version>/`目录并随版本轮换或回收。**只要更新了`gk3boot.efi`或`fastboot.img`中的任意一项（包括增删`fastboot.img`），都必须递增`version`**，以确保旧版本能正常保留至上一版回退槽（`gk3prev`）。
-  - 请勿放入带`.dirty`后缀（工作区存在未提交改动时构建）的产物。
+  - `fastboot.img`与`gk3boot.efi`共用同一个`version`，同步部署至同一`EFI/gk3boot/<version>/`目录并随版本轮换或回收。gk3boot的每个发布版本都有自己的版本号，旧版本能正常保留至上一版回退槽（`gk3prev`）。
 
-## 二、构建与更新步骤
-
-在能运行arm64容器的宿主机上执行（x86_64宿主须先注册qemu-user的binfmt）：
+## 二、获取与更新
 
 ```sh
-bash scripts/gk3boot/build-prebuilt.sh device/huawei/gaokun3/prebuilt-gk3boot
+python3 scripts/fetch-gk3boot.py           # 按gk3boot.lock下载并校验，写入version
+python3 scripts/fetch-gk3boot.py --check   # 只核对本目录现有的文件
 ```
 
-脚本先运行主机单测，再编出`gk3boot.efi`与`fastboot.img`并写好`version`；版本串按进入产物的源码最近一次改动所在的提交生成，源码不变时版本与产物都不变。详见[`tools/gk3boot/README.md`](../../../../tools/gk3boot/README.md) §7.3。
+脚本还核对`gk3boot.lock`的`commit`与[`manifests/local_manifest_gaokun3.xml`](../../../../manifests/local_manifest_gaokun3.xml)中`bootable/gk3boot`的`revision`、release中的`commit`三者相同：ROM中的`libgk3core`由该检出按源码编译，须与`gk3boot.efi`出自同一提交。
+
+更新到gk3boot的新版本时：
+
+1. 在gk3boot仓库推送tag `vX.Y.Z`，等待CI发布release（附带`commit`与`SHA256SUMS`）；
+2. 将`gk3boot.lock`的`version`、`commit`（该tag所指的提交）与两个sha256改为新版本的值，并把local manifest中`bootable/gk3boot`的`revision`改为同一提交；
+3. 运行`python3 scripts/fetch-gk3boot.py`；构建机上在`~/crdroid`中更新local manifest后运行`repo sync bootable/gk3boot`。
+
+安装器以submodule `installer/backend/third_party/gk3boot`引用gk3boot仓库，与这里分开更新。
 
 ## 三、ESP部署模式与条目格式
 

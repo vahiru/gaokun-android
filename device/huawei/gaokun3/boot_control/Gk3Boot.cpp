@@ -1,5 +1,5 @@
 /*
- * 统一启动入口（gk3boot.efi）的Android侧逻辑（详见tools/gk3boot/README.md）。
+ * 统一启动入口（gk3boot.efi）的Android侧逻辑（详见gk3boot仓库README.md）。
  *
  * 架构说明：
  *   本逻辑作为boot_control HAL的后台线程运行，复用HAL已具备的ESP挂载与misc读写权限
@@ -274,7 +274,7 @@ bool AllDigits(const std::string& s) {
     return !s.empty() && std::all_of(s.begin(), s.end(), [](char c) { return c >= '0' && c <= '9'; });
 }
 
-// 版本串需与tools/gk3boot/efi/Makefile的BOOT_VERSION字符集一致（[A-Za-z0-9._+-]，长度<=64），
+// 版本串需与gk3boot仓库efi/Makefile的BOOT_VERSION字符集一致（[A-Za-z0-9._+-]，长度<=64），
 // 且不可为log（EFI/gk3boot/log为入口日志目录）、.或..。
 bool ValidVersion(const std::string& v) {
     if (v.empty() || v.size() > 64 || v == "." || v == ".." || strcasecmp(v.c_str(), "log") == 0) return false;

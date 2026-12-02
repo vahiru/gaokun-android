@@ -322,7 +322,7 @@ class ConfirmPage extends StatelessWidget {
   }
 }
 
-/// 双系统的两件事（见 tools/gk3boot/README.md）：开机默认进哪个系统、BitLocker 恢复密钥。
+/// 双系统的两件事（见 gk3boot 仓库 README.md）：开机默认进哪个系统、BitLocker 恢复密钥。
 /// 默认系统用大字写清楚"冷开机进这里选的、之后在哪里改"（预选 Android，但以 Windows 为主的人要看得见）
 class DualOptions extends StatelessWidget {
   const DualOptions({super.key});

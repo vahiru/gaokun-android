@@ -9,7 +9,8 @@ set -eu
 out=$1
 cc=${2:-cc}
 here=$(cd "$(dirname "$0")/.." && pwd)
-core=$here/../../tools/gk3boot/core
+core=$here/third_party/gk3boot/core
+[ -f "$core/include/gk3core.h" ] || { echo "缺少 $core：先运行 git submodule update --init" >&2; exit 1; }
 flags=${GK3L_CFLAGS:--O2 -static}
 mkdir -p "$(dirname "$out")"
 tmp=$(mktemp -d)

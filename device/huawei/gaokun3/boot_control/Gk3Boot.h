@@ -1,6 +1,6 @@
 /*
  * 统一启动入口（gk3boot.efi）的Android侧线程与关机标记入口。
- * 设计详见tools/gk3boot/README.md，实现说明见Gk3Boot.cpp。
+ * 设计详见gk3boot仓库README.md，实现说明见Gk3Boot.cpp。
  *
  * Copyright 2026 The gaokun-android contributors
  * SPDX-License-Identifier: GPL-3.0-or-later

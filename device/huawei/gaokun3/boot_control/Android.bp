@@ -19,7 +19,7 @@
 //
 // Additional boot-completed and request workers (Gk3Boot.cpp) handle gk3boot
 // entry blessing, GK3 record maintenance in misc, event export, and entry
-// reconciliation (see tools/gk3boot/README.md).
+// reconciliation (see README.md in the gk3boot repository).
 //
 
 cc_binary {
@@ -48,7 +48,7 @@ cc_binary {
         "android.hardware.boot-V1-ndk",
         "libbase",
         "libboot_control",
-        // gk3boot核心决策与misc记录读写库（来源tools/gk3boot/core，构建前同步至gk3core/）。
+        // gk3boot核心决策与misc记录读写库（bootable/gk3boot/core，gk3boot仓库按local manifest检出）。
         "libgk3core",
     ],
 }

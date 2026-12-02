@@ -620,18 +620,23 @@ PRODUCT_PACKAGES += \
 PRODUCT_COPY_FILES += \
     $(LOCAL_PATH)/bin/gaokun3-ota-postinstall.sh:$(TARGET_COPY_OUT_VENDOR)/bin/gaokun3-ota-postinstall.sh
 
-# 统一EFI启动入口gk3boot.efi（tools/gk3boot/README.md）与可选fastboot执行端fastboot.img：
+# 统一EFI启动入口gk3boot.efi（gk3boot仓库，检出于bootable/gk3boot）与可选fastboot执行端fastboot.img：
 # 随vendor下发，由OTA postinstall与boot_control HAL（boot_control/Gk3Boot.cpp）部署至ESP的
-# EFI/gk3boot/<version>/。二进制不入版本库（见prebuilt-gk3boot/README.md），gk3boot.efi与version
-# 均存在时才打包安装；fastboot.img与gk3boot.efi共用同一version（更新任一文件须同步递增版本串）。
+# EFI/gk3boot/<version>/。二进制不入版本库，由scripts/fetch-gk3boot.py按prebuilt-gk3boot/gk3boot.lock
+# 从gk3boot的release下载（见prebuilt-gk3boot/README.md）；gk3boot.efi与version均存在时才打包安装。
 GAOKUN3_GK3BOOT_EFI := $(LOCAL_PATH)/prebuilt-gk3boot/gk3boot.efi
 GAOKUN3_GK3BOOT_VER := $(LOCAL_PATH)/prebuilt-gk3boot/version
 GAOKUN3_GK3BOOT_FB  := $(LOCAL_PATH)/prebuilt-gk3boot/fastboot.img
 ifneq ($(and $(wildcard $(GAOKUN3_GK3BOOT_EFI)),$(wildcard $(GAOKUN3_GK3BOOT_VER))),)
+# 本目录里的产物须是gk3boot.lock钉住的版本：与bootable/gk3boot编出的libgk3core出自同一提交。
+GAOKUN3_GK3BOOT_LOCK_VER := $(shell sed -n 's/^version=//p' $(LOCAL_PATH)/prebuilt-gk3boot/gk3boot.lock)
+ifneq ($(shell head -n 1 $(GAOKUN3_GK3BOOT_VER)),$(GAOKUN3_GK3BOOT_LOCK_VER))
+$(error $(GAOKUN3_GK3BOOT_VER) is not $(GAOKUN3_GK3BOOT_LOCK_VER) from prebuilt-gk3boot/gk3boot.lock: run scripts/fetch-gk3boot.py)
+endif
 # recovery放在boot里（BoardConfig.mk的BOARD_USES_RECOVERY_AS_BOOT）：认不得这种结构的gk3boot.efi不会加
 # androidboot.force_normal_boot=1，经它的每次正常启动都会进入recovery。二进制里没有这个参数名就停止构建。
 ifneq ($(shell grep -qaF androidboot.force_normal_boot $(GAOKUN3_GK3BOOT_EFI) && echo yes),yes)
-$(error $(GAOKUN3_GK3BOOT_EFI) predates recovery-as-boot (no androidboot.force_normal_boot): rebuild it from tools/gk3boot, see prebuilt-gk3boot/README.md)
+$(error $(GAOKUN3_GK3BOOT_EFI) predates recovery-as-boot (no androidboot.force_normal_boot): see prebuilt-gk3boot/README.md)
 endif
 PRODUCT_COPY_FILES += \
     $(GAOKUN3_GK3BOOT_EFI):$(TARGET_COPY_OUT_VENDOR)/boot/gk3boot/gk3boot.efi \

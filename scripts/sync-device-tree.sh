@@ -70,6 +70,13 @@ python3 -I "$REPO/scripts/fetch-fcitx5.py" --check >/dev/null ||
     python3 -I "$REPO/scripts/fetch-fcitx5.py" || [ "${GK3_ALLOW_NO_FCITX5:-0}" = 1 ] ||
     die "fcitx5-android 的 APK 取不到（见上）；确实不要它就设 GK3_ALLOW_NO_FCITX5=1"
 
+echo "═══ 0d. 统一启动入口 gk3boot（gk3boot.efi、fastboot.img、version）：没有或不符就从钉住的 release 取 ═══"
+# 版本与 sha256 钉在 prebuilt-gk3boot/gk3boot.lock，见 prebuilt-gk3boot/README.md。确实不要入口时设
+# GK3_ALLOW_NO_GK3BOOT=1（第 3c 步同一个开关）。
+python3 -I "$REPO/scripts/fetch-gk3boot.py" --check >/dev/null ||
+    python3 -I "$REPO/scripts/fetch-gk3boot.py" || [ "${GK3_ALLOW_NO_GK3BOOT:-0}" = 1 ] ||
+    die "gk3boot 的产物取不到（见上）；确实不要入口就设 GK3_ALLOW_NO_GK3BOOT=1"
+
 echo "═══ 1. 同步受版本控制的部分（--delete 但排除四样不入库的构建输入）═══"
 # ★ 被排除的目录里的 README.md 受版本控制（第 4 步要逐字节对照），必须先 --include 放行 ——
 #   rsync 取第一条匹配的规则。2026-09-26 踩到：firmware/README.md 09-24 改过，而
@@ -77,16 +84,18 @@ echo "═══ 1. 同步受版本控制的部分（--delete 但排除四样不�
 rsync -a --delete \
       --exclude '._*' --exclude '.DS_Store' \
       --include 'firmware/README.md' --include 'hexagonrpcd-root/README.md' --include 'prebuilt-boot/README.md' \
-      --include 'prebuilt-gk3boot/README.md' --include 'effects/prebuilt/README.md' --include 'micarray/prebuilt/README.md' \
+      --include 'prebuilt-gk3boot/README.md' --include 'prebuilt-gk3boot/gk3boot.lock' \
+      --include 'effects/prebuilt/README.md' --include 'micarray/prebuilt/README.md' \
       --exclude 'adb_keys' --exclude 'firmware/**' --exclude 'hexagonrpcd-root/**' --exclude 'prebuilt-boot/**' \
       --exclude 'prebuilt-gk3boot/**' \
       --exclude 'effects/prebuilt/**' \
       --exclude 'micarray/prebuilt/**' \
       --exclude 'denoise/prebuilt/**' \
-      --exclude '/gk3core/' \
       --exclude 'prebuilt-apps/fcitx5/*.apk' \
       -e "$SSH" "$SRC/" "$DST/"
-ok "device/ 已同步（不动 adb_keys / firmware / hexagonrpcd-root / prebuilt-boot / prebuilt-gk3boot / effects/prebuilt / micarray/prebuilt / denoise/prebuilt / gk3core / fcitx5 APK）"
+ok "device/ 已同步（不动 adb_keys / firmware / hexagonrpcd-root / prebuilt-boot / prebuilt-gk3boot / effects/prebuilt / micarray/prebuilt / denoise/prebuilt / fcitx5 APK）"
+# 2026-12-02 起 libgk3core 由 bootable/gk3boot 提供（第 3 步核对）：设备树里过去从 tools/gk3boot/core 拷来的
+#   gk3core/ 不再排除，上面的 --delete 会删掉它，否则 Soong 会报 libgk3core 重复定义。
 # fcitx5 APK 不入库（.gitignore）。2026-10-25 踩到：从一个新 worktree 同步时，本机没有这个 APK，
 #   上面的 --delete 把构建机上那份删了（第 3b2 步才发现）。所以它也排除在 --delete 之外，本机有就单独补过去。
 if [ -f "$SRC/prebuilt-apps/fcitx5/fcitx5-android-arm64-v8a.apk" ]; then
@@ -106,42 +115,30 @@ echo "═══ 2b2. denoise/prebuilt（麦克风降噪服务要的高通文件�
 rsync -a --delete --checksum --exclude '._*' --exclude '.DS_Store' -e "$SSH" "$SRC/denoise/prebuilt/" "$DST/denoise/prebuilt/"
 ok "denoise/prebuilt 已同步"
 
-echo "═══ 2c. libgk3core（tools/gk3boot/core）→ 构建机的 device/huawei/gaokun3/gk3core ═══"
-# ★ 2026-10-05（统一启动入口 S9）：boot_control HAL 链接 libgk3core（读写 misc 的 GK3 记录），而它的源码与
-#   Android.bp 在本仓的 tools/gk3boot/core/ —— 构建机的 crDroid 树里没有 tools/，Soong 看不见。
-#   所以整目录拷进设备树的 gk3core/（本仓 checkout 里【没有】这个目录，第 1 步也把它排除在 --delete 之外）。
-#   这里用 --delete：gk3core/ 在构建机上只是 tools/gk3boot/core 的镜像，删掉的源文件也要跟着删。
-CORE=$REPO/tools/gk3boot/core
-[ -f "$CORE/Android.bp" ] && [ -f "$CORE/include/gk3core.h" ] || die "$CORE 不全（缺 Android.bp 或 include/gk3core.h）"
-rsync -a --delete --exclude '._*' --exclude '.DS_Store' -e "$SSH" "$CORE/" "$DST/gk3core/"
-CL=$(cd "$CORE" && find . -type f ! -name '._*' ! -name .DS_Store | LC_ALL=C sort | xargs md5 -r | awk '{print $1"  "$2}')
-CR=$($SSH "vahiru@$HOST" 'cd ~/crdroid/device/huawei/gaokun3/gk3core && find . -type f | LC_ALL=C sort | xargs md5sum')
-[ "$CL" = "$CR" ] || { echo "本机："; echo "$CL"; echo "构建机："; echo "$CR"; die "构建机的 gk3core/ ≠ tools/gk3boot/core/"; }
-ok "gk3core/ 与 tools/gk3boot/core/ 逐字节一致（$(echo "$CL" | wc -l | tr -d ' ') 个文件）"
-
-echo "═══ 2d. prebuilt-gk3boot（统一启动入口 gk3boot.efi + version [+ 执行端 fastboot.img]）单独同步，【不带 --delete】═══"
-# ★ 2026-10-05（S9）：与 prebuilt-boot 同一个规矩 —— 二进制不入库，本机有就带过去，没有就保留构建机上的那份；
-#   device.mk 对它用 wildcard（缺了构建照样通过、ROM 里只是没有入口 = 又一种"静默消失"）⇒ 第 3c 步断言。
-#   执行端 fastboot.img 在同一个目录里，整目录 rsync 一并带过去（不带 --delete：本机这次没放它时，构建机上
-#   旧的那份会留着 —— 第 3c 步把它的 sha256 打出来，与 version 对不上的旧执行端要人看一眼）。
-if [ -f "$SRC/prebuilt-gk3boot/gk3boot.efi" ]; then
-    rsync -a --exclude '._*' --exclude '.DS_Store' -e "$SSH" "$SRC/prebuilt-gk3boot/" "$DST/prebuilt-gk3boot/"
-    ok "prebuilt-gk3boot 已同步（版本 $(cat "$SRC/prebuilt-gk3boot/version" 2>/dev/null || echo '<缺 version>')，sha256 $(shasum -a 256 "$SRC/prebuilt-gk3boot/gk3boot.efi" | cut -c1-16)，执行端 $( [ -f "$SRC/prebuilt-gk3boot/fastboot.img" ] && shasum -a 256 "$SRC/prebuilt-gk3boot/fastboot.img" | cut -c1-16 || echo '本机没有')）"
+echo "═══ 2c. prebuilt-gk3boot（gk3boot.efi、fastboot.img、version）单独同步 ═══"
+# 第 0d 步按 gk3boot.lock 核对过本机这份；--checksum 不信大小和时间。本机没有时（GK3_ALLOW_NO_GK3BOOT=1）
+#   保留构建机上的那份，由第 3c 步断言。
+if python3 -I "$REPO/scripts/fetch-gk3boot.py" --check >/dev/null 2>&1; then
+    rsync -a --checksum -e "$SSH" "$SRC/prebuilt-gk3boot/gk3boot.efi" "$SRC/prebuilt-gk3boot/fastboot.img" \
+        "$SRC/prebuilt-gk3boot/version" "$DST/prebuilt-gk3boot/"
+    ok "prebuilt-gk3boot 已同步（版本 $(cat "$SRC/prebuilt-gk3boot/version")）"
 else
-    echo "· 本机没有 prebuilt-gk3boot/gk3boot.efi，保留构建机上的那份（若有）"
+    echo "· 本机没有 gk3boot.lock 钉住的 prebuilt-gk3boot，保留构建机上的那份（若有）"
 fi
 
-echo "═══ 3. 断言：构建机上的 vendor 仓库在钉住的提交上，不入库的构建输入都在 ═══"
-VENDOR_REV=$(python3 -I -c 'import sys, xml.etree.ElementTree as E
+echo "═══ 3. 断言：构建机上的 vendor 仓库与 gk3boot 在钉住的提交上，不入库的构建输入都在 ═══"
+for proj in vendor/huawei/gaokun3 bootable/gk3boot; do
+    rev=$(python3 -I -c 'import sys, xml.etree.ElementTree as E
 for p in E.parse(sys.argv[1]).getroot().iter("project"):
-    if p.get("path") == "vendor/huawei/gaokun3": print(p.get("revision"))' "$REPO/manifests/local_manifest_gaokun3.xml")
-[ -n "$VENDOR_REV" ] || die "manifests/local_manifest_gaokun3.xml 里没有 vendor/huawei/gaokun3"
-got=$($SSH "vahiru@$HOST" 'git -C ~/crdroid/vendor/huawei/gaokun3 rev-parse HEAD 2>/dev/null' || true)
-[ "$got" = "$VENDOR_REV" ] ||
-    die "构建机上的 vendor/huawei/gaokun3 在 ${got:-（不存在）}，manifest 钉住的是 $VENDOR_REV —— 在构建机的 ~/crdroid 里更新 local manifest 后 repo sync vendor/huawei/gaokun3"
-dirty=$($SSH "vahiru@$HOST" 'git -C ~/crdroid/vendor/huawei/gaokun3 status --porcelain 2>&1' || true)
-[ -z "$dirty" ] || { echo "$dirty" | head -10; die "构建机上的 vendor/huawei/gaokun3 有改动或多出的文件（见上）—— 在构建机上检查后恢复到钉住的提交（该仓库的内容都可重新生成，见 docs/dev/vendor-repo.md）"; }
-ok "vendor/huawei/gaokun3 在钉住的提交上（${VENDOR_REV:0:12}），没有改动"
+    if p.get("path") == sys.argv[2]: print(p.get("revision"))' "$REPO/manifests/local_manifest_gaokun3.xml" "$proj")
+    [ -n "$rev" ] || die "manifests/local_manifest_gaokun3.xml 里没有 $proj"
+    got=$($SSH "vahiru@$HOST" "git -C ~/crdroid/$proj rev-parse HEAD 2>/dev/null" || true)
+    [ "$got" = "$rev" ] ||
+        die "构建机上的 $proj 在 ${got:-（不存在）}，manifest 钉住的是 $rev —— 在构建机的 ~/crdroid 里更新 local manifest 后 repo sync $proj"
+    dirty=$($SSH "vahiru@$HOST" "git -C ~/crdroid/$proj status --porcelain 2>&1" || true)
+    [ -z "$dirty" ] || { echo "$dirty" | head -10; die "构建机上的 $proj 有改动或多出的文件（见上）—— 在构建机上检查后恢复到钉住的提交"; }
+    ok "$proj 在钉住的提交上（${rev:0:12}），没有改动"
+done
 # adb_keys 的下限：开发构建要 >500 字节（一把 RSA 公钥约 720），发布构建不要求（0）。
 if [ "${GAOKUN3_DEV_BUILD:-}" = 1 ]; then AK_MIN=500; AK_WHAT="adb_keys（开发构建）"
 else AK_MIN=-1; AK_WHAT="adb_keys 不要求（发布构建；开发构建设 GAOKUN3_DEV_BUILD=1 再跑）"; fi
@@ -214,6 +211,9 @@ else
     [ "${#GV}" -le 64 ] || die "prebuilt-gk3boot/version 太长（${#GV} > 64）"
     case "$GV" in *.dirty*) die "prebuilt-gk3boot/version 带 .dirty（${GV}）—— 那一版对不上任何提交，别发" ;; esac
     [ "$GE" = "gk3boot-$GV " ] || die "prebuilt-gk3boot：version='$GV'，二进制里嵌的是 '${GE% }' —— 换了二进制没换版本串？"
+    LOCK=$SRC/prebuilt-gk3boot/gk3boot.lock
+    [ "$GV" = "$(sed -n 's/^version=//p' "$LOCK")" ] && [ "$GS" = "$(sed -n 's/^gk3boot.efi=//p' "$LOCK")" ] ||
+        die "构建机上的 gk3boot.efi（版本 $GV）不是 gk3boot.lock 钉住的那一份 —— 运行 scripts/fetch-gk3boot.py 后重新同步"
     ok "gk3boot.efi 在：版本 ${GV}（与二进制一致），sha256 $GS"
     # 执行端 fastboot.img（可选）：在就必须是 gzip、≤ 4 MiB（设计稿 §4.1 的预算）、gzip -t 通过；不在只打一行。
     #   它没有自己的版本串 —— 与 gk3boot.efi 共用 version，换了它也要换 version（prebuilt-gk3boot/README.md）。
@@ -228,6 +228,8 @@ else
         [ "$FBM" = 1f8b ] || die "prebuilt-gk3boot/fastboot.img 不是 gzip（开头 ${FBM}）—— 放错文件了？见 prebuilt-gk3boot/README.md"
         [ "$FBS" -le 4194304 ] || die "prebuilt-gk3boot/fastboot.img ${FBS} 字节，超过 4 MiB 预算（ESP 上要容得下三版，设计稿 §4.1）"
         [ "$FBT" = ok ] || die "prebuilt-gk3boot/fastboot.img 没过 gzip -t —— 截断了？（传输完要核字节数与 sha256）"
+        [ "$FBH" = "$(sed -n 's/^fastboot.img=//p' "$LOCK")" ] ||
+            die "构建机上的 fastboot.img 不是 gk3boot.lock 钉住的那一份 —— 运行 scripts/fetch-gk3boot.py 后重新同步"
         ok "fastboot.img 在：${FBS} 字节，gzip -t 通过，sha256 ${FBH}（与 gk3boot.efi 同属版本 ${GV}）"
     fi
 fi

@@ -11,14 +11,16 @@
 #                    与 simg2img 的结果对拍）
 #
 # Windows 版用 llvm-mingw 在 Linux 上交叉编译（github.com/mstorsjo/llvm-mingw），LLVM_MINGW 指向解包目录。
-# libgk3core（tools/gk3boot/core）按源码编进来：GPT、CRC32、boot.img、misc 的盘上格式只在那里有一份。
+# libgk3core（third_party/gk3boot/core，gk3boot 仓库的 submodule）按源码编进来：GPT、CRC32、boot.img、misc 的
+# 盘上格式只在那里有一份。克隆后先运行 git submodule update --init。
 # zstd 只取解码部分（third_party/zstd，见 zstd_dec.c 文件头），第三方代码不加 -Werror。
 
 LLVM_MINGW ?= $(HOME)/opt/llvm-mingw-20261104-ucrt-ubuntu-22.04-x86_64
 HOSTCC     ?= clang
 B          := build
 
-CORE      := ../../tools/gk3boot/core
+CORE      := third_party/gk3boot/core
+$(if $(wildcard $(CORE)/include/gk3core.h),,$(error 缺少 $(CORE)：先运行 git submodule update --init))
 CORE_SRC  := $(wildcard $(CORE)/src/*.c)
 PORTABLE  := $(wildcard src/*.c)
 WIN_SRC   := $(wildcard src/win/*.c)

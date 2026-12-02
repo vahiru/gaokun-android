@@ -25,7 +25,7 @@ TARGET_NO_BOOTLOADER := true
 # 正常启动用的文件在first_stage_ramdisk/。first stage init见到androidboot.force_normal_boot=1才切进该目录
 # 启动Android，否则进入recovery。按AOSP的约定该参数不写进BOARD_KERNEL_CMDLINE，由引导程序添加：
 # gk3boot.efi与各处写直连启动项的程序（OTA postinstall、gk3-fastbootd、安装器）检查ramdisk后添加，
-# gk3boot.efi对boot-recovery、清除数据与RescueParty的请求不加该参数（tools/gk3boot/README.md §2.4）。
+# gk3boot.efi对boot-recovery、清除数据与RescueParty的请求不加该参数（gk3boot仓库README.md §2.4）。
 BOARD_USES_RECOVERY_AS_BOOT := true
 TARGET_NO_RECOVERY   := false
 # 复用主fstab，避免维护双份配置发生漂移。

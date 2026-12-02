@@ -32,10 +32,11 @@ device/huawei/gaokun3/adb_keys
 device/huawei/gaokun3/prebuilt-boot/**
 !device/huawei/gaokun3/prebuilt-boot/README.md
 
-# 统一启动入口 gk3boot.efi 的预编译产物（tools/gk3boot/ 编出来、随 vendor 下发，S9）。同上：二进制不入库，
-# 整目录忽略 + 只放行 README.md；构建机上由 sync-device-tree.sh 同步并断言。
+# 统一启动入口 gk3boot.efi 与执行端 fastboot.img（gk3boot 仓库的 release、随 vendor 下发）。二进制不入库，
+# 整目录忽略，只放行 README.md 与钉住版本的 gk3boot.lock；由 scripts/fetch-gk3boot.py 下载。
 device/huawei/gaokun3/prebuilt-gk3boot/**
 !device/huawei/gaokun3/prebuilt-gk3boot/README.md
+!device/huawei/gaokun3/prebuilt-gk3boot/gk3boot.lock
 
 # 麦克风降噪服务要的高通文件（QNN运行库、头文件、CDSP外壳），构建时由scripts/fetch-denoise-blobs.py获取，
 # 见device/huawei/gaokun3/denoise/prebuilt/README.md。

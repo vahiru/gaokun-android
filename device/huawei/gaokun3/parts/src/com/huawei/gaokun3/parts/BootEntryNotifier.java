@@ -1,5 +1,5 @@
 /*
- * 统一启动入口（gk3boot.efi）状态通知（参见tools/gk3boot/README.md）。
+ * 统一启动入口（gk3boot.efi）状态通知（参见gk3boot仓库README.md）。
  *
  * 读取boot_control HAL（boot_control/Gk3Boot.cpp）在开机完成后导出的vendor.gaokun3.bootentry.*
  * 属性（vendor_gaokun3_prop，sepolicy允许system_app读取）：

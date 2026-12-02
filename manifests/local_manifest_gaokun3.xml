@@ -100,4 +100,12 @@
   -->
   <project path="vendor/huawei/gaokun3" name="gaokun3-dev/android_vendor_huawei_gaokun3"
            remote="github" revision="19cc287bd10865314bcd416ace56ed8c86686f60" />
+  <!--
+    bootable/gk3boot —— 统一启动入口gk3boot。ROM从这里按源码编libgk3core（core/Android.bp，
+    boot_control HAL与gaokun3-bootimg-extract静态链接）；gk3boot.efi与fastboot.img取自同一版本的
+    release，由device/huawei/gaokun3/prebuilt-gk3boot/gk3boot.lock钉住。revision钉在该版本tag
+    所指的提交上，须与gk3boot.lock的commit相同（scripts/fetch-gk3boot.py与sync-device-tree.sh核对）。
+  -->
+  <project path="bootable/gk3boot" name="gaokun3-dev/gk3boot"
+           remote="github" revision="21450afeb164a0e0d7bba0d6eeaa8c22fc729c7a" />
 </manifest>

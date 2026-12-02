@@ -621,7 +621,7 @@ void main() {
     expect(rec.last('save-logs'), isNull);
   });
 
-  // ── 双系统专项（见 tools/gk3boot/README.md）──────────────────────────────────────────────
+  // ── 双系统专项（见 gk3boot 仓库 README.md）──────────────────────────────────────────────
   /// U 盘双系统一路走到确认页（windows-free，或 overrides 换掉 esp-info）
   Future<Rec> toConfirm(WidgetTester t, {String scenario = 'windows-free', Map<String, String> overrides = const {}}) async {
     final rec = await pumpApp(t, scenario, overrides: overrides);
