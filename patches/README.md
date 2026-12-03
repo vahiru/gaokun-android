@@ -6,7 +6,7 @@ Linux内核的补丁队列不在本仓库，而在[gaokun3-dev/linux-patches](ht
 
 libcamera同样不在本仓库：[gaokun3-dev/libcamera](https://github.com/gaokun3-dev/libcamera)是上游libcamera加上本项目的提交与Soong构建文件的分支，由local manifest钉在`external/libcamera`。分支与提交的组织见[`docs/dev/camera.md`](../docs/dev/camera.md)。
 
-Mesa同样不在本仓库：[gaokun3-dev/mesa](https://github.com/gaokun3-dev/mesa)是AOSP `external/mesa3d`加上本项目的提交、meson2hermetic配置与生成的`Android.bp`的分支，由local manifest钉在`external/mesa3d`。分支与提交的组织见[`docs/dev/mesa-a17.md`](../docs/dev/mesa-a17.md)。
+Mesa同样不在本仓库：[gaokun3-dev/mesa](https://github.com/gaokun3-dev/mesa)是上游Mesa加上本项目的提交、meson2hermetic配置与生成的`Android.bp`的分支，由local manifest钉在`external/mesa3d`。分支与提交的组织见[`docs/dev/mesa-a17.md`](../docs/dev/mesa-a17.md)。
 
 ## 目录结构与消费者
 
