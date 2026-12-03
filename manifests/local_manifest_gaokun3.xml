@@ -12,9 +12,6 @@
   （⬜ 以下清单是 16.0 时核的，17.0 上要用 `repo manifest -o -` 重新核一遍）：
       device/generic/goldfish        LineageOS/android_device_generic_goldfish
                                     （WiFi HAL 用它的 libwifi-hal-emu）
-      external/mesa3d               platform/external/mesa3d @ android-17.0.0_r1
-                                    （VERSION = 26.1.0-devel；A17 起在它上面重新生成 turnip，
-                                     不再铺 26.0.3 归档，见 docs/dev/mesa-a17.md）
       external/minigbm              platform/external/minigbm
       external/drm_hwcomposer       platform/external/drm_hwcomposer
       external/deqp-deps/glslang    platform/external/deqp-deps/glslang
@@ -99,7 +96,7 @@
     repo sync之后运行scripts/prepare-tree.sh（docs/BUILDING.zh-CN.md）。
   -->
   <project path="device/huawei/gaokun3" name="gaokun3-dev/android_device_huawei_gaokun3"
-           remote="github" revision="739f46222124fd76421e540ecaac21e1ad28cfd5" />
+           remote="github" revision="36b20f4ac6158a0646b8a1d8ff72996491fd2129" />
   <!--
     vendor/huawei/gaokun3 —— 二进制文件（固件、传感器配置、Histen 引擎、麦克风阵列系数、降噪模型）。
     由 device/huawei/gaokun3/extract-files.py 按 proprietary-files.txt 生成，device.mk 继承其中的
@@ -124,4 +121,13 @@
   <remove-project name="platform/external/libcamera" />
   <project path="external/libcamera" name="gaokun3-dev/libcamera"
            remote="github" revision="26fed086ec354e01b94c8758586594bdeef18403" />
+  <!--
+    external/mesa3d —— 换成gaokun3-dev/mesa：AOSP的Mesa（android-17.0.0_r1）加上Turnip的修正与上游回移、
+    meson2hermetic配置与生成好的Android.bp（AOSP自带的那份不含freedreno）。设备树的vulkan.freedreno
+    由它构建。分支与提交的组织见docs/dev/mesa-a17.md。revision钉在提交上。
+    该路径原先是AOSP的项目，已有的源码树第一次同步时须加上repo sync的force-sync选项（见docs/BUILDING.zh-CN.md）。
+  -->
+  <remove-project name="platform/external/mesa3d" />
+  <project path="external/mesa3d" name="gaokun3-dev/mesa"
+           remote="github" revision="d03c415b9f4e1ab34145d8a9557b5289019e4871" />
 </manifest>

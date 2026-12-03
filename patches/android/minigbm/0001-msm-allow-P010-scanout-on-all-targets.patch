@@ -6,13 +6,13 @@ in SC7280 builds. On SC8280XP, 10-bit video in a SurfaceView fails with
 "Unsupported combination" (P010 with HW_COMPOSER usage): the decoder
 gets no output buffers and reports no error.
 
-Drop the #ifdef. This needs a GPU driver that can sample P010
-(patches/mesa/0002): RenderEngine aborts on a P010 buffer it cannot
-sample, and on the Huawei MateBook E Go video layers are rotated by the
-GPU, so they always reach it.
+Drop the #ifdef. This needs a GPU driver that can sample P010 (the
+P010 commit in gaokun3-dev/mesa): RenderEngine aborts on a P010 buffer
+it cannot sample, and on the Huawei MateBook E Go video layers are
+rotated by the GPU, so they always reach it.
 
 Origin: local
-Upstream-Status: Inappropriate [needs P010 sampling in the GPU driver, patches/mesa/0002]
+Upstream-Status: Inappropriate [needs P010 sampling in the GPU driver]
 ---
  msm.c | 2 --
  1 file changed, 2 deletions(-)

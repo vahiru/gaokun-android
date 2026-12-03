@@ -4,11 +4,12 @@
 #   bash <本仓库>/scripts/prepare-tree.sh <源码树>
 #
 # 前提：已按docs/BUILDING.zh-CN.md执行repo init，将manifests/local_manifest_gaokun3.xml复制到
-# <源码树>/.repo/local_manifests/并执行repo sync。设备树（device/huawei/gaokun3）、vendor仓库、gk3boot
-# 与libcamera（external/libcamera）均由local manifest按提交钉住，由repo同步，不从本仓库复制。
+# <源码树>/.repo/local_manifests/并执行repo sync。设备树（device/huawei/gaokun3）、vendor仓库、gk3boot、
+# libcamera（external/libcamera）与Mesa（external/mesa3d）均由local manifest按提交钉住，由repo同步，
+# 不从本仓库复制。
 #
 # 步骤：
-#   1. 源码树中的local manifest与本仓库的相同；设备树、vendor仓库、gk3boot与libcamera在钉住的提交上，
+#   1. 源码树中的local manifest与本仓库的相同；设备树、vendor仓库、gk3boot、libcamera与Mesa在钉住的提交上，
 #      且没有改动或多出的文件（已忽略的构建输入除外）。其余项目由repo sync与第5步的crdroid-tree-fixes.py
 #      负责。
 #   2. 不由本脚本获取的构建输入：
@@ -20,7 +21,6 @@
 #   4. 获取并校验不纳入版本控制的构建输入：统一启动入口（fetch-gk3boot.py，另核对version与二进制中
 #      嵌入的版本串）、fcitx5-android（fetch-fcitx5.py）、降噪服务所需的高通文件（fetch-denoise-blobs.py）。
 #   5. 应用patches/android/下的补丁（crdroid-tree-fixes.py）。
-#   6. 重新生成Mesa的Android.bp（mesa-a17/regen.sh）。
 #
 # 内核不在这里编译，见docs/BUILDING.zh-CN.md。运行期间不要同时构建：crdroid-tree-fixes.py会把被修补的
 # 项目恢复到清单版本后重新应用补丁。
@@ -49,7 +49,7 @@ cmp -s "$MAN" "$T/.repo/local_manifests/local_manifest_gaokun3.xml" ||
     die "$T/.repo/local_manifests/local_manifest_gaokun3.xml与本仓库的manifests/local_manifest_gaokun3.xml不同：复制后执行repo sync"
 # 只核对本项目自己的仓库。其余按提交钉住的项目（如external/hexagonrpc）由crdroid-tree-fixes.py修补：
 # repo sync因这些改动无法检出时，第5步会把它们恢复到清单版本，这里不能先拦下。
-for path in device/huawei/gaokun3 vendor/huawei/gaokun3 bootable/gk3boot external/libcamera; do
+for path in device/huawei/gaokun3 vendor/huawei/gaokun3 bootable/gk3boot external/libcamera external/mesa3d; do
     rev=$(python3 -I - "$MAN" "$path" <<'PY'
 import sys, xml.etree.ElementTree as ET
 for p in ET.parse(sys.argv[1]).getroot().iter("project"):
@@ -127,10 +127,6 @@ ok "统一启动入口 $v、fcitx5-android与降噪服务所需的文件均已�
 
 echo "═══ 5. patches/android/下的补丁 ═══"
 python3 "$G/scripts/crdroid-tree-fixes.py" "$T" || die "应用patches/android/下的补丁失败（见上）"
-
-echo "═══ 6. Mesa ═══"
-bash "$G/scripts/mesa-a17/regen.sh" "$T/external/mesa3d" --allow-crdroid-tree --tree "$T" ||
-    die "重新生成Mesa的Android.bp失败（见上）"
 
 echo
 if [ "$KERNEL" = 1 ]; then

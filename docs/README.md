@@ -33,7 +33,7 @@
 | [dev/hardware.md](dev/hardware.md) | 硬件清单与平台基线：SoC/外设拓扑、BIOS 2.16引脚警告、DRM/DSI显示、USB控制器分工、专有固件清单与`efi_pstore`崩溃日志机制 |
 | [dev/android-bringup.md](dev/android-bringup.md) | Android系统移植总览：UEFI双阶段启动链路、必选内核Kconfig项、温控/电源/导航栏HAL、桌面模式、Wi-Fi 6E与蓝牙集成、SELinux策略与内置`BakaSU` |
 | [dev/gpu-turnip.md](dev/gpu-turnip.md) | Adreno 690 GPU加速架构：Turnip + ANGLE + DPU图形栈、`VkNativeBufferANDROID`延迟绑定修复、GPU SMMU中断与带宽投票修复、GPU抢占、游戏/应用专项修复及P010零拷贝合成 |
-| [dev/mesa-a17.md](dev/mesa-a17.md) | Android 17上的Mesa 26.1 Turnip构建管线（`meson2hermetic`与`scripts/mesa-a17/`） |
+| [dev/mesa-a17.md](dev/mesa-a17.md) | Android 17上的Mesa 26.1 Turnip构建管线（`meson2hermetic`与gaokun3-dev/mesa） |
 | [dev/audio-video.md](dev/audio-video.md) | 音频与硬件视频编解码：Audioreach/SoundWire拓扑、扬声器增益与防爆音、有线耳机插拔检测、内置麦克风录音、低延迟音频播放、蓝牙耳机通话（HFP软件数据通路）及`qcom-iris`视频硬件编解码 |
 | [dev/camera.md](dev/camera.md) | 相机子系统：前后摄（Hi-846、S5K4H7 / OV13B10、S5K3L6）与闪光灯供电拓扑、`titan_top_gdsc`电源域死锁修复、`libcamera` `qcom-ife`硬件ISP管线及自研AIDL Camera HAL |
 
