@@ -9,8 +9,6 @@
 | `gen-ov13b10-ccm.py` | 从Windows驱动调校文件`com.qti.tuned.ofilm_ov13b10.bin`生成后摄调校的AWB与CCM数据 |
 | `gen-hi846-ccm.py` | 结合Windows驱动调校文件`com.qti.tuned.hlt_hi846.bin`与实测白点生成前摄调校的AWB与CCM数据 |
 | `gen-s5k4h7-ccm.py` | 从Windows驱动调校文件`com.qti.tuned.xinli_s5k4h7.bin`与`com.qti.tuned.lijing_s5k3l6.bin`生成S5K4H7前摄与S5K3L6后摄调校的AWB与CCM数据 |
-| `gen-libcamera-sources.sh` | 通过meson生成`patches/libcamera/libcamera-Android.bp`所需的`generated/`源码与头文件 |
-| `setup-libcamera-tree.sh` | 用上游`libcamera`替换crDroid树中的`external/libcamera`、应用`patches/libcamera/`补丁并生成构建文件（详见[`patches/libcamera/README.md`](../../patches/libcamera/README.md)） |
 
 编译C诊断工具：`bash scripts/camera/build.sh <内核源码树路径>`（生成静态链接二进制，`adb push`至`/data/local/tmp/`以root运行）。
 
@@ -35,7 +33,7 @@ msm_vfe0_rdi0:1 -> msm_vfe0_video0   [固定连接] => /dev/videoN
 
 ## 三、AWB与CCM数据生成
 
-`gen-ov13b10-ccm.py`与`gen-hi846-ccm.py`输出的是软件ISP格式的完整调校文件（最早给软件ISP用）。硬件ISP（qcom-ife）的调校文件[`../../device/huawei/gaokun3/camera/ipa-data/qcom-ife/`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/tree/lineage-24.0/camera/ipa-data/qcom-ife)原样采用其中的`Awb`与`Ccm`两段；该目录须与`patches/libcamera`里`src/ipa/qcom-ife/data/`的同名文件一致。
+`gen-ov13b10-ccm.py`与`gen-hi846-ccm.py`输出的是软件ISP格式的完整调校文件（最早给软件ISP用）。硬件ISP（qcom-ife）的调校文件[`../../device/huawei/gaokun3/camera/ipa-data/qcom-ife/`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/tree/lineage-24.0/camera/ipa-data/qcom-ife)原样采用其中的`Awb`与`Ccm`两段；该目录须与[gaokun3-dev/libcamera](https://github.com/gaokun3-dev/libcamera)中`src/ipa/qcom-ife/data/`的同名文件一致。
 
 ### 后摄（`ov13b10`）：`gen-ov13b10-ccm.py`
 

@@ -4,6 +4,8 @@
 
 Linux内核的补丁队列不在本仓库，而在[gaokun3-dev/linux-patches](https://github.com/gaokun3-dev/linux-patches)：其CI把队列重放到基线上，发布到[gaokun3-dev/linux](https://github.com/gaokun3-dev/linux)。本仓库在[`scripts/kernel-source.conf`](../scripts/kernel-source.conf)中固定所用的内核树标签与配置脚本，由[`scripts/kernel-prepare.sh`](../scripts/kernel-prepare.sh)准备内核树。本仓库文档与注释中的`linux-patches:patches/<子系统>/<编号>`指该仓库中的补丁。
 
+libcamera同样不在本仓库：[gaokun3-dev/libcamera](https://github.com/gaokun3-dev/libcamera)是上游libcamera加上本项目的提交与Soong构建文件的分支，由local manifest钉在`external/libcamera`。分支与提交的组织见[`docs/dev/camera.md`](../docs/dev/camera.md)。
+
 ## 目录结构与消费者
 
 | 目录 | 目标源码树 / 子系统 | 消费脚本 / 工具 | 说明 |
@@ -25,7 +27,6 @@ Linux内核的补丁队列不在本仓库，而在[gaokun3-dev/linux-patches](ht
 | [`android/packages-apps-lmofreeform/`](android/packages-apps-lmofreeform/) | crDroid `packages/apps/LMOFreeform`（小窗，编入`services.jar`） | [`scripts/crdroid-tree-fixes.py`](../scripts/crdroid-tree-fixes.py) | 新开小窗按屏幕形状而非旋转角决定横竖、调整大小后浮窗视图与小窗虚拟显示的尺寸和触摸换算保持一致、拖动缩放时横向窗口不再变为方形、虚拟显示的新尺寸同步给SurfaceFlinger、小窗按应用要求的横竖方向确定形状 |
 | [`android/angle/`](android/angle/) | AOSP `external/angle`（GLES驱动） | [`scripts/crdroid-tree-fixes.py`](../scripts/crdroid-tree-fixes.py) | 导入RGB565外部缓冲区时不改用BGR565（上游回移；此前在Turnip上，经EGLImage导入的RGB565 AHardwareBuffer红蓝互换） |
 | [`mesa/`](mesa/) | AOSP `external/mesa3d`（Turnip Vulkan驱动） | [`scripts/mesa-a17/regen.sh`](../scripts/mesa-a17/regen.sh) | Android Native Buffer空内存重绑定容错、`VK_FORMAT_G10X6_B10X6R10X6_2PLANE_420_UNORM_3PACK16`（P010）支持、Mesa 26.1上游构建与依赖回移（`0003..0011`）、A6xx抢占（`0012`上游VSC修正，`0013`）、微信对acquire信号量重复等待的规避（`0014`）、SPIR-V的`FMin`、`FMax`与`FClamp`保留无穷大（`0015`，上游回移）、`atan2`保留无穷大与有符号零（`0016`，上游回移）、原神深度数据在分块渲染下的写回（`0017`）、ir3为未定义的φ来源写入0（`0018`） |
-| [`libcamera/`](libcamera/) | 上游`libcamera`（替换`external/libcamera`） | [`scripts/camera/setup-libcamera-tree.sh`](../scripts/camera/setup-libcamera-tree.sh) | 详见[`libcamera/README.md`](libcamera/README.md) |
 | [`e2fsprogs/`](e2fsprogs/) | Debian `e2fsprogs` 1.47.2-3（Windows安装器自带的`mke2fs.exe`） | [`installer/backend/mke2fs/build.sh`](../installer/backend/mke2fs/build.sh) | `-E android_sparse`下跨块的按字节读写（1 KiB块时`zap_sector()`越界） |
 | [`bakasu/`](bakasu/) | 内核树内`KernelSU/`（BakaSU，原名ReSukiSU） | [`scripts/kernel-setup-bakasu.sh`](../scripts/kernel-setup-bakasu.sh) | 恢复`strncpy()`、arm64 7.3起的系统调用首参数、SELinux策略序号、模块黑名单符号；符号链接与Kconfig/Makefile接入由脚本完成，详见[`bakasu/README.md`](bakasu/README.md) |
 

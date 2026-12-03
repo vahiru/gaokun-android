@@ -4,7 +4,7 @@
 
 ## 一、端到端流水线概览
 
-主线内核`qcom-camss`在Titan 17x上只驱动RDI（Raw Dump Interface），把CSI-2原始拜耳帧原样写入内存，不做任何图像处理。本项目在内核中补上IFE（VFE的像素通路）硬件ISP（`linux-patches:patches/camera/0013`–`0040`），由`libcamera`的`qcom-ife`流水线与IPA（`patches/libcamera/0014`–`0024`）按帧下发ISP参数、读取统计并运行3A，再由自研AIDL Camera HAL向Android框架提供相机服务：
+主线内核`qcom-camss`在Titan 17x上只驱动RDI（Raw Dump Interface），把CSI-2原始拜耳帧原样写入内存，不做任何图像处理。本项目在内核中补上IFE（VFE的像素通路）硬件ISP（`linux-patches:patches/camera/0013`–`0040`），由`libcamera`的`qcom-ife`流水线与IPA（[gaokun3-dev/libcamera](https://github.com/gaokun3-dev/libcamera)）按帧下发ISP参数、读取统计并运行3A，再由自研AIDL Camera HAL向Android框架提供相机服务：
 
 ```
 前摄 Hi-846/S5K4H7 ────► CSIPHY3 ──┐
@@ -23,7 +23,7 @@
 
 - **处理模块**：CSID的IPP把CSI-2数据解成像素送入IFE。用到的模块有相位对焦像素修正（PDPC）、坏点修正（BPC）与拜耳降噪（ABF）（这三者处理时数据里仍含黑电平），黑电平扣除（BLS）、镜头阴影（LSC）、去马赛克与白平衡、颜色校正（CC12）、伽马、色彩空间转换（BT.601全范围）、缩放与裁剪，输出NV12。寄存器布局取自SC8280XP的Windows相机栈并经实机核对。
 - **输出**：每个全功能VFE有FULL与显示两路图像输出，同一传感器帧可同时出两种尺寸（如全尺寸拍照与预览）；显示输出可按帧设置缩放窗口，用于数码变焦。
-- **参数与统计节点**：`msm_vfeN_pix_params`（META_OUTPUT）接收V4L2可扩展ISP参数缓冲，`msm_vfeN_pix_stats`（META_CAPTURE）输出AWB网格、对焦统计（BFStats23）与拜耳直方图（BHistStats14）。格式定义在UAPI头`include/uapi/linux/media/qcom/ife17x-config.h`，`patches/libcamera`中有同名的一份，两者须一致。
+- **参数与统计节点**：`msm_vfeN_pix_params`（META_OUTPUT）接收V4L2可扩展ISP参数缓冲，`msm_vfeN_pix_stats`（META_CAPTURE）输出AWB网格、对焦统计（BFStats23）与拜耳直方图（BHistStats14）。格式定义在UAPI头`include/uapi/linux/media/qcom/ife17x-config.h`，[gaokun3-dev/libcamera](https://github.com/gaokun3-dev/libcamera)中有同名的一份，两者须一致。
 - **帧编号与时间戳**：参数在CAMIF epoch 0（第20行）中断时应用到下一帧；图像、参数、统计与RDI原始帧按epoch统一编号，同一请求的各路缓冲始终属于同一传感器帧。像素通路、显示与统计缓冲的时间戳取该帧epoch 0的中断时刻（队列标记`V4L2_BUF_FLAG_TSTAMP_SRC_SOE`），RDI缓冲仍为写完时刻。
 - **双IFE**：单个IFE一行最多3840像素，后摄全尺寸（OV13B10为4208列宽，S5K3L6为4160列宽）由两个CSID各取约一半送两个IFE，主IFE持有缓冲，从IFE按主IFE的步幅写右半幅；参数同时下发两侧，统计按条带拆分后合入同一统计缓冲。
 - **出错恢复**：VFE总线错误或CSID FIFO溢出后，像素通路不会自行恢复，内核以`vb2_queue_error()`使相关队列全部失败，用户态收到`EPOLLERR`/`-EIO`后重启数据流（实测60–70 ms恢复出帧）；CSI-2 CRC/ECC错误只使当帧的FULL与显示缓冲失败。
@@ -77,7 +77,7 @@
 - **`camss`**（`0043`）：一个CSIPHY只接一个传感器。`camss`按自己的端点注册异步连接，不看对端节点是否启用；某个传感器绑定时，若仍在等待的endpoint都位于已有传感器绑定的端口上，即视为未装配的备选模组，`camss`立即按`0008`的方式只保留已绑定的endpoint继续注册，不再等待20秒。
 - **设备链接**：`camss`解析端点时传感器节点尚未启用，没有建立`camss`指向传感器的fw_devlink链接；传感器设备建立时只建立传感器指向`camss`的链接，传感器因此成为`camss`的消费者：它的驱动等`camss`绑定后才探测，`camss`解绑时它随之解绑，传感器运行时上电期间`camss`也保持运行时激活。`camss`本身只注册异步通知，不依赖传感器先探测，不会死锁。
 - **S5K4H7驱动**（`0042`）：MIPI CCS寄存器布局，24 MHz MCLK，4-lane、每lane 700 Mbps（链路频率350 MHz），RAW10，像素时钟280 MHz。上电时序、初始化与三个模式（3264×2448、3264×1836、1632×1224合并，均为30 fps）的寄存器设置取自上述Windows模组配置。拜耳排列、模拟增益范围与曝光限制在探测时从传感器的CCS寄存器读取。定焦，镜头参数与Hi-846模组的配置相同。
-- **S5K3L6驱动**（`0047`、`0048`）：MIPI CCS寄存器布局，24 MHz MCLK，4-lane，RAW10，像素时钟480 MHz。上电时序、初始化与四个模式（全尺寸4160×3120、16:9裁切4160×2336与2×2合并2080×1560，均为30 fps；2×2合并1920×1080，60 fps）的寄存器设置取自Windows模组配置，链路频率随模式为600、284或260 MHz，设备树须列出全部三个。各模式最多读出有效区中央的4160列，驱动把这一区域报为默认裁剪区域（`V4L2_SEL_TGT_CROP_DEFAULT`），libcamera与HAL据此得到的视场与各模式实际读出的一致。曝光上限为帧长减8行，与Windows模组配置相同。各模式默认的帧长取自Windows设置：1080p模式为1630行（60 fps），其余为3260行（30 fps）。两个合并模式每行的读出时间相同，所以2080×1560模式的帧长允许缩短到1634行（60 fps）；HAL按阵列宽高比要画面，用的是这个模式而不是只读出中央3840×2160的1080p模式，60 fps由它提供。其余模式的帧长不短于Windows的设置。传感器CCS寄存器给出的最短帧消隐（25行）不可用：垂直消隐在合并模式下为25行、在4160列宽的模式下为40行时，传感器停止输出，直到重新开始取流（32行与50行仍正常）。拜耳排列、模拟增益范围与最短曝光在探测时从传感器的CCS寄存器读取，并以调试级别记入内核日志。与OV13B10模组共用对焦马达DW9714，焦距与光圈相同；镜头在马达码值约750处到达行程尽头，数米外的物体约在210–225处合焦，HAL的扫描范围（128–900）覆盖全部有效行程。传感器每64×64像素有32个相位对焦像素，位于B像素的位置，成对排列，每对上下相隔4行、遮光方向相反。Windows的设置在所有模式下都由传感器自行修正这些像素（`0x3403`位2）；`0048`在全尺寸4160×3120模式下关闭这一修正，RAW因此带有相位信息，图像中的这些像素改由IFE的PDPC修正（`patches/libcamera/0024`），其余模式仍由传感器修正。拍摄均匀的墙面时，IFE修正后这些位置的残留最多约为亮度的0.4%，与传感器自行修正时拍摄的白纸照片相当，照片中不可见。模组EEPROM挂载在`cci1` bus 0的`0x51`（16位地址），存有出厂的镜头阴影标定（`0x14fe`起，四个通道各17×13，大端16位）与高通格式的相位对焦标定（`0x1bf0`起，17×13的左右增益图与8×6的DCC），目前都未使用。设备树`rotation`为180，翻转由libcamera经翻转控件设置。
+- **S5K3L6驱动**（`0047`、`0048`）：MIPI CCS寄存器布局，24 MHz MCLK，4-lane，RAW10，像素时钟480 MHz。上电时序、初始化与四个模式（全尺寸4160×3120、16:9裁切4160×2336与2×2合并2080×1560，均为30 fps；2×2合并1920×1080，60 fps）的寄存器设置取自Windows模组配置，链路频率随模式为600、284或260 MHz，设备树须列出全部三个。各模式最多读出有效区中央的4160列，驱动把这一区域报为默认裁剪区域（`V4L2_SEL_TGT_CROP_DEFAULT`），libcamera与HAL据此得到的视场与各模式实际读出的一致。曝光上限为帧长减8行，与Windows模组配置相同。各模式默认的帧长取自Windows设置：1080p模式为1630行（60 fps），其余为3260行（30 fps）。两个合并模式每行的读出时间相同，所以2080×1560模式的帧长允许缩短到1634行（60 fps）；HAL按阵列宽高比要画面，用的是这个模式而不是只读出中央3840×2160的1080p模式，60 fps由它提供。其余模式的帧长不短于Windows的设置。传感器CCS寄存器给出的最短帧消隐（25行）不可用：垂直消隐在合并模式下为25行、在4160列宽的模式下为40行时，传感器停止输出，直到重新开始取流（32行与50行仍正常）。拜耳排列、模拟增益范围与最短曝光在探测时从传感器的CCS寄存器读取，并以调试级别记入内核日志。与OV13B10模组共用对焦马达DW9714，焦距与光圈相同；镜头在马达码值约750处到达行程尽头，数米外的物体约在210–225处合焦，HAL的扫描范围（128–900）覆盖全部有效行程。传感器每64×64像素有32个相位对焦像素，位于B像素的位置，成对排列，每对上下相隔4行、遮光方向相反。Windows的设置在所有模式下都由传感器自行修正这些像素（`0x3403`位2）；`0048`在全尺寸4160×3120模式下关闭这一修正，RAW因此带有相位信息，图像中的这些像素改由IFE的PDPC修正（libcamera的提交`libcamera: Correct the S5K3L6 phase detection pixels in the IFE`），其余模式仍由传感器修正。拍摄均匀的墙面时，IFE修正后这些位置的残留最多约为亮度的0.4%，与传感器自行修正时拍摄的白纸照片相当，照片中不可见。模组EEPROM挂载在`cci1` bus 0的`0x51`（16位地址），存有出厂的镜头阴影标定（`0x14fe`起，四个通道各17×13，大端16位）与高通格式的相位对焦标定（`0x1bf0`起，17×13的左右增益图与8×6的DCC），目前都未使用。设备树`rotation`为180，翻转由libcamera经翻转控件设置。
 
 ## 三、CAMSS电源域（`titan_top_gdsc`）死锁修复
 
@@ -115,25 +115,26 @@ qcom-camss ac5a000.camss: Failed to power up pipeline: -110
 
 Android NDK的`libc++`使用内联命名空间`std::__ndk1`，而AOSP平台源码编译的HAL使用`std::__1`。若用NDK/meson预编译`libcamera.so`，其导出的所有带`std::span`、`std::shared_ptr`、`std::function`签名的C++符号均无法与AOSP平台编译的Camera HAL链接。
 
-因此`libcamera`必须通过`patches/libcamera/libcamera-Android.bp`放进AOSP树内由Soong统一编译：
+因此`libcamera`必须放进AOSP树内由Soong统一编译。[gaokun3-dev/libcamera](https://github.com/gaokun3-dev/libcamera)带有`Android.bp`，由local manifest钉在`external/libcamera`：
 
 - **编译产物**：`libcamera_base_gk3.so`、`libcamera_gk3.so`（只含`qcom-ife`流水线）以及IPA模块`libcamera_ipa_qcom_ife_gk3.so`。软件ISP（`simple`流水线与`softisp` IPA）不再编译。
 - **IPA安装路径**：`config.h`将`IPA_MODULE_DIR`定为`/vendor/lib64/libcamera/ipa`，因此`libcamera_ipa_qcom_ife_gk3`必须设置`relative_install_path: "libcamera/ipa"`（缺失该模块时流水线无法创建IPA，摄像头不会注册）。
-- **免签名进程内IPA加载（`patches/libcamera/0003`）**：编译宏`LIBCAMERA_IPA_TRUST_UNSIGNED`使`IPAManager`在没有`.sign`签名的情况下将IPA直接加载到HAL进程内线程运行。
-- **生成文件**：`scripts/camera/setup-libcamera-tree.sh`铺上游源码、打补丁、放置`Android.bp`，并调用`scripts/camera/gen-libcamera-sources.sh`由meson产出`control_ids.cpp`、`qcom-ife_ipa_proxy.cpp`等生成文件，详见[`patches/libcamera/README.md`](../../patches/libcamera/README.md)。
+- **免签名进程内IPA加载**（提交`libcamera: ipa_manager: Optionally run unsigned IPA modules in-process`）：编译宏`LIBCAMERA_IPA_TRUST_UNSIGNED`使`IPAManager`在没有`.sign`签名的情况下将IPA直接加载到HAL进程内线程运行。
+- **生成文件**：Soong不运行meson。`control_ids.cpp`、`qcom-ife_ipa_proxy.cpp`等生成文件由该仓库的`gaokun3/gen-android-sources.sh`产出，提交在`generated/`中，重新生成的方法见该脚本开头的说明。
+- **分支与提交**：每个上游基线一个分支，命名为`<基线>-gaokun3`，当前为`v0.7.2-138-gaokun3`（基线`87c72856`）。换基线时新建分支，旧分支不强制推送，以免旧版本local manifest钉住的提交失效。基线之上依次为与平台无关的提交、Android专用的提交、Soong构建文件（`gaokun3: Add Soong build files`）与生成源码（`gaokun3: Add the generated sources`）；此后的提交追加在末尾，换基线时再按此顺序整理。
 
-### 2. 传感器增益与黑电平标定（`patches/libcamera/0002`、`0004`、`0021`、`0022`）
+### 2. 传感器增益与黑电平标定
 
-内核传感器驱动（`hi846.c`、`ov13b10.c`、`s5k4h7.c`、`s5k3l6.c`）仅将`V4L2_CID_ANALOGUE_GAIN`原样写入传感器寄存器，不包含物理增益换算公式；若`libcamera`的`CameraSensorHelper`未收录该传感器，AGC会将`analogue-gain`锁死在`0`，导致画面接近全黑。曝光、模拟增益与`VBLANK`的生效延迟（前后摄均为2帧，`patches/libcamera/0014`）经IFE统计逐帧实测；S5K3L6的生效延迟经逐帧实测，与OV13B10相同；S5K4H7的尚未测量，暂按2帧处理。
+内核传感器驱动（`hi846.c`、`ov13b10.c`、`s5k4h7.c`、`s5k3l6.c`）仅将`V4L2_CID_ANALOGUE_GAIN`原样写入传感器寄存器，不包含物理增益换算公式；若`libcamera`的`CameraSensorHelper`未收录该传感器，AGC会将`analogue-gain`锁死在`0`，导致画面接近全黑。曝光、模拟增益与`VBLANK`的生效延迟（前后摄均为2帧，提交`libcamera: sensor: Add exposure and gain delays for hi846 and ov13b10`）经IFE统计逐帧实测；S5K3L6的生效延迟经逐帧实测，与OV13B10相同；S5K4H7的尚未测量，暂按2帧处理。
 
 | 传感器 | 黑电平（16位归一化） | 模拟增益模型 | 说明 |
 |---|---|---|---|
 | `hi846` | `blackLevel_ = 4096`（10位下为64，位于模拟增益之后的数字偏置） | `AnalogueGainLinear{1, 16, 0, 16}`，即$\text{gain} = 1 + \frac{\text{code}}{16}$ | 经固定曝光留出法实测标定（`code=0..240`对应`1.0×..16.0×`，留出验证误差<2.3%）；内核增益控件的步长为1（`linux-patches:patches/camera/0041`），AGC可按1/16一档调节；`code=8..16`逐档实测与公式相差0.3%以内 |
-| `ov13b10` | `blackLevel_ = 4096`（10位下为64） | $\text{gain} = \frac{\text{code}}{128}$，按传感器实际保留的档位取整：1×–2×步长1/16，2×–4×为1/8，4×–8×为1/4，8×–15.5×为1/2（`patches/libcamera/0005`） | 档位经实机增益扫描测得，避免AGC在相邻档位间来回跳变 |
-| `s5k4h7` | `blackLevel_ = 4096`（10位下为64） | `AnalogueGainLinear{1, 0, 0, 32}`，即$\text{gain} = \frac{\text{code}}{32}$（`code=32..512`对应`1.0×..16.0×`） | 黑电平、增益模型与曝光余量（4行）均为传感器CCS寄存器报告的值（`patches/libcamera/0021`），未经实测标定 |
-| `s5k3l6` | `blackLevel_ = 4096`（10位下为64） | `AnalogueGainLinear{1, 0, 0, 32}`，即$\text{gain} = \frac{\text{code}}{32}$（`code=32..512`对应`1.0×..16.0×`） | 黑电平、最大增益（16倍）与曝光余量（8行，内核驱动同样采用）取自Windows模组配置（`patches/libcamera/0022`）；增益模型与传感器CCS寄存器报告的一致，黑电平以及曝光与增益的线性经实测核对 |
+| `ov13b10` | `blackLevel_ = 4096`（10位下为64） | $\text{gain} = \frac{\text{code}}{128}$，按传感器实际保留的档位取整：1×–2×步长1/16，2×–4×为1/8，4×–8×为1/4，8×–15.5×为1/2（提交`libipa: camera_sensor_helper: ov13b10: Model the analogue gain steps`） | 档位经实机增益扫描测得，避免AGC在相邻档位间来回跳变 |
+| `s5k4h7` | `blackLevel_ = 4096`（10位下为64） | `AnalogueGainLinear{1, 0, 0, 32}`，即$\text{gain} = \frac{\text{code}}{32}$（`code=32..512`对应`1.0×..16.0×`） | 黑电平、增益模型与曝光余量（4行）均为传感器CCS寄存器报告的值（提交`libcamera: Add the S5K4H7 sensor`），未经实测标定 |
+| `s5k3l6` | `blackLevel_ = 4096`（10位下为64） | `AnalogueGainLinear{1, 0, 0, 32}`，即$\text{gain} = \frac{\text{code}}{32}$（`code=32..512`对应`1.0×..16.0×`） | 黑电平、最大增益（16倍）与曝光余量（8行，内核驱动同样采用）取自Windows模组配置（提交`libcamera: Add the S5K3L6 sensor`）；增益模型与传感器CCS寄存器报告的一致，黑电平以及曝光与增益的线性经实测核对 |
 
-### 3. `qcom-ife`流水线（`patches/libcamera/0018`）
+### 3. `qcom-ife`流水线
 
 - **传感器模式与双IFE**：前摄最大3264×2448，单IFE；后摄全尺寸（OV13B10为4208×3120，S5K3L6为4160×3120）走双IFE，分割列取条带宽度与镜头阴影网格都允许的、最靠近中线的位置，有显示输出时还使显示输出的接缝尽量落在整列上（`0023`）；2104×1560等合并模式走单IFE。
 - **数据流**：
@@ -141,17 +142,17 @@ Android NDK的`libc++`使用内联命名空间`std::__ndk1`，而AOSP平台源�
   - RAW流取自RDI，固定为最大模式，供HAL做相位对焦。
   - 请求可以不带FULL或RAW缓冲：每个参数缓冲写明该帧要写的输出，同一请求的所有缓冲取参数缓冲的帧号。
   - `ScalerCrop`按帧作用于显示输出，元数据回报实际显示的区域。
-  - 内核报队列出错（`patches/libcamera/0015`）后，流水线重启数据流并重发IPA的完整参数。
+  - 内核报队列出错（提交`libcamera: Report unrecoverable V4L2 queue errors`）后，流水线重启数据流并重发IPA的完整参数。
 
 ### 4. IPA与调校文件
 
 - **算法**（每帧基于统计运行）：
-  - AGC：以`AfWindows`为测光窗口在AWB网格上计亮度均值，亮度约束基于同一窗口的拜耳直方图。下限约束要求最亮的2%不低于0.5；上限约束只看第90–95百分位（不超过0.8），最亮的5%允许过曝，背景里的灯不会把整幅画面压暗；上限约束压暗画面时，第90百分位以下像素的平均亮度不低于平均亮度目标的一半，再亮的高光直接过曝（`minRestRatio`，`patches/libcamera/0019`、`0020`）。`AeFlickerMode`设为手动时曝光按闪烁周期取整（周期默认10 ms，对应50 Hz市电；默认关闭，`patches/libcamera/0016`）。传感器拿到的是由最新统计算出的曝光，与在途请求数无关。
+  - AGC：以`AfWindows`为测光窗口在AWB网格上计亮度均值，亮度约束基于同一窗口的拜耳直方图。下限约束要求最亮的2%不低于0.5；上限约束只看第90–95百分位（不超过0.8），最亮的5%允许过曝，背景里的灯不会把整幅画面压暗；上限约束压暗画面时，第90百分位以下像素的平均亮度不低于平均亮度目标的一半，再亮的高光直接过曝（`minRestRatio`，提交`ipa: libipa: agc: Limit how far an upper constraint darkens the frame`与`ipa: qcom-ife: Let small highlights clip`）。`AeFlickerMode`设为手动时曝光按闪烁周期取整（周期默认10 ms，对应50 Hz市电；默认关闭，提交`ipa: libipa: agc: Avoid light flicker`）。传感器拿到的是由最新统计算出的曝光，与在途请求数无关。
   - AWB：`libipa`的灰度世界或贝叶斯算法（由调校文件选择），CCM按色温插值。
   - 黑电平、伽马、镜头阴影、坏点与PD像素修正、ABF降噪表（按增益）。
   - 对焦：在`AfWindows`区域内由对焦统计算出`FocusFoM`，对焦算法在HAL中。
   - 帧长由`FrameDurationLimits`设定。
-- **调校文件**：`device/huawei/gaokun3/camera/ipa-data/qcom-ife/{hi846,ov13b10,s5k4h7,s5k3l6,uncalibrated}.yaml`，安装到`/vendor/etc/libcamera/ipa/qcom-ife/`，与打完全部补丁后`src/ipa/qcom-ife/data/`的同名文件一致（`0018`加入，`0020`修改，`0021`加入`s5k4h7.yaml`，`0022`加入`s5k3l6.yaml`，`0024`为其加入`Pdpc`）。数据来自华为Windows相机驱动的模组调校与实机标定；`Awb`与`Ccm`两段由`scripts/camera/gen-*-ccm.py`生成（见[`scripts/camera/README.md`](../../scripts/camera/README.md)）。缺少调校文件时IPA初始化失败，该摄像头不会注册。
+- **调校文件**：`device/huawei/gaokun3/camera/ipa-data/qcom-ife/{hi846,ov13b10,s5k4h7,s5k3l6,uncalibrated}.yaml`，安装到`/vendor/etc/libcamera/ipa/qcom-ife/`，与[gaokun3-dev/libcamera](https://github.com/gaokun3-dev/libcamera)中`src/ipa/qcom-ife/data/`的同名文件一致。数据来自华为Windows相机驱动的模组调校与实机标定；`Awb`与`Ccm`两段由`scripts/camera/gen-*-ccm.py`生成（见[`scripts/camera/README.md`](../../scripts/camera/README.md)）。缺少调校文件时IPA初始化失败，该摄像头不会注册。
 
 ### 5. 已知限制（内核与`libcamera`）
 
