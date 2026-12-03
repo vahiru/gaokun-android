@@ -121,7 +121,7 @@ Android NDK的`libc++`使用内联命名空间`std::__ndk1`，而AOSP平台源�
 - **IPA安装路径**：`config.h`将`IPA_MODULE_DIR`定为`/vendor/lib64/libcamera/ipa`，因此`libcamera_ipa_qcom_ife_gk3`必须设置`relative_install_path: "libcamera/ipa"`（缺失该模块时流水线无法创建IPA，摄像头不会注册）。
 - **免签名进程内IPA加载**（提交`libcamera: ipa_manager: Optionally run unsigned IPA modules in-process`）：编译宏`LIBCAMERA_IPA_TRUST_UNSIGNED`使`IPAManager`在没有`.sign`签名的情况下将IPA直接加载到HAL进程内线程运行。
 - **生成文件**：Soong不运行meson。`control_ids.cpp`、`qcom-ife_ipa_proxy.cpp`等生成文件由该仓库的`gaokun3/gen-android-sources.sh`产出，提交在`generated/`中，重新生成的方法见该脚本开头的说明。
-- **分支与提交**：每个上游基线一个分支，命名为`<基线>-gaokun3`，当前为`v0.7.2-138-gaokun3`（基线`87c72856`）。换基线时新建分支，旧分支不强制推送，以免旧版本local manifest钉住的提交失效。基线之上依次为与平台无关的提交、Android专用的提交、Soong构建文件（`gaokun3: Add Soong build files`）与生成源码（`gaokun3: Add the generated sources`）；此后的提交追加在末尾，换基线时再按此顺序整理。
+- **分支与提交**：每个上游基线一个分支，命名为`<基线>-gaokun3`，当前为`v0.8.0-gaokun3`（基线为上游v0.8.0；此前为`v0.7.2-138-gaokun3`，基线`87c72856`）。换基线时新建分支，旧分支不强制推送，以免旧版本local manifest钉住的提交失效。基线之上依次为与平台无关的提交、Android专用的提交、Soong构建文件（`gaokun3: Add Soong build files`）与生成源码（`gaokun3: Add the generated sources`）；此后的提交追加在末尾，换基线时再按此顺序整理。
 
 ### 2. 传感器增益与黑电平标定
 

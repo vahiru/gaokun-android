@@ -163,7 +163,7 @@ AWB_TAIL = """      priors:
       transversePos: 0.02
       transverseNeg: 0.02
       AwbMode:
-        AwbAuto:
+        Auto:
           lo: 2300
           hi: 7500
   - Ccm:
@@ -177,7 +177,7 @@ FOOTER = """\
       # exposure to 66 ms; as the exposure time follows the frame length, the
       # AGC otherwise drops a 15-30 fps preview to 15 fps in ordinary room light.
       AeExposureMode:
-        ExposureNormal:
+        Normal:
           exposureTime: [ 33000, 66000 ]
           gain: [ 8.0, 15.5 ]
 ...

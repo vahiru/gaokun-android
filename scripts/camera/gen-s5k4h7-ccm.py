@@ -120,7 +120,7 @@ AWB_TAIL = """\
       transversePos: 0.02
       transverseNeg: 0.02
       AwbMode:
-        AwbAuto:
+        Auto:
           lo: 2300
           hi: 7500
   - Ccm:

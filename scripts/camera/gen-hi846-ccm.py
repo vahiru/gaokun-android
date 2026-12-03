@@ -187,7 +187,7 @@ AWB_TAIL = """\
       transversePos: 0.02
       transverseNeg: 0.02
       AwbMode:
-        AwbAuto:
+        Auto:
           lo: 2300
           hi: 7500
   - Ccm:
@@ -203,7 +203,7 @@ FOOTER = """\
       # drops to 15 fps in ordinary room light. hi846's analogue gain tops out
       # at 16x.
       AeExposureMode:
-        ExposureNormal:
+        Normal:
           exposureTime: [ 33000, 66000 ]
           gain: [ 8.0, 16.0 ]
 ...

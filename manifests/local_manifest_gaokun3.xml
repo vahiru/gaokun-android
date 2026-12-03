@@ -96,7 +96,7 @@
     repo sync之后运行scripts/prepare-tree.sh（docs/BUILDING.zh-CN.md）。
   -->
   <project path="device/huawei/gaokun3" name="gaokun3-dev/android_device_huawei_gaokun3"
-           remote="github" revision="36b20f4ac6158a0646b8a1d8ff72996491fd2129" />
+           remote="github" revision="571c729951f8577011123f4e5413a45ce8078157" />
   <!--
     vendor/huawei/gaokun3 —— 二进制文件（固件、传感器配置、Histen 引擎、麦克风阵列系数、降噪模型）。
     由 device/huawei/gaokun3/extract-files.py 按 proprietary-files.txt 生成，device.mk 继承其中的
@@ -120,7 +120,7 @@
   -->
   <remove-project name="platform/external/libcamera" />
   <project path="external/libcamera" name="gaokun3-dev/libcamera"
-           remote="github" revision="26fed086ec354e01b94c8758586594bdeef18403" />
+           remote="github" revision="0fe0413135239cf413a180b5778489639b3403d9" />
   <!--
     external/mesa3d —— 换成gaokun3-dev/mesa：AOSP的Mesa（android-17.0.0_r1）加上Turnip的修正与上游回移、
     meson2hermetic配置与生成好的Android.bp（AOSP自带的那份不含freedreno）。设备树的vulkan.freedreno
