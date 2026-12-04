@@ -68,7 +68,7 @@ options androidboot.selinux=enforcing androidboot.veritymode=disabled ...
 
 ## 五、更换第三方recovery
 
-因为「是ramdisk决定它是recovery」，换成别的recovery只需要换ramdisk文件本身。接线、postinstall、安装器、SELinux策略都只消费「vendor里那个ramdisk文件」，不关心它由谁产出。
+因为「是ramdisk决定它是recovery」，换成别的recovery只需要换ramdisk文件本身。构建接线、postinstall与SELinux策略都只消费「vendor里那个ramdisk文件」，不关心它由谁产出。安装器不在这条链路上：它只划分区、写`boot.img`与`super.img`、铺ESP目录，从不读写recovery ramdisk（`installer/backend/src/esp.c`里唯一的`recovery`字样是识别启动项文件名用的）。
 
 两种来源：
 

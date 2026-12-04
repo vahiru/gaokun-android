@@ -18,7 +18,7 @@ ramdisk.img    recovery的ramdisk（可被gzip压缩的cpio归档，或未压缩
 
 本机没有recovery分区，安装器把剩余空间全给了`userdata`，已装的机器没有余地再切分区。所以recovery不能像常规设备那样刷到独立分区，只能作为文件随vendor走payload。
 
-上游已有的这条管线只消费`recovery.img`的ramdisk段，其余部分（kernel、dtb、cmdline）一概不用——`bin/gaokun3-ota-postinstall.sh`里判定「这份ramdisk决定它是recovery」的依据正是这一点。因此换第三方recovery只需换这一个文件，构建接线、postinstall、安装器、SELinux策略全部不用动。
+上游已有的这条管线只消费`recovery.img`的ramdisk段，其余部分（kernel、dtb、cmdline）一概不用——`bin/gaokun3-ota-postinstall.sh`里判定「这份ramdisk决定它是recovery」的依据正是这一点。因此换第三方recovery只需换这一个文件，构建接线、postinstall、SELinux策略全部不用动。安装器与这条链路无关：它不读也不写recovery ramdisk，只负责划分区、写`boot.img`与`super.img`、铺ESP目录。
 
 ## 三、ramdisk从哪来
 
