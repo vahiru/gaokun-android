@@ -467,6 +467,101 @@ TEST(ReadyFlag, GoodixFingerHeldIsNotCaptured) {
     signal->cancel();session->close();EXPECT_TRUE(waitFor(cb->closes));
     EXPECT_EQ(mockCaptures.load(),0);EXPECT_EQ(cb->acquired.load(),0);
 }
+// Goodix的手指报告：等待按下或抬起时让MCU报告，在GPIO181上等待，其间不查询状态。
+static std::vector<uint32_t> armsSoFar() { std::lock_guard lock(mockArmMutex); return mockArms; }
+static std::shared_ptr<ISession> goodixSession(const std::shared_ptr<Callback>& cb,const TemporaryStore& dir) {
+    auto hal=makeHal(&gaokun3::kGoodix);
+    std::shared_ptr<ISession> session;
+    CHECK(hal->createSession(0,0,cb,&session).isOk());
+    std::static_pointer_cast<Session>(session)->setStoreDirectoryForTest(dir.data());
+    return session;
+}
+TEST(FingerReports, DetectionWaitsForTheReportWithoutPolling) {
+    resetMockTransport();mockIrqLine=mockFdt=true;mockStatusSamples={0,1};
+    TemporaryStore dir;auto cb=ndk::SharedRefBase::make<Callback>();
+    auto session=goodixSession(cb,dir);
+    Signal signal;ASSERT_TRUE(session->detectInteraction(&signal).isOk());
+    ASSERT_TRUE(waitFor(mockArmCount));
+    // 按原来的轮询，这段时间里会再查询两次。
+    std::this_thread::sleep_for(700ms);
+    EXPECT_EQ(mockStatusReads.load(),1);EXPECT_EQ(mockArmCount.load(),1);
+    EXPECT_EQ(cb->interactions.load(),0);
+    // 无手指底图5秒后重拍，等待本来要到那时；报告须立即结束等待。
+    const auto touched=Clock::now();
+    mockReport(GAOKUN3_FPCMD_FDT_DOWN);
+    EXPECT_TRUE(waitFor(cb->interactions));
+    EXPECT_LT(Clock::now()-touched,1s);
+    EXPECT_EQ(mockPendingReport.load(),0);
+    // 报告之后查询一次，确认手指在位。
+    EXPECT_EQ(mockStatusReads.load(),2);
+    EXPECT_EQ(armsSoFar(),std::vector<uint32_t>{GAOKUN3_FPCMD_FDT_DOWN});
+    session->close();EXPECT_TRUE(waitFor(cb->closes));
+}
+TEST(FingerReports, CancellationWakesTheWait) {
+    resetMockTransport();mockIrqLine=mockFdt=true;mockStatusSamples={0};
+    TemporaryStore dir;auto cb=ndk::SharedRefBase::make<Callback>();
+    auto session=goodixSession(cb,dir);
+    Signal signal;ASSERT_TRUE(session->detectInteraction(&signal).isOk());
+    ASSERT_TRUE(waitFor(mockArmCount));
+    // 无手指底图5秒后重拍，等待最长到那时；取消须立即结束等待。
+    const auto start=Clock::now();
+    signal->cancel();
+    EXPECT_TRUE(waitFor(cb->errors,200));
+    EXPECT_LT(Clock::now()-start,2s);
+    EXPECT_EQ(cb->lastError.load(),static_cast<int>(Error::CANCELED));
+    EXPECT_EQ(mockStatusReads.load(),1);
+    // 没有等到报告就结束：内核不再于系统恢复后重新布防。
+    EXPECT_EQ(mockDisarms.load(),1);
+    session->close();EXPECT_TRUE(waitFor(cb->closes));
+}
+TEST(FingerReports, FingerOnTheKeyAtStartIsWaitedOut) {
+    // 检测开始时手指按着：先等抬起报告，再等新的按下报告。
+    resetMockTransport();mockIrqLine=mockFdt=true;mockStatusSamples={1,0,1};
+    TemporaryStore dir;auto cb=ndk::SharedRefBase::make<Callback>();
+    auto session=goodixSession(cb,dir);
+    Signal signal;ASSERT_TRUE(session->detectInteraction(&signal).isOk());
+    ASSERT_TRUE(waitFor(mockArmCount));
+    std::this_thread::sleep_for(100ms);
+    EXPECT_EQ(armsSoFar(),std::vector<uint32_t>{GAOKUN3_FPCMD_FDT_UP});
+    EXPECT_EQ(mockStatusReads.load(),1);
+    mockReport(GAOKUN3_FPCMD_FDT_UP);
+    ASSERT_TRUE(waitAtLeast(mockArmCount,2));
+    EXPECT_EQ(mockStatusReads.load(),2);EXPECT_EQ(cb->interactions.load(),0);
+    // 抬起后底图要等键上空闲满2秒，等待按下不超过这一刻；报告须在此之前结束等待。
+    const auto touched=Clock::now();
+    mockReport(GAOKUN3_FPCMD_FDT_DOWN);
+    EXPECT_TRUE(waitFor(cb->interactions));
+    EXPECT_LT(Clock::now()-touched,1s);
+    EXPECT_EQ(mockPendingReport.load(),0);
+    EXPECT_EQ(armsSoFar(),(std::vector<uint32_t>{GAOKUN3_FPCMD_FDT_UP,GAOKUN3_FPCMD_FDT_DOWN}));
+    EXPECT_EQ(mockStatusReads.load(),3);EXPECT_EQ(mockDisarms.load(),0);
+    session->close();EXPECT_TRUE(waitFor(cb->closes));
+}
+TEST(FingerReports, UnconfirmedReportFallsBackToOnePoll) {
+    // 报告之后的查询没有看到手指（例如只盖住一个检测区）：这一轮300 ms后再查询，不立即重新布防。
+    resetMockTransport();mockIrqLine=mockFdt=true;mockStatusSamples={0,0,1};
+    TemporaryStore dir;auto cb=ndk::SharedRefBase::make<Callback>();
+    auto session=goodixSession(cb,dir);
+    Signal signal;ASSERT_TRUE(session->detectInteraction(&signal).isOk());
+    ASSERT_TRUE(waitFor(mockArmCount));
+    mockReport(GAOKUN3_FPCMD_FDT_DOWN);
+    ASSERT_TRUE(waitAtLeast(mockStatusReads,2));
+    std::this_thread::sleep_for(150ms);
+    EXPECT_EQ(mockArmCount.load(),1);
+    EXPECT_TRUE(waitFor(cb->interactions));
+    EXPECT_EQ(mockStatusReads.load(),3);EXPECT_EQ(mockArmCount.load(),1);
+    session->close();EXPECT_TRUE(waitFor(cb->closes));
+}
+TEST(FingerReports, KernelWithoutReportsIsPolled) {
+    resetMockTransport();mockIrqLine=true;mockStatusSamples={0,0,1};
+    TemporaryStore dir;auto cb=ndk::SharedRefBase::make<Callback>();
+    auto session=goodixSession(cb,dir);
+    Signal signal;ASSERT_TRUE(session->detectInteraction(&signal).isOk());
+    EXPECT_TRUE(waitFor(cb->interactions));
+    EXPECT_EQ(mockStatusReads.load(),3);EXPECT_EQ(mockArmCount.load(),0);
+    EXPECT_LT(mockIrqFd,0);
+    session->close();EXPECT_TRUE(waitFor(cb->closes));
+}
 }
 
 namespace aidl::android::hardware::biometrics::fingerprint {

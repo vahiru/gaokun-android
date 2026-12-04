@@ -21,6 +21,7 @@
 #include <mutex>
 #include <map>
 #include <optional>
+#include <sys/eventfd.h>
 #include <sys/stat.h>
 #include <thread>
 #include <unistd.h>
@@ -59,12 +60,31 @@ static Hat toHat(const gaokun3::AuthToken& t) {
     return hat;
 }
 
+// 操作的取消标志。置位时同时写eventfd，唤醒在GPIO181上等待手指的采集线程。
+class CancelState {
+  public:
+    CancelState() : fd(eventfd(0,EFD_CLOEXEC | EFD_NONBLOCK)) {
+        // 没有它时不等待手指报告，仍每300 ms查询，取消照旧及时生效。
+        if (fd < 0) PLOG(ERROR) << "Fingerprint cancel eventfd unavailable";
+    }
+    ~CancelState() { if (fd >= 0) close(fd); }
+    CancelState(const CancelState&) = delete;
+    CancelState& operator=(const CancelState&) = delete;
+    void set() {
+        flag = true;
+        const uint64_t one = 1;
+        if (fd >= 0 && write(fd,&one,sizeof(one)) < 0) PLOG(WARNING) << "Fingerprint cancel wakeup failed";
+    }
+    std::atomic_bool flag{false};
+    const int fd;
+};
+
 class Cancellation final : public common::BnCancellationSignal {
   public:
-    explicit Cancellation(std::shared_ptr<std::atomic_bool> flag) : flag_(std::move(flag)) {}
-    ScopedAStatus cancel() override { *flag_ = true; return ScopedAStatus::ok(); }
+    explicit Cancellation(std::shared_ptr<CancelState> state) : state_(std::move(state)) {}
+    ScopedAStatus cancel() override { state_->set(); return ScopedAStatus::ok(); }
   private:
-    std::shared_ptr<std::atomic_bool> flag_;
+    std::shared_ptr<CancelState> state_;
 };
 
 class Session final : public BnSession {
@@ -224,7 +244,9 @@ class Session final : public BnSession {
         std::lock_guard lock(mutex_);
         if (!notify) silent_ = true;
         if (closed_.exchange(true)) return;
-        if (cancel_) *cancel_ = true;
+        if (cancel_) cancel_->set();
+        // 正在执行的操作不一定是最后排入的那个。
+        if (running_) running_->set();
         queue_.push_back([this,notify] {
             lockoutDeadline_ = Clock::time_point::max();
             waitForPredecessor();
@@ -361,17 +383,19 @@ class Session final : public BnSession {
         cv_.notify_all(); return ScopedAStatus::ok();
     }
     ScopedAStatus operation(int kind, const Hat& hat, int64_t operationId, Signal* out) {
-        auto flag = std::make_shared<std::atomic_bool>(false);
+        auto state = std::make_shared<CancelState>();
         std::lock_guard lock(mutex_);
         if (closed_ || queue_.size() >= 8) return unavailable();
-        cancel_ = flag;
-        *out = ndk::SharedRefBase::make<Cancellation>(flag);
-        queue_.push_back([this,kind,hat,operationId,flag] {
+        cancel_ = state;
+        *out = ndk::SharedRefBase::make<Cancellation>(state);
+        queue_.push_back([this,kind,hat,operationId,state] {
             waitForPredecessor();
             // A replacement session waits for cancellation and shutdown of the
             // previous owner; it must not reset or probe hardware concurrently.
             std::lock_guard hardwareLock(*hardwareMutex_);
-            capture(kind,hat,operationId,*flag);
+            { std::lock_guard lock(mutex_); running_ = state; if (closed_) state->set(); }
+            capture(kind,hat,operationId,state->flag,state->fd);
+            { std::lock_guard lock(mutex_); running_.reset(); }
             // FindSensor cancels its initial enrollment before Enrolling starts.
             // Keep this session's initialized TA/GPIO across that handoff, as
             // the vendor backend does across operations on an open device.
@@ -379,12 +403,15 @@ class Session final : public BnSession {
         });
         cv_.notify_all(); return ScopedAStatus::ok();
     }
-    void capture(int kind, const Hat& hat, int64_t operationId, const std::atomic_bool& cancel) {
+    void capture(int kind, const Hat& hat, int64_t operationId, const std::atomic_bool& cancel,
+                 int wakeFd) {
         if (cancel || closed_) { error(Error::CANCELED); return; }
 #ifdef GAOKUN3_FP_TEST
         if (captureForTest_) { captureForTest_(transport_,cancel); return; }
 #endif
         if (!load()) return;
+        // 无论从哪里返回，都不留下布防。
+        struct Disarm { gaokun3::Transport& t; ~Disarm() { t.disarm(); } } disarm{transport_};
         if (kind == 1) {
             // 录入须有本HAL生成、仍在有效期内的challenge，以及Gatekeeper为它签发的PIN令牌。
             if (!challenges_->valid(user_,hat.challenge,monotonicMs())) {
@@ -423,6 +450,8 @@ class Session final : public BnSession {
         // time out. The desktop driver's 30-second verify timeout does not
         // apply here either.
         auto pressStart = Clock::time_point{};
+        // 上一次等待是否由所等的报告结束，以及等的是不是抬起。
+        bool reported = false, reportedLift = false;
         while (!cancel && !closed_) {
             // Detection may stay active while authentication is locked out.
             maybeClearTimedLockout();
@@ -562,10 +591,40 @@ class Session final : public BnSession {
                     }
                 }
             }
-            std::this_thread::sleep_for(300ms);
+            // 报告之后的查询没有看到所报告的变化（例如手指只盖住一个检测区），这一轮
+            // 改为300 ms后再查询，以免反复布防。
+            const bool unconfirmed = reported && bool(down) == reportedLift;
+            reportedLift = down;
+            reported = waitForChange(down,latched,wakeFd,unconfirmed,
+                                     kind == 2 && attempted ? pressStart+3s : Clock::time_point::max());
         }
         error(Error::CANCELED);
     }
+    // Goodix在手指不在、或手指在位但等待它抬起时，让MCU报告按下或抬起，在GPIO181上等待，
+    // 其间不查询状态。等待不超过10秒，到时查询一次并重新布防，以免布防丢失后（例如系统
+    // 恢复后重新布防失败）长时间无响应；等待按下时还不超过下一次刷新无手指底图；也不超过
+    // 锁定到期和认证窗口结束（until）。FocalTech、按住时连续取帧、报告未被确认、内核或GPIO
+    // 不支持报告时，与原来一样300 ms后再查询。返回是否由所等的报告结束。
+    bool waitForChange(bool down, bool latched, int wakeFd, bool unconfirmed, Clock::time_point until) {
+        if (transport_.fingerReports() && wakeFd >= 0 && !unconfirmed && (!down || latched)) {
+            int64_t timeout = kMaxReportWaitMs;
+            if (!down) timeout = std::min(timeout,transport_.baseDueInMs());
+            for (const auto end : {lockoutDeadline_,until}) {
+                if (end == Clock::time_point::max()) continue;
+                const auto left = std::chrono::duration_cast<std::chrono::milliseconds>(end-Clock::now()).count();
+                timeout = std::min<int64_t>(timeout,std::max<int64_t>(left,0));
+            }
+            // 已经到时（例如底图因传感器故障一直取不到）时与原来一样300 ms后再查询。
+            bool reported = false;
+            if (timeout > 0) {
+                if (transport_.waitFinger(down,timeout,wakeFd,&reported)) return reported;
+                if (errno != EOPNOTSUPP && errno != EAGAIN) PLOG(WARNING) << "Fingerprint finger report wait failed";
+            }
+        }
+        std::this_thread::sleep_for(300ms);
+        return false;
+    }
+    static constexpr int64_t kMaxReportWaitMs = 10000;
     void loop() {
         for (;;) {
             std::function<void()> fn;
@@ -610,7 +669,7 @@ class Session final : public BnSession {
     std::mutex mutex_;
     std::condition_variable cv_;
     std::deque<std::function<void()>> queue_;
-    std::shared_ptr<std::atomic_bool> cancel_;
+    std::shared_ptr<CancelState> cancel_, running_;
     bool quit_ = false;
     std::thread worker_;
 };

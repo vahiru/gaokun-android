@@ -94,6 +94,15 @@ authenticatorId在录入新手指和`invalidateAuthenticatorId`时更换，删�
   然后按脊线幅度定增益。脊线幅度低于20个计数的帧直接拒绝：两帧无手指图相减只有约4个计数，
   有手指约100个，单靠百分位拉伸会把噪声拉成能通过质量门槛的“纹理”。
   GET_FINGER_STATUS在Goodix上表示手指是否在键上，抬起后读回0。
+- Goodix等待手指时不定时查询状态：手指不在键上时，HAL让MCU报告按下（`ARM_FDT`），等待抬起时
+  让它报告抬起；MCU有待读的报告时拉高GPIO181（ACPI中`\_SB.SPBA`的中断脚），HAL经gpiolib字符
+  设备等这根线的上升沿，读出报告（`READ_FDT`）后再查询一次状态确认。每次等待不超过10秒，
+  到时查询一次状态并重新布防，以免布防丢失后长时间无响应；等待按下时还不超过下一次刷新底图，
+  也不超过锁定到期和认证的3秒窗口。取消或关闭会话时立即结束等待，并告知内核不必在系统恢复
+  后重新布防。报告之后的查询没有确认（例如手指只盖住一个检测区）时，这一轮改为300 ms后再
+  查询。按住期间连续取帧时仍每300 ms查询一次。内核没有`0005`、GPIO181无法申请、MCU连续出错、
+  或这根线在读过之后仍连续几次为高时，记录一条警告，此后回到每300 ms查询。
+  FocalTech没有这样的报告（Windows驱动每30 ms查询一次状态寄存器），仍然定时查询。
 - Goodix底图在操作进行中更新：没有按压时每分钟重取一次。本次操作中读到过手指时，取底图（包括
   会话的第一帧和在按压期间到期的那次）要等键上没有手指满2秒：刚离开的手指会留下痕迹，底图带着它时，上面的扣除会连同脊线一起扣掉。新取的帧和
   原底图做同样的高通相减，只差噪声就直接替换（底图跟着温度慢慢漂移）；否则其中一帧带着
@@ -116,7 +125,7 @@ OTP修补DAC等寄存器。模板和TA来自同一个Windows驱动包（uup-driv
 ## 内核
 
 沿用Android自身的内核基线、配置、DTB和补丁链，不使用NixOS/HyperOS内核替代。
-[`patches/kernel/fingerprint/`](../../../../patches/kernel/fingerprint/)下的4个补丁（`0001` QSEECOM、`0002`常驻驱动、`0003` Goodix分支、`0004` FocalTech初始化修正）随`kernel-apply-patches.sh`一并打入。`CONFIG_GAOKUN3_FPCMD`在Kconfig中默认关闭，由[`kernel-config-android.sh`](../../../../scripts/kernel-config-android.sh)连同`QCOM_QSEECOM`和`GPIO_CDEV`一起打开，并断言为`=y`；按[`prebuilt-boot/README.md`](../prebuilt-boot/README.md)的常规流程编译即可，不需要单独的指纹内核。内核缺`0003`时，Goodix机器上的HAL会在日志里报`Fingerprint kernel driver has no Goodix support`。
+[`patches/kernel/fingerprint/`](../../../../patches/kernel/fingerprint/)下的5个补丁（`0001` QSEECOM、`0002`常驻驱动、`0003` Goodix分支、`0004` FocalTech初始化修正、`0005` Goodix手指报告）随`kernel-apply-patches.sh`一并打入。`CONFIG_GAOKUN3_FPCMD`在Kconfig中默认关闭，由[`kernel-config-android.sh`](../../../../scripts/kernel-config-android.sh)连同`QCOM_QSEECOM`和`GPIO_CDEV`一起打开，并断言为`=y`；按[`prebuilt-boot/README.md`](../prebuilt-boot/README.md)的常规流程编译即可，不需要单独的指纹内核。内核缺`0003`时，Goodix机器上的HAL会在日志里报`Fingerprint kernel driver has no Goodix support`。
 
 `0002`与原交付版本的差异：TA默认路径`/vendor/firmware/fingerpr.mbn`；
 驱动编为built-in；同一时刻只允许一个open；HAL崩溃后release请求shutdown；
@@ -159,7 +168,8 @@ TA或Goodix模板缺失、哈希不符时，fingerprint.mk直接报错。内核�
 新增节点标签和ueventd权限为system:system 0600；SELinux仅允许指纹HAL访问。
 GPIO chip固定核对`f100000.pinctrl`/230 lines，使用line 185，输出加上拉，
 读回确认高10ms→低后等待400ms，并在TA使用期间持有GPIO。成功shutdown后
-恢复输入/下拉再释放；关闭失败则保留所有权。
+恢复输入/下拉再释放；关闭失败则保留所有权。Goodix在INIT后另申请line 181（输入，
+上升沿事件，不改偏置），只用于等待手指报告，shutdown前释放。
 GPIO line FD使用内核的[gpiolib cdev接口](https://github.com/torvalds/linux/blob/master/drivers/gpio/gpiolib-cdev.c)。
 
 ## 匹配
@@ -245,7 +255,8 @@ AddressSanitizer + UBSan下运行：
   （Python的CMAC和HMAC）算出。
 
 合成纹理只是回归测试，推不出真实手指的识别率或误识率。`test-transport.sh`在Linux主机上
-检查真实Transport实现的GPIO持有和恢复、读回失败和INIT失败的清理、shutdown失败后的保留，
+检查真实Transport实现的GPIO持有和恢复、读回失败和INIT失败的清理、shutdown失败后的保留、
+Goodix等待手指报告（不支持时退回查询），
 设备调用全部用模拟实现替换。会话回归模块`gaokun3-fingerprint-session-test`在设备上运行，
 不采集图像，只使用临时目录中的合成模板，覆盖旧会话替换、HW_UNAVAILABLE回调内重试、close回调重入、
 退役会话的challenge在新会话中仍然有效、FocalTech等待抬起期间读出并丢弃待读的帧，以及令牌：录入拒绝伪造、
