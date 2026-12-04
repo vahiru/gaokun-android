@@ -56,7 +56,7 @@ setprop persist.vendor.gaokun3.recovery_entry 1
 派生出来的条目形如：
 
 ```
-title   Recovery (gaokun3) —slot _a
+title   Recovery (gaokun3) — slot _a
 linux   /73190ec6406f225e6e73af9de5be51d7/android/slot_a/Image
 initrd  /73190ec6406f225e6e73af9de5be51d7/android/slot_a/recovery-ramdisk.img
 options androidboot.selinux=enforcing androidboot.veritymode=disabled ...
