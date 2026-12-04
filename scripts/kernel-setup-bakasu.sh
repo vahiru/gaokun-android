@@ -23,10 +23,10 @@
 #   检测到 drivers/kernelsu 就会开启。
 set -uo pipefail
 
-# 钉死的上游 commit（BakaSU 主线，2026-11-16；内核 UAPI 6，要用对应的 BakaSU 管理器 ——
+# 钉死的上游 commit（BakaSU 主线，2026-12-04；内核 UAPI 6，要用对应的 BakaSU 管理器 ——
 # 管理器的 UAPI 与内核不一致时只提示"需要更新"、不能授权）。要升级就改这一行，别改成分支名 ——
 # 分支名会让"同一份脚本"在不同时间产出不同内核。
-BAKASU_PIN=7b65bde0710b5e7c6f755545cb15a4abd417f3a8
+BAKASU_PIN=903493e7c81f539edce1afd0e47e30176fa1d257
 BAKASU_URL=https://github.com/Baka-SU/BakaSU
 
 REPO=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)

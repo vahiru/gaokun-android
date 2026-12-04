@@ -123,8 +123,8 @@ UEFI 2.16 (关闭Secure Boot)
 
 ## 六、内置Root方案（`BakaSU`）
 
-内核通过[`scripts/kernel-setup-bakasu.sh`](../../scripts/kernel-setup-bakasu.sh)集成`BakaSU`（基于KernelSU架构的内核态Root实现，原名ReSukiSU），固定上游提交并打入[`patches/bakasu/`](../../patches/bakasu/README.md)中的补丁：
+内核通过[`scripts/kernel-setup-bakasu.sh`](../../scripts/kernel-setup-bakasu.sh)集成`BakaSU`（基于KernelSU架构的内核态Root实现，原名ReSukiSU），固定上游提交，本地补丁存放于[`patches/bakasu/`](../../patches/bakasu/README.md)（目前没有本地补丁）：
 
-- **构建要求**：主线已移除`strncpy()`，Linux 7.3起arm64原生系统调用从`orig_x0`取第一个参数，相应的兼容修改见[`patches/bakasu/README.md`](../../patches/bakasu/README.md)。
+- **构建要求**：主线已移除`strncpy()`，Linux 7.3起arm64原生系统调用从`orig_x0`取第一个参数。相应的兼容修改已进入BakaSU上游，固定的上游提交须包含`903493e7`。
 - **使用说明**：内核内置BakaSU，检测root的应用可能拒绝运行。BakaSU内核的UAPI版本为6，需要使用对应的BakaSU管理器。
 

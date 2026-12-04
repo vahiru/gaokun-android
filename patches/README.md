@@ -29,7 +29,7 @@ Mesa同样不在本仓库：[gaokun3-dev/mesa](https://github.com/gaokun3-dev/me
 | [`android/packages-apps-lmofreeform/`](android/packages-apps-lmofreeform/) | crDroid `packages/apps/LMOFreeform`（小窗，编入`services.jar`） | [`scripts/crdroid-tree-fixes.py`](../scripts/crdroid-tree-fixes.py) | 新开小窗按屏幕形状而非旋转角决定横竖、调整大小后浮窗视图与小窗虚拟显示的尺寸和触摸换算保持一致、拖动缩放时横向窗口不再变为方形、虚拟显示的新尺寸同步给SurfaceFlinger、小窗按应用要求的横竖方向确定形状 |
 | [`android/angle/`](android/angle/) | AOSP `external/angle`（GLES驱动） | [`scripts/crdroid-tree-fixes.py`](../scripts/crdroid-tree-fixes.py) | 导入RGB565外部缓冲区时不改用BGR565（上游回移；此前在Turnip上，经EGLImage导入的RGB565 AHardwareBuffer红蓝互换） |
 | [`e2fsprogs/`](e2fsprogs/) | Debian `e2fsprogs` 1.47.2-3（Windows安装器自带的`mke2fs.exe`） | [`installer/backend/mke2fs/build.sh`](../installer/backend/mke2fs/build.sh) | `-E android_sparse`下跨块的按字节读写（1 KiB块时`zap_sector()`越界） |
-| [`bakasu/`](bakasu/) | 内核树内`KernelSU/`（BakaSU，原名ReSukiSU） | [`scripts/kernel-setup-bakasu.sh`](../scripts/kernel-setup-bakasu.sh) | 恢复`strncpy()`、arm64 7.3起的系统调用首参数、SELinux策略序号、模块黑名单符号；符号链接与Kconfig/Makefile接入由脚本完成，详见[`bakasu/README.md`](bakasu/README.md) |
+| [`bakasu/`](bakasu/) | 内核树内`KernelSU/`（BakaSU，原名ReSukiSU） | [`scripts/kernel-setup-bakasu.sh`](../scripts/kernel-setup-bakasu.sh) | BakaSU的本地补丁（目前没有，此前的补丁均已进入上游）；符号链接与Kconfig/Makefile接入由脚本完成，详见[`bakasu/README.md`](bakasu/README.md) |
 
 ## 编号与维护规范
 
