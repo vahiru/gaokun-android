@@ -41,6 +41,10 @@ gaokun-android是一个业余开源项目，目前由两名活跃贡献者维护
 - 内核补丁不在本仓库，请向[gaokun3-dev/linux-patches](https://github.com/gaokun3-dev/linux-patches)提交PR。请遵循Linux内核的[编码风格](https://www.kernel.org/doc/html/latest/process/coding-style.html)和提交信息格式（`子系统: 简短英文描述`），并按该仓库`AGENTS.md`的要求附上`Origin:`与`Upstream-Status:`标签。本仓库只在[`scripts/kernel-source.conf`](scripts/kernel-source.conf)中固定所用的内核树。
 - 适合合入主线的通用修复在linux-patches中标有`Upstream-Status: Pending`。如果你希望协助将某个补丁推向上游主线，欢迎在issue或PR中告知。
 
+### AOSP补丁
+
+- 设备树之外的AOSP与crDroid项目的改动以补丁形式存放在[gaokun3-dev/crdroid-patches](https://github.com/gaokun3-dev/crdroid-patches)，请向该仓库提交PR。补丁格式与编号规范见该仓库的README。
+
 ## 许可
 
 提交到本仓库的贡献，将按照本项目的许可证（见[LICENSE](LICENSE)与[NOTICE](NOTICE)）发布。

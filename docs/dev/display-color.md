@@ -29,7 +29,7 @@ DSPP在PCC前面有一个3D LUT（`0013`）。它的13点模式有两个存储�
 ```
 
 - 这是“标准”档的行为。默认输出sRGB，有P3图层才切，不需要modeset，LUT和那一帧同时生效。
-- 输出是P3时，DPU没有逐图层的色域映射，所以不是Display P3的图层都交给GPU（`patches/android/drm-hwcomposer/0002`）。
+- 输出是P3时，DPU没有逐图层的色域映射，所以不是Display P3的图层都交给GPU（`crdroid-patches:patches/drm-hwcomposer/0002`）。
 - 需要`ro.surface_flinger.has_wide_color_display`和`vendor.hwc.drm.force_p3_support`（`device.mk`）。
 - Android的广色域是应用自己声明的。Chromium系浏览器默认不用，要在`flags`里把`Force color profile`设成`Display P3 D65`，这是浏览器的策略。
 
@@ -50,7 +50,7 @@ DSPP在PCC前面有一个3D LUT（`0013`）。它的13点模式有两个存储�
 
 ## 10-bit怎么到面板
 
-SF的帧缓冲写死`RGBA_8888`。有10-bit图层走GPU合成时，HWC用`ClientTargetProperty`请求`RGBA_1010102`，图层没了再请求回来（`patches/android/drm-hwcomposer/0001`）。平面列表要有`ABGR2101010`（`linux-patches:patches/drm/0009`）。`RGBA_1010102`只有2位alpha，所以client target不在最底层时保持8位。
+SF的帧缓冲写死`RGBA_8888`。有10-bit图层走GPU合成时，HWC用`ClientTargetProperty`请求`RGBA_1010102`，图层没了再请求回来（`crdroid-patches:patches/drm-hwcomposer/0001`）。平面列表要有`ABGR2101010`（`linux-patches:patches/drm/0009`）。`RGBA_1010102`只有2位alpha，所以client target不在最底层时保持8位。
 
 面板只收8 bit，所以PINGPONG的空间抖动把多出来的精度抖下去（`linux-patches:patches/drm/0008`）。两路PINGPONG各管半屏。抖动也会处理3D LUT和PCC引入的取整。面板描述必须有`.bpc = 8`，否则`display_info.bpc`是0，抖动不会开。
 
@@ -64,15 +64,15 @@ HDR 图层上屏 ─→ 框架算出提亮后的亮度 ─→ SF 压暗 SDR 图�
 
 - 背光归HWC（`sepolicy/hal_graphics_composer_default.te`）。灯光HAL还在，但框架不再用它调背光。
 - 面板背光寄存器和亮度成线性（`linux-patches:patches/drm/0010`）。提亮倍数就是寄存器的比值。
-- DPU平面不能逐图层调增益，压暗的图层都交给GPU（`patches/android/drm-hwcomposer/0003`）。压暗期间帧缓冲也用10-bit，空间抖动把精度带到面板，暗部不会有色带。
+- DPU平面不能逐图层调增益，压暗的图层都交给GPU（`crdroid-patches:patches/drm-hwcomposer/0003`）。压暗期间帧缓冲也用10-bit，空间抖动把精度带到面板，暗部不会有色带。
 - 倍数表和上限在`etc/displayconfig/display_port_0.xml`。320尼特来自Windows的面板配置，没有实测；提亮和压暗都只用比值，这个数不准只影响上报的尼特值。
 - 有这份配置后，框架内部的亮度0..1对应背光的最小值到最大值。亮度条的位置和overlay里的自动亮度曲线都按背光换算，和背光的对应关系不变。
 - 面板没有分区背光，提亮时黑位跟着背光一起升高。背光比画面慢几百毫秒，所以进出HDR时能看到亮度过渡。
 - 框架只在HDR图层占屏幕10%以上时提亮，省电模式下不提亮。亮度条在最大时没有提亮空间。
 - 色调映射保持默认的500尼特目标。调低它中间调会变亮，但高光压缩得更早，天空这类大面积亮部会发白。
 - HWC只把背光绑给内置屏。sysfs没有说明背光属于哪个连接器，绑给外接显示器的话，它的亮度会写到内置屏上。
-- HWC给内置屏声明HDR10和HLG（`patches/android/drm-hwcomposer/0004`，`vendor.hwc.drm.force_hdr_support`），应用靠`Display.isHdr()`选片源。声明之后SF不再把HDR图层强制交给GPU，平面又做不了色调映射，所以HWC自己转给GPU。
-- `v4l2_codec2`声明HDR静态元数据（`patches/android/v4l2-codec2/0007`），框架才会给HEVC列出`Main10 HDR10`。元数据只来自容器，不解析码流里的SEI；系统的MP4提取器不读`mdcv`和`clli`，只有Media3这类自己解析容器的播放器传得进来。HDR10+不支持。
+- HWC给内置屏声明HDR10和HLG（`crdroid-patches:patches/drm-hwcomposer/0004`，`vendor.hwc.drm.force_hdr_support`），应用靠`Display.isHdr()`选片源。声明之后SF不再把HDR图层强制交给GPU，平面又做不了色调映射，所以HWC自己转给GPU。
+- `v4l2_codec2`声明HDR静态元数据（`crdroid-patches:patches/v4l2-codec2/0007`），框架才会给HEVC列出`Main10 HDR10`。元数据只来自容器，不解析码流里的SEI；系统的MP4提取器不读`mdcv`和`clli`，只有Media3这类自己解析容器的播放器传得进来。HDR10+不支持。
 - ToneMapper13的内容峰值写死4000尼特，不读静态元数据，所以元数据不改变画面。
 - Ultra HDR要应用自己申请`COLOR_MODE_HDR`。Google相册可以提亮；Glimpse和Edge不申请，按SDR显示。Chromium只在系统已经提亮时才按HDR渲染，单张图片不会触发。
 

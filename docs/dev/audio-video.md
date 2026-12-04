@@ -44,7 +44,7 @@
 - **消除启停流爆音（Pop）**：
   - `SpkrLeft BOOST Switch`与`SpkrRight BOOST Switch`控制WSA8830的Boost SoundWire数据端口，与模拟PA增益无关。启用该开关会在每次音频流启动/停止时引发明显的瞬态电流冲击声（Pop），而稳态音量完全不变。因此`audio-route.sh`显式将其保持为`0`（关闭）。
 
-### 2. 3.5mm有线耳机与插拔检测（`patches/android/hardware-interfaces/0001`）
+### 2. 3.5mm有线耳机与插拔检测（`crdroid-patches:patches/hardware-interfaces/0001`）
 
 - **WCD938x耳放完整插值器链路**：
   仅打开`HPHL_RDAC Switch`与`RX_MACRO RX0/1 MUX`不足以让WCD938x输出模拟信号，必须同时打通RX Macro的插值器混音链与Class-H控制器：
@@ -68,11 +68,11 @@
 - **调试注意**：`RX_COMPn Switch`只能在耳机流关闭时改。流开着时由1改为0，`lpass-rx-macro`在流关闭时会跳过关压扩器的步骤，压扩器在硬件里一直开着，直到改回1并再开关一次流，或重启。`HPHx_COMP Switch`由0改为1时，`wcd938x`不会把耳放的增益来源切回压扩器，同样要重启才能生效。
 - **耳机插拔检测与HAL动态端口填充**：
   1. **Framework输入事件检测**：主线内核`wcd938x` MBHC通过`/dev/input/event*`上报`SW_HEADPHONE_INSERT`与`SW_MICROPHONE_INSERT`，不创建旧版`/sys/class/switch/h2w`。设备树overlay必须设置`config_useDevInputEventForAudioJack = true`，`WiredAccessoryManager`才能收到插拔事件。
-  2. **策略XML与`ModulePrimary`修复（`patches/android/hardware-interfaces/0001`）**：
+  2. **策略XML与`ModulePrimary`修复（`crdroid-patches:patches/hardware-interfaces/0001`）**：
      - 在`audio/primary_audio_policy_configuration.xml`（由`audio_policy_configuration.xml`引入）中，可热插拔设备端口（`Wired Headphones`、`Wired Headset`、`Wired Headset Mic`）不可写死`address="CARD_0_DEV_0"`，因为`WiredAccessoryManager`构造连接通知时固定传入`address=""`，写死非空地址会导致策略引擎匹配不到模板端口而丢弃事件。省略`address`后，AOSP默认ALSA地址解析自动回退至`(card=0, device=0)`。
-     - AOSP `libaudiohal@aidl`的`ModulePrimary`继承自基类空实现`Module::populateConnectedDevicePort`（不会像USB/蓝牙子类那样探测硬件填充采样率与通道掩码），而`setDeviceConnectionState`要求连接后的端口必须带有非空`profiles`。`patches/android/hardware-interfaces/0001`在`ModulePrimary`中重写`populateConnectedDevicePort`，当目标端口`profiles`为空时直接复用模板端口声明的`profile`列表。
+     - AOSP `libaudiohal@aidl`的`ModulePrimary`继承自基类空实现`Module::populateConnectedDevicePort`（不会像USB/蓝牙子类那样探测硬件填充采样率与通道掩码），而`setDeviceConnectionState`要求连接后的端口必须带有非空`profiles`。`crdroid-patches:patches/hardware-interfaces/0001`在`ModulePrimary`中重写`populateConnectedDevicePort`，当目标端口`profiles`为空时直接复用模板端口声明的`profile`列表。
 
-## 三、内置麦克风录音修复（`patches/android/hardware-interfaces/0002`、`0003`、`0004`）
+## 三、内置麦克风录音修复（`crdroid-patches:patches/hardware-interfaces/0002`、`0003`、`0004`）
 
 ### 1. 混音器路由
 
@@ -88,31 +88,31 @@ VA_DEC0 Volume = 112, VA_DEC1 Volume = 112
 
 ### 2. 三处用户态HAL修复
 
-1. **ALSA设备地址解析（`patches/android/hardware-interfaces/0002`）**：
-   `XsdcConversion.cpp`在处理`AUDIO_DEVICE_IN_BUILTIN_MIC`时无条件将XML中的`address`覆写为`"bottom"`，抹掉了`audio/primary_audio_policy_configuration.xml`中配置的`"bottom CARD_0_DEV_3"`，导致HAL回退去打开并不存在采集流的`hw:0,0`。`patches/android/hardware-interfaces/0002`保留带有`CARD_x_DEV_y`后缀的自定义地址。
+1. **ALSA设备地址解析（`crdroid-patches:patches/hardware-interfaces/0002`）**：
+   `XsdcConversion.cpp`在处理`AUDIO_DEVICE_IN_BUILTIN_MIC`时无条件将XML中的`address`覆写为`"bottom"`，抹掉了`audio/primary_audio_policy_configuration.xml`中配置的`"bottom CARD_0_DEV_3"`，导致HAL回退去打开并不存在采集流的`hw:0,0`。`crdroid-patches:patches/hardware-interfaces/0002`保留带有`CARD_x_DEV_y`后缀的自定义地址。
 2. **输入Profile约束与移除假MMAP输入**：
    - `hw:0,3`（`MultiMedia4`）向Android框架统一声明`48000 Hz` + 双声道（`AUDIO_CHANNEL_IN_STEREO`；启用`micarray`采集钩子后，钩子内部以4通道打开`hw:0,3`并向框架交付双声道或单声道结果）。若在XML中声明`16000`/`44100`或直接不经重采样下发不支持的参数，ALSA `pcm_open`会失败；收敛为`48000` + `AUDIO_CHANNEL_IN_STEREO`后，`AudioFlinger`会自动为请求16 kHz单声道的应用插入重采样与声道转换。
    - 移除`audio/primary_audio_policy_configuration.xml`中的`mmap_no_irq_in`端口（AOSP `ModulePrimary`对该标志实例化的是只产生随机白噪声的`StreamInMmapStub`测试桩）。
-3. **消除周期性丢块与启动静音（`patches/android/hardware-interfaces/0003`、`0004`）**：
-   - AOSP `StreamAlsa`的采集线程每10 ms从ALSA读取480帧写入容量为3840帧（8块）的`MonoPipe`，但其内部的`OffsetProvider`设置`setpoint = capacity / 2`，将写入速率钳制在平均每11.25 ms一块，导致每8块必然溢出丢弃1块。`patches/android/hardware-interfaces/0003`将采集`MonoPipe`容量翻倍。
-   - AOSP `StreamPrimary::transfer`原本对采集流也按墙钟休眠（`sleep`）定拍，而非按ALSA硬件就绪数据驱动，造成开头约171 ms全零静音与124 ms交付延迟。`patches/android/hardware-interfaces/0004`将采集方向的`transfer`改为直接在`mAlsaDeviceProxy->read()`上阻塞等待硬件数据就绪，启动静音降至0 ms、单次交付耗时降至约1 ms。
+3. **消除周期性丢块与启动静音（`crdroid-patches:patches/hardware-interfaces/0003`、`0004`）**：
+   - AOSP `StreamAlsa`的采集线程每10 ms从ALSA读取480帧写入容量为3840帧（8块）的`MonoPipe`，但其内部的`OffsetProvider`设置`setpoint = capacity / 2`，将写入速率钳制在平均每11.25 ms一块，导致每8块必然溢出丢弃1块。`crdroid-patches:patches/hardware-interfaces/0003`将采集`MonoPipe`容量翻倍。
+   - AOSP `StreamPrimary::transfer`原本对采集流也按墙钟休眠（`sleep`）定拍，而非按ALSA硬件就绪数据驱动，造成开头约171 ms全零静音与124 ms交付延迟。`crdroid-patches:patches/hardware-interfaces/0004`将采集方向的`transfer`改为直接在`mAlsaDeviceProxy->read()`上阻塞等待硬件数据就绪，启动静音降至0 ms、单次交付耗时降至约1 ms。
 
-## 四、低延迟音频播放与音游偏移修复（`patches/android/tinyalsa/0001`、`patches/android/hardware-interfaces/0006`、`0011`、`linux-patches:patches/audio/0008`）
+## 四、低延迟音频播放与音游偏移修复（`crdroid-patches:patches/tinyalsa/0001`、`crdroid-patches:patches/hardware-interfaces/0006`、`0011`、`linux-patches:patches/audio/0008`）
 
-1. **`tinyalsa`周期重算修复（`patches/android/tinyalsa/0001`）**：
-   AOSP `libaudiohal@aidl`请求打开`hw:0,1`时传入`period_size=1024, period_count=4`，而内核`q6apm-dai`要求period是固定步长的整数倍（当时为480帧），在`SNDRV_PCM_IOCTL_HW_REFINE`中将`period_size`向上取整为`1440`（`buffer_size=5760`）。然而`external/tinyalsa_new/src/pcm.c`的`pcm_set_config()`仍用修改前的`1024`计算`sw_params.stop_threshold = 4096`。当环形缓冲区剩余帧数达到`5760 - 4096 = 1664`帧时，ALSA立即误判XRUN并中断流，引发持续爆音与断流。`patches/android/tinyalsa/0001`修正`pcm_set_config()`以内核返回的实际`period_size`计算`buffer_size`与`stop_threshold`。
+1. **`tinyalsa`周期重算修复（`crdroid-patches:patches/tinyalsa/0001`）**：
+   AOSP `libaudiohal@aidl`请求打开`hw:0,1`时传入`period_size=1024, period_count=4`，而内核`q6apm-dai`要求period是固定步长的整数倍（当时为480帧），在`SNDRV_PCM_IOCTL_HW_REFINE`中将`period_size`向上取整为`1440`（`buffer_size=5760`）。然而`external/tinyalsa_new/src/pcm.c`的`pcm_set_config()`仍用修改前的`1024`计算`sw_params.stop_threshold = 4096`。当环形缓冲区剩余帧数达到`5760 - 4096 = 1664`帧时，ALSA立即误判XRUN并中断流，引发持续爆音与断流。`crdroid-patches:patches/tinyalsa/0001`修正`pcm_set_config()`以内核返回的实际`period_size`计算`buffer_size`与`stop_threshold`。
 2. **移除假MMAP输出端口**：
    与输入侧同理，从`audio/primary_audio_policy_configuration.xml`中移除`mmap_no_irq_out`（对应的`StreamOutMmapStub`会把走AAudio MMAP路径的游戏音频静默丢弃）。
-3. **播放方向取消墙钟跳帧（`patches/android/hardware-interfaces/0006`）**：
-   AOSP示例实现`StreamPrimary::transfer`在播放方向同样维护一条合成墙钟：一旦上层混音线程唤醒稍晚，HAL就打印`skipping transfer`并将整块音频直接丢弃，导致音乐游戏出现严重的节奏漂移与吞音。`patches/android/hardware-interfaces/0006`在播放方向当ALSA proxy就绪时直接调用阻塞式ALSA写入，由声卡硬件时钟自然反压上层混音线程。
-4. **播放缓冲只用3个period（`patches/android/hardware-interfaces/0011`）**：
-   alsa_utils给内置设备配ALSA缓冲时，period数统一取`ro.hardware.audio.tinyalsa.period_count`（默认4），播放和录音共用。`patches/android/hardware-interfaces/0011`在`openProxyForAttachedDevice()`里只对输出设备改用`ro.vendor.audio.primary.out_period_count`（`device.mk`设3）：块大小不变，只是切成3个period，内核`q6apm-dai`再按播放period步长向上取整。播放块为5 ms（`ro.vendor.audio.primary.out_latency_ms=5`）时得到3 × 240帧（15 ms）。录音方向保持4个，因为采集钩子在I/O线程里处理85 ms的块（通话降噪最长约51 ms才回退），这段时间新来的数据要靠录音缓冲接住。播放不能再减到2个：DSP缺数据时会扣着最后一个period不放，ALSA不会报XRUN，FastMixer与轨道的欠载计数也都是0，断音只能在游戏里听出来。
+3. **播放方向取消墙钟跳帧（`crdroid-patches:patches/hardware-interfaces/0006`）**：
+   AOSP示例实现`StreamPrimary::transfer`在播放方向同样维护一条合成墙钟：一旦上层混音线程唤醒稍晚，HAL就打印`skipping transfer`并将整块音频直接丢弃，导致音乐游戏出现严重的节奏漂移与吞音。`crdroid-patches:patches/hardware-interfaces/0006`在播放方向当ALSA proxy就绪时直接调用阻塞式ALSA写入，由声卡硬件时钟自然反压上层混音线程。
+4. **播放缓冲只用3个period（`crdroid-patches:patches/hardware-interfaces/0011`）**：
+   alsa_utils给内置设备配ALSA缓冲时，period数统一取`ro.hardware.audio.tinyalsa.period_count`（默认4），播放和录音共用。`crdroid-patches:patches/hardware-interfaces/0011`在`openProxyForAttachedDevice()`里只对输出设备改用`ro.vendor.audio.primary.out_period_count`（`device.mk`设3）：块大小不变，只是切成3个period，内核`q6apm-dai`再按播放period步长向上取整。播放块为5 ms（`ro.vendor.audio.primary.out_latency_ms=5`）时得到3 × 240帧（15 ms）。录音方向保持4个，因为采集钩子在I/O线程里处理85 ms的块（通话降噪最长约51 ms才回退），这段时间新来的数据要靠录音缓冲接住。播放不能再减到2个：DSP缺数据时会扣着最后一个period不放，ALSA不会报XRUN，FastMixer与轨道的欠载计数也都是0，断音只能在游戏里听出来。
 5. **播放period步长240帧（`linux-patches:patches/audio/0008`）**：
    主线`q6apm-dai`把播放和录音的period与缓冲都限制为480帧（10 ms）的整数倍，注释称是为了适应DSP的限制。这样HAL即使改用5 ms的块，ALSA缓冲仍至少是3 × 480帧。实测SC8280XP的ADSP播放5 ms的period没有问题：扬声器（`MultiMedia2`，WSA codec DMA）和有线耳机（`MultiMedia1`，RX codec DMA）用3 × 240帧在游戏里都没有断音，扬声器上声学回环测得的时间戳误差与10 ms时相同。DSP真正需要的是排队的period多于两个，所以`0011`的3个period仍然必要。录音保持480帧。
    代价：HAL写入时DSP手上剩两个period，即10 ms，原来是20 ms，FastMixer或HAL写线程偶尔停顿超过10 ms就可能断音，而且没有计数器能看到。primary是唯一的输出，息屏放音乐等所有播放都按5 ms的周期运行，FastMixer和HAL的唤醒次数翻倍，对续航的影响尚未实测。
    `0008`必须与`out_latency_ms=5`一起使用：内核还是480帧步长时，period会被取整到480帧，缓冲并不缩短；内核是240帧步长、播放块却是10 ms时，ALSA是3 × 240帧而HAL一次写入两个period，DSP手上可能只剩一个period，有断音风险，尚未实测。若发布后出现断音，可先把`out_period_count`改为4（4 × 240帧，已测无断音），不必改内核。
 
-## 五、蓝牙耳机通话（HFP软件数据通路，`patches/android/hardware-interfaces/0012`）
+## 五、蓝牙耳机通话（HFP软件数据通路，`crdroid-patches:patches/hardware-interfaces/0012`）
 
 ### 1. 数据通路
 
@@ -129,7 +129,7 @@ VA_DEC0 Volume = 112, VA_DEC1 Volume = 112
 
 1. **`device.mk`的两个属性**：`bluetooth.sco.managed_by_audio=true`让音频框架按路由开关SCO，框架在`AudioDeviceBroker`构造时读入，蓝牙协议栈经`AudioManager.isScoManagedByAudio()`获知，只在这个模式下建立HFP会话（`bta_ag_init_hfp_client_interface()`）；`bluetooth.hfp.software_datapath.enabled=true`只由协议栈读取，让HFP会话使用软件数据通路，否则协议栈按硬件offload建链。修改后要重启。前者还依赖ROM中的两个aconfig开关`android.media.audio.sco_managed_by_audio`与`android.media.audio.amsco_available_api`（A17默认开启）。
 2. **`audio/bluetooth_audio_policy_configuration.xml`**：frameworks/av的`bluetooth_with_le_audio_policy_configuration_7_0.xml`加上HFP的混音口、设备口与路由。混音口按`ModuleBluetooth`的约定声明（`audio/aidl/default/bluetooth/DevicePortProxy.cpp`）：采样率固定为32 kHz，HAL再重采样到协商出的8、16或32 kHz；输出为立体声，因为16位单声道的会话在`loadAudioConfig()`中按立体声报给框架，写入时由HAL转成单声道，写成单声道时打开输出会因声道数不符而失败，SCO输出设备无法注册；输入为单声道。
-3. **`patches/android/hardware-interfaces/0012`**：示例HAL的`StreamBluetooth::bluetoothParametersUpdated()`按`BT_SCO`参数（`IBluetooth`的`ScoConfig.isEnabled`，默认为false）开关HFP输出流，而SCO由音频托管时框架从不下发`BT_SCO=on`，初始化时还会下发`BT_SCO=off`。不打这个补丁时，SCO建立后耳机状态机一下发耳机名称与WBS状态，输出流就被挂起，此后的数据都被丢弃：路由、SCO链路与会话看上去都正常，耳机里却没有声音。补丁让HFP输出流不再受这个参数控制。
+3. **`crdroid-patches:patches/hardware-interfaces/0012`**：示例HAL的`StreamBluetooth::bluetoothParametersUpdated()`按`BT_SCO`参数（`IBluetooth`的`ScoConfig.isEnabled`，默认为false）开关HFP输出流，而SCO由音频托管时框架从不下发`BT_SCO=on`，初始化时还会下发`BT_SCO=off`。不打这个补丁时，SCO建立后耳机状态机一下发耳机名称与WBS状态，输出流就被挂起，此后的数据都被丢弃：路由、SCO链路与会话看上去都正常，耳机里却没有声音。补丁让HFP输出流不再受这个参数控制。
 
 ### 3. 调试
 
@@ -160,10 +160,10 @@ VA_DEC0 Volume = 112, VA_DEC1 Volume = 112
 
 | 补丁 | 位置 | 解决的问题 |
 |---|---|---|
-| `patches/android/v4l2-codec2/0003` | `external/v4l2_codec2` | `V4L2Device::getDeviceInfosForType()`原本写死只扫描`/dev/video0..9`；启用相机`camss`后VFE占用了`video0..31`，解码器被推到`video32`，导致硬解静默消失。将扫描上界扩大至64 |
-| `patches/android/v4l2-codec2/0005` | `external/v4l2_codec2` | HEVC码流的首个配置缓冲（VPS/SPS/PPS）合并进第一帧DMA-BUF（不小于输入缓冲区），避免固件因缺少`CODECCONFIG`标志在`SOURCE_CHANGE`前等待输出缓冲而死锁 |
+| `crdroid-patches:patches/v4l2-codec2/0003` | `external/v4l2_codec2` | `V4L2Device::getDeviceInfosForType()`原本写死只扫描`/dev/video0..9`；启用相机`camss`后VFE占用了`video0..31`，解码器被推到`video32`，导致硬解静默消失。将扫描上界扩大至64 |
+| `crdroid-patches:patches/v4l2-codec2/0005` | `external/v4l2_codec2` | HEVC码流的首个配置缓冲（VPS/SPS/PPS）合并进第一帧DMA-BUF（不小于输入缓冲区），避免固件因缺少`CODECCONFIG`标志在`SOURCE_CHANGE`前等待输出缓冲而死锁 |
 | `linux-patches:patches/iris/0001` | `drivers/media/platform/qcom/iris/` | 引入`core->hw_powered`标志，防止解码器下电后残余中断触发未供电寄存器读取导致内核崩溃 |
-| `linux-patches:patches/iris/0002` | `drivers/media/platform/qcom/iris/` | 客户端订阅了`V4L2_EVENT_SOURCE_CHANGE`、事件还没到时，让`VIDIOC_G_FMT(CAPTURE)`返回`-EINVAL`，与venus相同（参数`venus_compat_gfmt`，默认`Y`）。`v4l2_codec2`在启动时据此不建初始输出队列（`patches/android/v4l2-codec2/0002`，只记一行INFO）。设为`N`时，`v4l2_codec2`会在码流头之前按128x128开启CAPTURE队列，gen1固件解H.264与HEVC时随即报致命错误（`sys error`，类型1），所以必须保持`Y` |
+| `linux-patches:patches/iris/0002` | `drivers/media/platform/qcom/iris/` | 客户端订阅了`V4L2_EVENT_SOURCE_CHANGE`、事件还没到时，让`VIDIOC_G_FMT(CAPTURE)`返回`-EINVAL`，与venus相同（参数`venus_compat_gfmt`，默认`Y`）。`v4l2_codec2`在启动时据此不建初始输出队列（`crdroid-patches:patches/v4l2-codec2/0002`，只记一行INFO）。设为`N`时，`v4l2_codec2`会在码流头之前按128x128开启CAPTURE队列，gen1固件解H.264与HEVC时随即报致命错误（`sys error`，类型1），所以必须保持`Y` |
 | `linux-patches:patches/iris/0003` | `drivers/media/platform/qcom/iris/` | 在非动态分辨率切换（非DRC）的`CAPTURE streamoff`路径发送`HFI_FLUSH_ALL`而非`HFI_FLUSH_OUTPUT`，修复视频拖动进度条（seek）或关闭播放器时固件等待`HFI_FLUSH_OUTPUT`响应超时导致的卡死 |
 | 主线`200473c198`（v7.4-rc1） | `drivers/media/platform/qcom/iris/` | iris加载固件时把`0x0..0x25800000`作为视频内容保护范围交给TZ，只有安全会话可以使用。`iris`主域（SID `0x2a00`）的IOVA从高往低分配，在`v4l2-codec2/0011`之前，每路1080p解码约占260–310 MiB，1440p约占735 MiB（之后分别约为150 MiB和290 MiB），同时打开的会话较多时，普通会话的缓冲区会被映射进这个范围，解码器一访问，整板即复位，内核不留任何记录。主线驱动在探测时用`dma_iova_try_alloc()`在主域中保留该范围（7.2.9上由本仓的设备树补丁以`iommu-addresses`保留）。地址空间不足时，映射失败，对应会话的`VIDIOC_QBUF`或`VIDIOC_STREAMON`返回错误，该路解码失败，不再复位。CB15（编码器ARP，见下文）有独立的页表，不受影响 |
 | `linux-patches:patches/dts/0036` | `arch/arm64/boot/dts/qcom/sc8280xp.dtsi` | 驱动按原始帧大小估算编码负载，单路1080p30实时编码就请求约1.08 GHz，视频编解码硬件的核心时钟（`video_cc_mvs0_clk`）原来一直处于最高档560 MHz。在这个频率下，编码器的VSP偶尔在一帧中途停住，固件看门狗随即复位硬件（`VCODEC HW is hung due to (CCE 0 VPP 0 VSP 1)`），丢掉3帧后以IDR重新开始，约每7500帧一次，与会话数、CPU空闲状态和DDR带宽投票无关；MMCX与MX电压不变而核心时钟为444 MHz或240 MHz时不出现。Windows驱动在这颗SoC上最高也只用到444 MHz。补丁去掉533与560 MHz两档，驱动请求更高的频率时落在444 MHz。444 MHz下单路按120 fps实时解码3840x2160的HEVC（8位与10位）与VP9仍没有一帧晚过一个帧周期，H.264 4K不限速约100 fps，4K编码在输入预先填好时约160 fps，吞吐量约比560 MHz低20% |
@@ -182,15 +182,15 @@ VA_DEC0 Volume = 112, VA_DEC1 Volume = 112
 | `linux-patches:patches/iris/0028` | `drivers/media/platform/qcom/iris/` | 冷启动时，在释放固件之前清零CTRL_INIT与CTRL_STATUS，值不为0时告警`stale boot handshake`。固件因此总在复位处理里等主机完成内存保护与UC区域的设置，主机的轮询也不会读到上一次留下的状态。热恢复路径不变 |
 | `linux-patches:patches/iris/0029` | `drivers/media/platform/qcom/iris/` | 固件重载任务改在可冻结的工作队列上运行。原来它在系统挂起期间照常运行，可能与`pm_runtime_force_suspend()`交叠：正在等待SYS_INIT的重载会让断电失败从而中止挂起，或者让仍在启动的固件断电。现在冻结器会等进行中的重载完成，之后排入的重载（包括热启动失败时排入的）在系统恢复后运行 |
 | `linux-patches:patches/iris/0032` | `drivers/media/platform/qcom/iris/` | `iris_hfi_get_v4l2_color_primaries()`把固件报告的解码码流三原色（H.273编号）换算成V4L2色彩空间，其中DCI-P3一项的标签与返回值写反（主线同样如此）：三原色11（SMPTE RP 431-2，DCI-P3）被报告为默认值，12（SMPTE EG 432-1，D65白点的P3）被报告为`V4L2_COLORSPACE_RAW`。补丁把11映射为`V4L2_COLORSPACE_DCI_P3`，12没有对应的V4L2色彩空间，报告为默认值。SC8280XP上gen1解码器不会用到这一映射：其固件在色彩属性里只给三原色编号，驱动按gen2的打包格式解析，未找到视频信号类型标志，因此在补丁前后都报告默认值；其他gen1平台尚未验证。`v4l2_codec2`不读取驱动报告的色彩信息，Android上没有可见变化 |
-| `patches/android/v4l2-codec2/0011` | `external/v4l2_codec2` | 解码器的输入缓冲区改回1080p及以下2 MiB、以上8 MiB（LineageOS为满足旧版iris的最坏值改成了16 MiB和64 MiB），每路1080p会话的输入缓冲区从256 MiB降到32 MiB。应用设置了更大的`max-input-size`时仍采用应用的值。大小在配置解码器时确定：按1080p及以下配置的会话，单帧码流不能超过2 MiB，码流中途提高分辨率后也是如此；1080p以上的VP9不能超过8 MiB（原为13.5 MiB）。Chromium在关键帧放不下时会用更大的缓冲区重建解码器，Media3按自适应码流中最大的格式分配。必须与`linux-patches:patches/iris/0016`一起使用：在不含iris/0016的内核上，1080p及以下的解码与1080p以上的VP9解码会在启动时报错退出 |
-| `patches/android/v4l2-codec2/0014` | `external/v4l2_codec2` | `flush()`把仍排在驱动里的输出帧移入复用队列，再逐个投递任务重新排队。若这期间来了分辨率或位深变化（例如flush后立即seek到位深不同的部分），输出队列按新格式重新分配，已投递的旧帧却拿到新队列的缓冲编号、带着按旧格式分配的缓冲排进去：8位切到10位时NV12缓冲小于P010平面，`VIDIOC_QBUF`失败（videobuf2：`failed to attach dmabuf`），组件报错；反方向时P010缓冲会被当成NV12写入。补丁给输出队列的分配计数，丢弃早于最近一次分配取出的复用帧，块回到原来的缓冲池 |
-| `patches/android/v4l2-codec2/0015` | `external/v4l2_codec2` | 框架把`C2StreamPictureSizeInfo::output`放进输出格式；对使用输出缓冲数组的客户端（同步模式下的NDK客户端，或调用`getOutputBuffers()`的客户端），按它的宽高分配复制帧用的缓冲。组件原来在分辨率变化后不更新画面尺寸，分辨率变大后框架无法复制（`tried 5 realloc and failed`），解码报错。补丁在新尺寸的第一帧把画面尺寸写回接口并放进该帧的`configUpdate`，与软件解码器相同 |
-| `patches/android/v4l2-codec2/0016` | `external/v4l2_codec2` | 框架只在解码器的输出像素格式允许`HAL_PIXEL_FORMAT_YCBCR_P010`时，才在颜色格式里列出`COLOR_FormatYUVP010`。HEVC与VP9解码器对HEVC Main 10与VP9 Profile 2输出P010，但原来没有这个参数。补丁按软件VP9/AV1解码器的方式声明`YCBCR_420_888`、P010（支持10位档次且gralloc能分配P010时）与`IMPLEMENTATION_DEFINED`；解码器仍按码流决定输出NV12还是P010 |
-| `patches/android/v4l2-codec2/0019` | `external/v4l2_codec2` | 轮询线程在`poll()`只返回`POLLERR`时原来立即重新轮询缓冲。两个队列都没有排队的缓冲时，`v4l2_m2m_poll()`马上返回`POLLERR`，于是每次解码器启动到第一次送入码流之间（3–40 ms）空转上万次，vb2队列出错后则一直空转，错误也传不到解码器。补丁在这种情况下只投递一次回调（真正的队列错误由`VIDIOC_DQBUF`返回`-EIO`暴露），停止轮询缓冲，直到下一次`VIDIOC_QBUF`或`VIDIOC_STREAMON`。编码器共用这个轮询线程 |
-| `patches/android/v4l2-codec2/0020` | `external/v4l2_codec2` | 事件回调投递之后、解码器线程把事件取走之前，`poll()`一直返回`POLLPRI`，轮询线程反复投递回调，多出来的回调`VIDIOC_DQEVENT`拿到`ENOENT`。补丁在事件回调执行期间不轮询`POLLPRI`，回调执行完再恢复 |
-| `patches/android/v4l2-codec2/0021` | `external/v4l2_codec2` | 解码器进入错误状态后，`serviceDeviceTask()`不再处理设备，没有取走的事件让`poll()`一直返回`POLLPRI`，轮询线程与解码器线程合计占用接近两个CPU核心，直到解码器被销毁。补丁在`onError()`中停止轮询 |
-| `patches/android/v4l2-codec2/0022` | `external/v4l2_codec2` | 没有任何解码设备列出该编码格式（或级别控件没有可识别的级别）时，`DecodeInterface`使用内置的默认级别表，VP9原来只到5级（3840x2160约37 fps）。补丁在这张表里补上5.1与5.2级（4K约141 fps），与`0023`改过的`V4L2Device`默认表保持一致。iris gen1解码器没有级别控件，`DecodeInterface`收到的是`V4L2Device`的默认表，见`0023` |
-| `patches/android/v4l2-codec2/0023` | `external/v4l2_codec2` | 驱动没有VP9级别控件时，`V4L2Device::queryC2Levels()`返回自己的默认级别表，VP9原来也只到5级。iris gen1解码器没有VP9级别控件，应用看到的就是这张表；按码流级别判断时，会把4K60的VP9（5.1级）判为超出硬件能力而转用软解。补丁补上5.1与5.2级，实际可用的尺寸与帧率仍受`media_codecs_c2.xml`的限制。实测`MediaCodecList.findDecoderForFormat()`对4K60（5.1级）与4K120（5.2级）的VP9选中`c2.v4l2.vp9.decoder`，此前返回空 |
+| `crdroid-patches:patches/v4l2-codec2/0011` | `external/v4l2_codec2` | 解码器的输入缓冲区改回1080p及以下2 MiB、以上8 MiB（LineageOS为满足旧版iris的最坏值改成了16 MiB和64 MiB），每路1080p会话的输入缓冲区从256 MiB降到32 MiB。应用设置了更大的`max-input-size`时仍采用应用的值。大小在配置解码器时确定：按1080p及以下配置的会话，单帧码流不能超过2 MiB，码流中途提高分辨率后也是如此；1080p以上的VP9不能超过8 MiB（原为13.5 MiB）。Chromium在关键帧放不下时会用更大的缓冲区重建解码器，Media3按自适应码流中最大的格式分配。必须与`linux-patches:patches/iris/0016`一起使用：在不含iris/0016的内核上，1080p及以下的解码与1080p以上的VP9解码会在启动时报错退出 |
+| `crdroid-patches:patches/v4l2-codec2/0014` | `external/v4l2_codec2` | `flush()`把仍排在驱动里的输出帧移入复用队列，再逐个投递任务重新排队。若这期间来了分辨率或位深变化（例如flush后立即seek到位深不同的部分），输出队列按新格式重新分配，已投递的旧帧却拿到新队列的缓冲编号、带着按旧格式分配的缓冲排进去：8位切到10位时NV12缓冲小于P010平面，`VIDIOC_QBUF`失败（videobuf2：`failed to attach dmabuf`），组件报错；反方向时P010缓冲会被当成NV12写入。补丁给输出队列的分配计数，丢弃早于最近一次分配取出的复用帧，块回到原来的缓冲池 |
+| `crdroid-patches:patches/v4l2-codec2/0015` | `external/v4l2_codec2` | 框架把`C2StreamPictureSizeInfo::output`放进输出格式；对使用输出缓冲数组的客户端（同步模式下的NDK客户端，或调用`getOutputBuffers()`的客户端），按它的宽高分配复制帧用的缓冲。组件原来在分辨率变化后不更新画面尺寸，分辨率变大后框架无法复制（`tried 5 realloc and failed`），解码报错。补丁在新尺寸的第一帧把画面尺寸写回接口并放进该帧的`configUpdate`，与软件解码器相同 |
+| `crdroid-patches:patches/v4l2-codec2/0016` | `external/v4l2_codec2` | 框架只在解码器的输出像素格式允许`HAL_PIXEL_FORMAT_YCBCR_P010`时，才在颜色格式里列出`COLOR_FormatYUVP010`。HEVC与VP9解码器对HEVC Main 10与VP9 Profile 2输出P010，但原来没有这个参数。补丁按软件VP9/AV1解码器的方式声明`YCBCR_420_888`、P010（支持10位档次且gralloc能分配P010时）与`IMPLEMENTATION_DEFINED`；解码器仍按码流决定输出NV12还是P010 |
+| `crdroid-patches:patches/v4l2-codec2/0019` | `external/v4l2_codec2` | 轮询线程在`poll()`只返回`POLLERR`时原来立即重新轮询缓冲。两个队列都没有排队的缓冲时，`v4l2_m2m_poll()`马上返回`POLLERR`，于是每次解码器启动到第一次送入码流之间（3–40 ms）空转上万次，vb2队列出错后则一直空转，错误也传不到解码器。补丁在这种情况下只投递一次回调（真正的队列错误由`VIDIOC_DQBUF`返回`-EIO`暴露），停止轮询缓冲，直到下一次`VIDIOC_QBUF`或`VIDIOC_STREAMON`。编码器共用这个轮询线程 |
+| `crdroid-patches:patches/v4l2-codec2/0020` | `external/v4l2_codec2` | 事件回调投递之后、解码器线程把事件取走之前，`poll()`一直返回`POLLPRI`，轮询线程反复投递回调，多出来的回调`VIDIOC_DQEVENT`拿到`ENOENT`。补丁在事件回调执行期间不轮询`POLLPRI`，回调执行完再恢复 |
+| `crdroid-patches:patches/v4l2-codec2/0021` | `external/v4l2_codec2` | 解码器进入错误状态后，`serviceDeviceTask()`不再处理设备，没有取走的事件让`poll()`一直返回`POLLPRI`，轮询线程与解码器线程合计占用接近两个CPU核心，直到解码器被销毁。补丁在`onError()`中停止轮询 |
+| `crdroid-patches:patches/v4l2-codec2/0022` | `external/v4l2_codec2` | 没有任何解码设备列出该编码格式（或级别控件没有可识别的级别）时，`DecodeInterface`使用内置的默认级别表，VP9原来只到5级（3840x2160约37 fps）。补丁在这张表里补上5.1与5.2级（4K约141 fps），与`0023`改过的`V4L2Device`默认表保持一致。iris gen1解码器没有级别控件，`DecodeInterface`收到的是`V4L2Device`的默认表，见`0023` |
+| `crdroid-patches:patches/v4l2-codec2/0023` | `external/v4l2_codec2` | 驱动没有VP9级别控件时，`V4L2Device::queryC2Levels()`返回自己的默认级别表，VP9原来也只到5级。iris gen1解码器没有VP9级别控件，应用看到的就是这张表；按码流级别判断时，会把4K60的VP9（5.1级）判为超出硬件能力而转用软解。补丁补上5.1与5.2级，实际可用的尺寸与帧率仍受`media_codecs_c2.xml`的限制。实测`MediaCodecList.findDecoderForFormat()`对4K60（5.1级）与4K120（5.2级）的VP9选中`c2.v4l2.vp9.decoder`，此前返回空 |
 
 ### 3. 硬件视频编码
 
@@ -217,15 +217,15 @@ VA_DEC0 Volume = 112, VA_DEC1 Volume = 112
 
 #### `v4l2_codec2`侧
 
-- **`patches/android/v4l2-codec2/0008`**：编码器输入块的用途加上`C2MemoryUsage::CPU_READ`。组件要在CPU上映射第一块输入来读平面布局，录屏送来的RGB还要逐帧在CPU上转成NV12；输入块没有CPU读用途时gralloc拒绝lock，相机录像和录屏在第一帧就失败。`C2StreamUsageTuning`里放的是C2的用途位，不能填gralloc常量：gralloc的`SW_READ_OFTEN`（`0x3`）按C2的位读是`READ_PROTECTED`，录屏会一帧都拿不到。
-- **`patches/android/v4l2-codec2/0009`**：新增`c2.v4l2.hevc.encoder`，由`ro.vendor.v4l2_codec2.encoder.supported.hevc`把守。只提供Main档次：输入是8位NV12，Main Still Picture一个码流只能有一张图，Main 10要10位输入。级别1到5.2，默认4.1，按尺寸、帧率和码率自动抬到够用的最低一级（H.265表A.8、A.9，以及A.4.1对单边长度的限制）。iris gen1没有`V4L2_CID_MPEG_VIDEO_PREPEND_SPSPPS_TO_IDR`，参数集由组件缓存后插到每个IRAP图像前：H.264是SPS/PPS（上游已有），HEVC是VPS/SPS/PPS。
-- **`patches/android/v4l2-codec2/0010`**：单平面输入（NV12而不是NV12M）送缓冲时，长度改按驱动要求的`sizeimage`给。原来按一帧的数据量（步长×按32对齐的高×1.5）给，而iris把整帧大小补齐到4 KiB的倍数。步长是128的奇数倍、对齐后的高是32的奇数倍时（640x480、800x480、854x480、352x288、120x160等），长度差2048字节，第一次`VIDIOC_QBUF`就被videobuf2拒绝，组件随即报错；打开`videobuf2_common`的`debug`参数后，内核日志里能看到`invalid dmabuf length`。多平面分支本来就用驱动给的大小。
-- **`patches/android/v4l2-codec2/0012`**：编码器格式转换器的帧改按驱动格式中的高分配。需要转换的输入（录屏送来的RGB、应用用GL渲染后送入的Surface）由组件逐帧转成NV12，转换用的帧按`codedSize()`分配，这个尺寸原来由`V4L2Device::allocatedSizeFromV4L2Format()`从`sizeimage`反推。iris把`sizeimage`补齐到4 KiB的倍数后，640x480反推成640x482，minigbm把482行对齐到512行，色度平面放在其后；驱动按单平面NV12的布局，在`bytesperline`×高（640×480）处读色度。每帧的色度因此取自写入位置之上32行，画面顶部64行变绿，整幅颜色下移。步长是128的奇数倍、对齐后的高是32的奇数倍时一帧比整页少2048字节，只有步长不超过1152时这2048字节才够一行，反推出的高才偏大，所以受影响的是640x480、800x480、854x480、352x288、120x160这类尺寸；1920x1440等更宽的尺寸虽然也补齐，反推出的高仍然准确。字节缓冲输入和NV12的Surface不经转换，不受影响。补丁只对单平面格式改用格式中的高，多平面格式的各平面本来就分别带偏移。
-- **`patches/android/v4l2-codec2/0013`**：编码器的宏块码率控制（`MB_RC_ENABLE`）与GOP长度改为各设一次。原来两者放在同一次`VIDIOC_S_EXT_CTRLS`里，iris没有`MB_RC_ENABLE`，整次调用被拒，GOP长度停在驱动默认的30，固件在组件请求的IDR之间每30帧再插一个I帧（录屏120 fps、2 s间隔时，这些I帧约占码流的六分之一）。现在先查GOP长度的取值范围：最小值为0时设为0，驱动不接受0或最小值大于0时改设它支持的最大值（控件框架会把超出范围的整数夹到范围内而不报错，直接设0在最小值为1的驱动上就成了每帧一个关键帧）；关键帧间隔为负时只在第一帧和请求时出关键帧。必须与`linux-patches:patches/iris/0018`一起使用。
-- **`patches/android/v4l2-codec2/0017`**：固件不带码流地返回一帧（丢帧、数据损坏，或长度为0），iris给出带`V4L2_BUF_FLAG_ERROR`或长度为0的缓冲，组件原来直接丢弃它。工作项按顺序完成，每一项都要等到输出，于是会话从这一帧起一帧不出，也不报错。没有B帧时输出按输入顺序返回，补丁把最早一个还在等待输出的工作项以`FLAG_DROP_FRAME`完成（与解码组件相同），连续丢30帧（30 fps下约1 s）时报错，让应用可以重建编码器或换用软编。排空时末尾带`V4L2_BUF_FLAG_LAST`的空缓冲仍只结束排空。
-- **`patches/android/v4l2-codec2/0018`**：编码器实例计数原来在组件析构时才减少，而框架在`release()`返回后还会持有组件一段时间；资源管理器收回编码器后立即重试时，可能因为旧组件对象还没析构而再次撞到上限。补丁在`release()`关闭设备之后减少计数，并保证只减一次。
-- **`patches/android/v4l2-codec2/0024`**：设备的HEVC编码器接受P010输入、gralloc也能分配P010时，HEVC编码组件提供Main 10档次并声明P010输入格式；否则只提供Main，与原来相同。Main 10会话使用单平面P010输入，布局与设备一致的P010帧直接送入硬件，其他布局逐帧复制。8位YUV输入扩展为10位（无损），RGB输入按BT.601有限范围转换后扩展；P010帧送进8位会话时四舍五入为NV12（此前按NV12编码，编码结果错误）。同时修正P010的`bytesPerElement`（UV平面少算一半）与`videoPixelFormatToString`。
-- **`patches/android/v4l2-codec2/0025`**：Main 10时声明输入色彩参数与VUI色彩参数；设备有HDR10控件时还声明`C2StreamHdrStaticInfo::input`，框架随之列出Main 10 HDR10。10位会话把色彩参数作为输入格式的色彩描述交给设备，只在V4L2能完整描述时发送：三原色、传输特性与矩阵都已指定（范围未指定时按有限范围）。HLG、D65白点的P3、gamma 2.2等V4L2没有的值，以及缺少三原色、传输特性或矩阵的组合，码流不带色彩描述，播放时使用容器中的色彩信息。VUI色彩参数报告码流实际携带的值。RGB输入在10位会话中按BT.601有限范围转换，第一帧到来时组件以BT.709三原色、sRGB传输特性、BT.601矩阵、有限范围的描述重新启动编码器；容器中的色彩信息由框架按输入Surface的数据空间写入，可能与码流不同。HDR10静态元数据在开流前写入两个控件。8位会话不传色彩参数，行为不变。
+- **`crdroid-patches:patches/v4l2-codec2/0008`**：编码器输入块的用途加上`C2MemoryUsage::CPU_READ`。组件要在CPU上映射第一块输入来读平面布局，录屏送来的RGB还要逐帧在CPU上转成NV12；输入块没有CPU读用途时gralloc拒绝lock，相机录像和录屏在第一帧就失败。`C2StreamUsageTuning`里放的是C2的用途位，不能填gralloc常量：gralloc的`SW_READ_OFTEN`（`0x3`）按C2的位读是`READ_PROTECTED`，录屏会一帧都拿不到。
+- **`crdroid-patches:patches/v4l2-codec2/0009`**：新增`c2.v4l2.hevc.encoder`，由`ro.vendor.v4l2_codec2.encoder.supported.hevc`把守。只提供Main档次：输入是8位NV12，Main Still Picture一个码流只能有一张图，Main 10要10位输入。级别1到5.2，默认4.1，按尺寸、帧率和码率自动抬到够用的最低一级（H.265表A.8、A.9，以及A.4.1对单边长度的限制）。iris gen1没有`V4L2_CID_MPEG_VIDEO_PREPEND_SPSPPS_TO_IDR`，参数集由组件缓存后插到每个IRAP图像前：H.264是SPS/PPS（上游已有），HEVC是VPS/SPS/PPS。
+- **`crdroid-patches:patches/v4l2-codec2/0010`**：单平面输入（NV12而不是NV12M）送缓冲时，长度改按驱动要求的`sizeimage`给。原来按一帧的数据量（步长×按32对齐的高×1.5）给，而iris把整帧大小补齐到4 KiB的倍数。步长是128的奇数倍、对齐后的高是32的奇数倍时（640x480、800x480、854x480、352x288、120x160等），长度差2048字节，第一次`VIDIOC_QBUF`就被videobuf2拒绝，组件随即报错；打开`videobuf2_common`的`debug`参数后，内核日志里能看到`invalid dmabuf length`。多平面分支本来就用驱动给的大小。
+- **`crdroid-patches:patches/v4l2-codec2/0012`**：编码器格式转换器的帧改按驱动格式中的高分配。需要转换的输入（录屏送来的RGB、应用用GL渲染后送入的Surface）由组件逐帧转成NV12，转换用的帧按`codedSize()`分配，这个尺寸原来由`V4L2Device::allocatedSizeFromV4L2Format()`从`sizeimage`反推。iris把`sizeimage`补齐到4 KiB的倍数后，640x480反推成640x482，minigbm把482行对齐到512行，色度平面放在其后；驱动按单平面NV12的布局，在`bytesperline`×高（640×480）处读色度。每帧的色度因此取自写入位置之上32行，画面顶部64行变绿，整幅颜色下移。步长是128的奇数倍、对齐后的高是32的奇数倍时一帧比整页少2048字节，只有步长不超过1152时这2048字节才够一行，反推出的高才偏大，所以受影响的是640x480、800x480、854x480、352x288、120x160这类尺寸；1920x1440等更宽的尺寸虽然也补齐，反推出的高仍然准确。字节缓冲输入和NV12的Surface不经转换，不受影响。补丁只对单平面格式改用格式中的高，多平面格式的各平面本来就分别带偏移。
+- **`crdroid-patches:patches/v4l2-codec2/0013`**：编码器的宏块码率控制（`MB_RC_ENABLE`）与GOP长度改为各设一次。原来两者放在同一次`VIDIOC_S_EXT_CTRLS`里，iris没有`MB_RC_ENABLE`，整次调用被拒，GOP长度停在驱动默认的30，固件在组件请求的IDR之间每30帧再插一个I帧（录屏120 fps、2 s间隔时，这些I帧约占码流的六分之一）。现在先查GOP长度的取值范围：最小值为0时设为0，驱动不接受0或最小值大于0时改设它支持的最大值（控件框架会把超出范围的整数夹到范围内而不报错，直接设0在最小值为1的驱动上就成了每帧一个关键帧）；关键帧间隔为负时只在第一帧和请求时出关键帧。必须与`linux-patches:patches/iris/0018`一起使用。
+- **`crdroid-patches:patches/v4l2-codec2/0017`**：固件不带码流地返回一帧（丢帧、数据损坏，或长度为0），iris给出带`V4L2_BUF_FLAG_ERROR`或长度为0的缓冲，组件原来直接丢弃它。工作项按顺序完成，每一项都要等到输出，于是会话从这一帧起一帧不出，也不报错。没有B帧时输出按输入顺序返回，补丁把最早一个还在等待输出的工作项以`FLAG_DROP_FRAME`完成（与解码组件相同），连续丢30帧（30 fps下约1 s）时报错，让应用可以重建编码器或换用软编。排空时末尾带`V4L2_BUF_FLAG_LAST`的空缓冲仍只结束排空。
+- **`crdroid-patches:patches/v4l2-codec2/0018`**：编码器实例计数原来在组件析构时才减少，而框架在`release()`返回后还会持有组件一段时间；资源管理器收回编码器后立即重试时，可能因为旧组件对象还没析构而再次撞到上限。补丁在`release()`关闭设备之后减少计数，并保证只减一次。
+- **`crdroid-patches:patches/v4l2-codec2/0024`**：设备的HEVC编码器接受P010输入、gralloc也能分配P010时，HEVC编码组件提供Main 10档次并声明P010输入格式；否则只提供Main，与原来相同。Main 10会话使用单平面P010输入，布局与设备一致的P010帧直接送入硬件，其他布局逐帧复制。8位YUV输入扩展为10位（无损），RGB输入按BT.601有限范围转换后扩展；P010帧送进8位会话时四舍五入为NV12（此前按NV12编码，编码结果错误）。同时修正P010的`bytesPerElement`（UV平面少算一半）与`videoPixelFormatToString`。
+- **`crdroid-patches:patches/v4l2-codec2/0025`**：Main 10时声明输入色彩参数与VUI色彩参数；设备有HDR10控件时还声明`C2StreamHdrStaticInfo::input`，框架随之列出Main 10 HDR10。10位会话把色彩参数作为输入格式的色彩描述交给设备，只在V4L2能完整描述时发送：三原色、传输特性与矩阵都已指定（范围未指定时按有限范围）。HLG、D65白点的P3、gamma 2.2等V4L2没有的值，以及缺少三原色、传输特性或矩阵的组合，码流不带色彩描述，播放时使用容器中的色彩信息。VUI色彩参数报告码流实际携带的值。RGB输入在10位会话中按BT.601有限范围转换，第一帧到来时组件以BT.709三原色、sRGB传输特性、BT.601矩阵、有限范围的描述重新启动编码器；容器中的色彩信息由框架按输入Surface的数据空间写入，可能与码流不同。HDR10静态元数据在开流前写入两个控件。8位会话不传色彩参数，行为不变。
 
 #### 设备配置
 
@@ -240,4 +240,4 @@ VA_DEC0 Volume = 112, VA_DEC1 Volume = 112
 - **HEVC Main 10与HDR10编码**：只有HEVC提供10位档次，H.264不提供。Main 10编码的宽度最多为4096，与编码器申报的尺寸上限相同。HLG与D65白点的P3无法写入码流的色彩描述，只记录在容器中。8位编码不写色彩描述。RGB输入在10位会话中按8位sRGB内容处理；输入格式为10位RGB（`RGBA_1010102`）时无法编码；10位YUV（P010）输入不受影响。
 - **系统录屏**：系统录屏按30 fps申报，横屏录2560x1600，竖屏按解码器的能力缩到1360x2176（竖屏尚未实测），默认用硬件H.264编码器，打开“HEVC编码”时用硬件HEVC编码器，不会换用软编。输入是可变帧率，滑动画面时可有接近120 fps的突发。`adb shell screenrecord`不带`--size`时会改用1280x720重试。
 - **很小的尺寸**：宽或高按驱动的对齐（128x32）之后仍小于128时（例如160x90），内核在申请缓冲时拒绝（`current session not supported`），应用在开始编码时拿到错误。原始尺寸小于128、对齐后不小于128的（例如160x120、100x100），固件能正常编码，并在SPS里写明裁剪。
-- **唤醒后偶发一次无输出**：休眠唤醒后紧接着编码，偶尔会有一次固件把每一帧都不带码流地返回，持续二三十秒，随后的编码自行恢复。内核记录`encoder frame without bitstream`告警（`linux-patches:patches/iris/0021`），组件按丢帧处理，连续丢30帧时向应用报错（`patches/android/v4l2-codec2/0017`）。原因不明。
+- **唤醒后偶发一次无输出**：休眠唤醒后紧接着编码，偶尔会有一次固件把每一帧都不带码流地返回，持续二三十秒，随后的编码自行恢复。内核记录`encoder frame without bitstream`告警（`linux-patches:patches/iris/0021`），组件按丢帧处理，连续丢30帧时向应用报错（`crdroid-patches:patches/v4l2-codec2/0017`）。原因不明。

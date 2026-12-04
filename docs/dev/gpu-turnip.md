@@ -95,7 +95,7 @@ SC8280XP的GPU SMMU（`3da0000.iommu`，`qcom,sc8280xp-smmu-500`）在`msm_iommu
 
 ## 四、10位视频（P010）零拷贝合成与构建脚本
 
-- **P010零拷贝采样与合成**（`patches/android/minigbm/0001`、上游MR !45721的提交，尚未合入）：
+- **P010零拷贝采样与合成**（`crdroid-patches:patches/minigbm/0001`、上游MR !45721的提交，尚未合入）：
   - Iris硬件解码器在解码10-bit HEVC/VP9视频时输出`HAL_PIXEL_FORMAT_YCbCr_P010`。
   - `minigbm_msm`为`DRM_FORMAT_P010`开放`BO_USE_SCANOUT`用法，使SurfaceView（带`HW_COMPOSER`用途）可正常分配P010缓冲；配合Mesa中的P010支持，Turnip可直接以硬件采样P010平面而不引发RenderEngine中止（在需要90°旋转的内屏及HDR场景下仍由GPU RenderEngine合成旋转，无旋转外接屏可直通DPU）。
 - **Mesa构建工具链**：Android 17使用上游生成器`meson2hermetic`（`meson convert`）生成`Android.bp`，具体适配步骤见[mesa-a17.md](mesa-a17.md)。
@@ -215,13 +215,13 @@ ir3原本已把普通指令中用到的未定义值换成立即数0（`emit_unde
 - 打开与关闭`nofp16`时画面不同、且都不对，多半是读到了未定义的值：两种情况下寄存器分配不同，残留值也不同。
 - 不换驱动时，可以临时设置`debug.angle.feature_overrides_enabled=forceInitShaderVariables`，确认某个应用是否依赖未定义的值。ANGLE在初始化EGL显示时读取该属性，只对之后启动的进程生效；对比前后都要删除该应用用`glProgramBinary`保存的程序。
 
-## 十一、RGB565外部缓冲区的红蓝互换（`android/angle/0001`）
+## 十一、RGB565外部缓冲区的红蓝互换（`crdroid-patches:patches/angle/0001`）
 
 ANGLE的特性`preferBGR565ToRGB565`按厂商ID对所有高通GPU打开，Turnip也在内。打开后，`GL_RGB565`的实际图像格式改为`B5G6R5_UNORM_PACK16`。`android-17.0.0_r1`的ANGLE导入RGB565 AHardwareBuffer时同样使用这个格式创建VkImage，而按Vulkan规范，这种缓冲区的内存布局是`R5G6B5_UNORM_PACK16`，采样时红色与蓝色互换。生产者写入的数据本身正确，Turnip直接导入同一块缓冲区时读取的颜色也正确。
 
 触发场景：微信没有使用硬解时，视频号由腾讯ThumbPlayer用FFmpeg软解，再由它自己的OpenGL渲染器画到TextureView。ThumbPlayer按R5G6B5、无alpha、16位深度选择EGL配置，并把窗口缓冲区格式设为RGB565；HWUI经ANGLE采样这块缓冲区时红蓝互换，画面中人物的肤色发蓝。使用硬解时，解码器直接输出到TextureView的Surface（YUV格式），不经过这条路径。
 
-`android/angle/0001`回移上游ANGLE的修正（39f857a8197e）：导入AHardwareBuffer、`EGL_ANGLE_vulkan_image`的VkImage与外部内存对象时，实际格式改回R5G6B5；向这类图像上传数据时改用RGB565的转换函数。上游的测试改动没有带入。ROM的ANGLE基线包含这个修正后，删除此补丁。
+`crdroid-patches:patches/angle/0001`回移上游ANGLE的修正（39f857a8197e）：导入AHardwareBuffer、`EGL_ANGLE_vulkan_image`的VkImage与外部内存对象时，实际格式改回R5G6B5；向这类图像上传数据时改用RGB565的转换函数。上游的测试改动没有带入。ROM的ANGLE基线包含这个修正后，删除此补丁。
 
 排查：
 

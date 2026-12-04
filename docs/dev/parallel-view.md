@@ -8,10 +8,10 @@
 
 | 部分 | 位置 | 作用 |
 |---|---|---|
-| 兼容变更 | `patches/android/frameworks-base/0005`（`ActivityInfo`、`ActivityThread`、`WindowExtensionsHelper`） | 新增`OVERRIDE_ENABLE_PARALLEL_VIEW`（3374131364，可覆盖，默认关闭）。开启的应用在`handleBindApplication`末尾初始化窗口管理扩展库，不依赖虚拟手柄的aconfig标志`virtual_gamepad_override` |
-| 规则转换 | `patches/android/frameworks-base/0006`（`libs/WindowManager/Jetpack`的`ParallelViewRules`） | 读取`easygo.json`并生成嵌入规则；处理两类妨碍扩展库识别页面的应用行为 |
+| 兼容变更 | `crdroid-patches:patches/frameworks-base/0005`（`ActivityInfo`、`ActivityThread`、`WindowExtensionsHelper`） | 新增`OVERRIDE_ENABLE_PARALLEL_VIEW`（3374131364，可覆盖，默认关闭）。开启的应用在`handleBindApplication`末尾初始化窗口管理扩展库，不依赖虚拟手柄的aconfig标志`virtual_gamepad_override` |
+| 规则转换 | `crdroid-patches:patches/frameworks-base/0006`（`libs/WindowManager/Jetpack`的`ParallelViewRules`） | 读取`easygo.json`并生成嵌入规则；处理两类妨碍扩展库识别页面的应用行为 |
 | 设置页面 | `device/huawei/gaokun3/parts`的`ParallelViewSettingsActivity` | 列出带规则的应用，按应用设置兼容覆盖 |
-| 分隔条拖动画面 | `patches/android/frameworks-base/0007`（`DividerPresenter`） | 拖动分隔条时显示两侧页面的截图，对所有使用可拖动分隔条的应用生效 |
+| 分隔条拖动画面 | `crdroid-patches:patches/frameworks-base/0007`（`DividerPresenter`） | 拖动分隔条时显示两侧页面的截图，对所有使用可拖动分隔条的应用生效 |
 
 ### 扩展库的加载
 

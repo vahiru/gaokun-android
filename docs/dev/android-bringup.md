@@ -50,7 +50,7 @@ UEFI 2.16 (关闭Secure Boot)
 ### 2. 电源、电池与导航栏
 
 - **Power HAL**：使用Lineage的`android.hardware.power-service.lineage-libperfmgr`，配置为`device/huawei/gaokun3/power/powerhint.json`：触摸、启动应用时提高top-app的uclamp下限，省电模式限制CPU频率上限，并为HWUI等的ADPF会话调整线程的uclamp；RT任务的uclamp默认值由HAL改为0；接电源时，温控HAL通过Power HAL的扩展接口开启`AC_POWER`模式，给CPU设频率下限；用电池时只给小核设较低的下限，并限制后台进程与离顶层较远的自由窗口的频率。取值依据见[power/README.md](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/power/README.md)。
-- **电池与充电器状态**：由内核`ec_huawei_gaokun`驱动暴露`/sys/class/power_supply/gaokun-ec-battery`与`gaokun-ec-adapter`，对接`android.hardware.health-service.example`（锁屏充电信息补丁`patches/android/system-core/0001`按已识别电池节点读取）。
+- **电池与充电器状态**：由内核`ec_huawei_gaokun`驱动暴露`/sys/class/power_supply/gaokun-ec-battery`与`gaokun-ec-adapter`，对接`android.hardware.health-service.example`（锁屏充电信息补丁`crdroid-patches:patches/system-core/0001`按已识别电池节点读取）。
 - **导航栏与侧滑返回手势**：平板设备必须在framework overlay（`overlay/frameworks/base/core/res/res/values/config.xml`）中声明`config_showNavigationBar = true`。在Android中，全屏边缘侧滑返回（Edge Back Gesture）的输入监听器由`NavigationBar` / `Taskbar`组件负责创建；若未启用该项，系统既无底部任务栏也无法响应侧滑返回手势。
 - **LiveDisplay面板CABC HAL（`device/huawei/gaokun3/livedisplay/`）**：实现`vendor.lineage.livedisplay`的`IAdaptiveBacklight`，对接面板背光设备的`cabc`节点（`linux-patches:patches/drm/0017`）与LineageParts“设置 → 显示 → LiveDisplay → 降低耗电”，默认开启，详见[display-color.md](display-color.md#内容自适应背光cabc)。
 - **设备设置集中入口与快捷设置磁贴（`parts/`、`rro/Gaokun3SystemUIQsOverlay/`）**：所有设备专属开关与页面在保留原系统设置分类注入入口的同时，集中汇总于设置首页的「MateBook E Go设置」（`DeviceSettingsActivity`）；`Gaokun3SystemUIQsOverlay`在开机向导完成后将磁吸键盘、防误触与桌面模式三个磁贴自动添加到控制中心。
@@ -59,7 +59,7 @@ UEFI 2.16 (关闭Secure Boot)
 ### 3. 桌面模式
 
 - **开启方式**：`config_isDesktopModeSupported`与`config_canInternalDisplayHostDesktops`由crDroid的`vendor/lineage` overlay（`overlay/common`与`overlay/tablet`）设为`true`，内屏与外接屏都可以承载桌面，多桌面随桌面模式一起提供。这棵树中`vendor/lineage`的overlay优先于设备overlay，两者都设置的值无法在设备overlay中更改。
-- **触屏优先与桌面优先**：AOSP的`DesktopDisplayModeController`（WMShell）在接入外接屏、同时存在已启用的触控板与全尺寸键盘、或设备状态为笔记本形态时，把内屏切换为桌面优先（窗口模式为freeform，应用默认在桌面窗口中打开），否则为触屏优先（应用默认全屏打开，可经应用顶部的把手移入桌面窗口）。这一切换需要aconfig标志`enable_display_windowing_mode_switching`，本ROM中为只读开启。键盘保护套取下后仍通过无线保持连接，触控板与键盘始终存在，内屏会一直处于桌面优先。`patches/android/frameworks-base/0012`新增`config_desktopFirstFollowsUserSetting`（设备overlay中开启）：内屏只按当前用户的`Settings.Secure` `desktop_first_on_default_display`切换，未设置或为0时为触屏优先；外接屏仍自行进入桌面优先，不再带动内屏切换。
+- **触屏优先与桌面优先**：AOSP的`DesktopDisplayModeController`（WMShell）在接入外接屏、同时存在已启用的触控板与全尺寸键盘、或设备状态为笔记本形态时，把内屏切换为桌面优先（窗口模式为freeform，应用默认在桌面窗口中打开），否则为触屏优先（应用默认全屏打开，可经应用顶部的把手移入桌面窗口）。这一切换需要aconfig标志`enable_display_windowing_mode_switching`，本ROM中为只读开启。键盘保护套取下后仍通过无线保持连接，触控板与键盘始终存在，内屏会一直处于桌面优先。`crdroid-patches:patches/frameworks-base/0012`新增`config_desktopFirstFollowsUserSetting`（设备overlay中开启）：内屏只按当前用户的`Settings.Secure` `desktop_first_on_default_display`切换，未设置或为0时为触屏优先；外接屏仍自行进入桌面优先，不再带动内屏切换。
 - **设置入口**：「MateBook E Go设置 → 显示 → 桌面模式」开关与控制中心的桌面模式磁贴（`DesktopModeTileService`，完成开机向导后自动添加）都读写这项设置（Parts的`DesktopModeSetting`）。
 - **与平行视界**：全屏打开的应用照常分栏；桌面窗口中按窗口本身的宽度决定是否分栏，见[parallel-view.md](parallel-view.md)。
 - **验证**：`adb shell settings get secure desktop_first_on_default_display`读取当前选择，`adb shell dumpsys activity service SystemUIService WMShell`中`DesktopDisplayModeController`一节列出`desktopFirstFollowsUserSetting`、`isDesktopFirstChosenByUser`与各屏幕的`isDesktopFirst`。
@@ -87,7 +87,7 @@ UEFI 2.16 (关闭Secure Boot)
   - 没有基带时，框架按扫描结果推断国家码（`WifiCountryCode.findCountryCodeFromScanResults`）：同一批扫描结果中，信号不低于-85 dBm且带国家信息的条目必须全部通告同一个国家，并且至少有2条（US为3条；按BSSID计数，同一台路由器的两个频段分别计入），框架才会采用并下发。周围AP通告的国家不一致时（例如边境附近），框架不会更新国家码，直到某次扫描结果重新一致。
   - cfg80211为self-managed的网卡设置了`REGULATORY_COUNTRY_IE_IGNORE`，连接或断开AP本身不会改变监管域，AP通告的国家只经固件的802.11d扫描和框架的推断起作用。`ath11k`在关联AP后停止802.11d扫描，断开后重新开始，所以在框架下发不同的国家码之前，连接期间网卡的国家不随周围AP变化。
   - 内核未开启`CONFIG_ATH_REG_DYNAMIC_USER_REG_HINTS`时，框架下发国家码后全局监管域仍会改变并广播事件，`cmd wifi get-country-code`会显示新的国家，但网卡不变。排查时以`iw reg get`中`phy#N (self-managed)`一节为准。
-- **持久化MAC地址生成**：因主线`ath11k`未从UEFI/NV读取出厂Wi-Fi MAC，系统基于`/sys/devices/soc0/serial_number`通过FNV-1a 64确定性派生稳定的本地管理MAC地址：开机阶段由`device/huawei/gaokun3/bin/gaokun3-wlan-ap.sh`在`wlan0`启用前写入，`patches/android/hardware-interfaces/0013`在Wi-Fi HAL侧返回同一派生出厂MAC，并配合`Gaokun3WifiOverlay`中的`config_wifiSaveFactoryMacToWifiConfigStore=false`，避免每次重启MAC变化导致路由器DHCP租约重置。
+- **持久化MAC地址生成**：因主线`ath11k`未从UEFI/NV读取出厂Wi-Fi MAC，系统基于`/sys/devices/soc0/serial_number`通过FNV-1a 64确定性派生稳定的本地管理MAC地址：开机阶段由`device/huawei/gaokun3/bin/gaokun3-wlan-ap.sh`在`wlan0`启用前写入，`crdroid-patches:patches/hardware-interfaces/0013`在Wi-Fi HAL侧返回同一派生出厂MAC，并配合`Gaokun3WifiOverlay`中的`config_wifiSaveFactoryMacToWifiConfigStore=false`，避免每次重启MAC变化导致路由器DHCP租约重置。
 - **WPA3（SAE-H2E）与多频段**：支持2.4 GHz / 5 GHz / 6 GHz（802.11ax 160 MHz）及WPA2-PSK与WPA3-SAE（`sae_pwe=1` H2E）。
 - **WLAN直连（Wi-Fi P2P）**：`ath11k`为WCN6855声明了P2P-device、P2P-client与P2P-GO三种接口，接口组合允许Wi-Fi连接与P2P群组使用不同信道（最多2个）。设备侧的配置都由`device.mk`安装：
   - `android.hardware.wifi.direct`功能声明。框架只在声明这项功能时启动`WifiP2pService`，crDroid的设置也只在声明后显示“WLAN直连”。

@@ -44,7 +44,8 @@ under other licenses; those keep their own terms.
   binary releases below and is not covered by this project's license (the
   noise suppression model keeps DeepFilterNet's licence). The QNN runtime and
   the CDSP files used by the noise suppression service are not in any of these
-  repositories: scripts/fetch-denoise-blobs.py fetches them at build time. Where
+  repositories: scripts/fetch-denoise-blobs.py of
+  https://github.com/gaokun3-dev/crdroid-patches fetches them at build time. Where
   each file comes from: device/huawei/gaokun3/firmware/README.md,
   device/huawei/gaokun3/hexagonrpcd-root/README.md,
   device/huawei/gaokun3/effects/prebuilt/README.md,
