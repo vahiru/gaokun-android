@@ -32,6 +32,7 @@ own offset and keep the previous size. The convertor frames still cover
 sizeimage: minigbm pads NV12 by 12 KiB and rounds up to 4 KiB, more than
 iris adds.
 
+Assisted-by: Claude:claude-opus-5-5
 Origin: local
 Upstream-Status: Pending
 ---

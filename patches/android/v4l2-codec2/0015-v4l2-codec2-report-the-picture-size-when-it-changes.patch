@@ -19,6 +19,7 @@ before, the hardware decoder failed after 299 frames; with the patch all
 598 frames decode, identical to the software decoder. Surface and
 byte-buffer decoding of 8-bit and 10-bit streams is unchanged.
 
+Assisted-by: Claude:claude-opus-5-5
 Origin: local
 Upstream-Status: Pending
 ---

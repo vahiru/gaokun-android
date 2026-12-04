@@ -17,6 +17,7 @@ Checked on SC8280XP (Huawei MateBook E Go): MediaCodecInfo lists colour
 format 54 for the HEVC and VP9 decoders and not for H.264; 10-bit
 byte-buffer output is still identical to FFmpeg's.
 
+Assisted-by: Claude:claude-opus-5-5
 Origin: local
 Upstream-Status: Pending
 ---

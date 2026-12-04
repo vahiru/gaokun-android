@@ -32,6 +32,7 @@ Checked on SC8280XP (Huawei MateBook E Go) with that kernel fix:
 have key frames at frames 0 and 150 only, and with a negative interval
 at frame 0 only; before, both had a key frame every 30 frames.
 
+Assisted-by: Claude:claude-opus-5-5
 Origin: local
 Upstream-Status: Pending
 ---

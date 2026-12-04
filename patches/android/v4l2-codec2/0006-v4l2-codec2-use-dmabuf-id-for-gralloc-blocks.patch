@@ -11,6 +11,7 @@ Identify GRALLOC-backed blocks by their dmabuf inode number, matching the
 existing BUFFERQUEUE path, so recycled graphic blocks retain stable buffer IDs
 regardless of the backing pool implementation.
 
+Assisted-by: Claude:claude-opus-5-5
 Origin: local
 Upstream-Status: Pending
 ---
