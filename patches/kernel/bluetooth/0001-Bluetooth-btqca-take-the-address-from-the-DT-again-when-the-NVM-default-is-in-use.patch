@@ -1,0 +1,44 @@
+From: Vahiru <nekovahiru@gmail.com>
+Subject: [PATCH] Bluetooth: btqca: take the address from the DT again when the
+ NVM default is in use
+
+The WCN6855 NVM file carries one BD address that every board loading
+the file reports. qca_check_bdaddr() used to compare the address the
+controller reports with the one in the NVM file and, when they match,
+set HCI_QUIRK_USE_BDADDR_PROPERTY so that the address comes from the
+local-bd-address property instead. An earlier change in this tree
+narrowed the check to an all-zero address, so that an NVM file patched
+to hold a valid address works without the property. With that change
+every MateBook E Go running this kernel uses the address in the NVM
+file, two tablets in range of each other collide, and none of them has
+the address Windows uses on the same machine.
+
+The factory address of this board is stored in the DPP partition of
+the firmware flash, and the boot manager now copies it into
+local-bd-address. Go back to comparing with the NVM address so that
+the property is used whichever address the NVM file holds. The board
+DT carries a valid address in the property for boots where it was not
+filled in.
+
+Origin: local
+Upstream-Status: Inappropriate [restores the upstream check that the board baseline changes]
+---
+ drivers/bluetooth/btqca.c | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/drivers/bluetooth/btqca.c b/drivers/bluetooth/btqca.c
+index 8f35f8686867..4b0d83858229 100644
+--- a/drivers/bluetooth/btqca.c
++++ b/drivers/bluetooth/btqca.c
+@@ -723,7 +723,7 @@ static int qca_check_bdaddr(struct hci_dev *hdev, const struct qca_fw_config *co
+ 	}
+ 
+ 	bda = (struct hci_rp_read_bd_addr *)skb->data;
+-	if (!bacmp(&bda->bdaddr, BDADDR_ANY))
++	if (!bacmp(&bda->bdaddr, &config->bdaddr))
+ 		hci_set_quirk(hdev, HCI_QUIRK_USE_BDADDR_PROPERTY);
+ 
+ 	kfree_skb(skb);
+-- 
+2.39.5
+

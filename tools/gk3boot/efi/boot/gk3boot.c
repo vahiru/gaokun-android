@@ -1522,6 +1522,88 @@ static void step_boot(void)
         fail_open("boot", "%s", e);
 }
 
+/* ------------------------------------------------------------------ 3bis. 出厂蓝牙 / WLAN地址 → 设备树 */
+
+/* 从固件闪存的DPP分区读一项预置记录（只读）。fw是那块盘，dpp是分区。 */
+static gk3_err dpp_read(const gk3_blk *fw, const gk3_gpt_part *dpp, const uint8_t *head, const char *name,
+                        uint8_t *rec, size_t rec_len, uint8_t *scratch)
+{
+    uint64_t blocks = dpp->last_lba - dpp->first_lba + 1, off = 0;
+    uint32_t size = 0;
+    gk3_err e = gk3_dpp_find(head, fw->block_size, blocks * fw->block_size, "QCOM", name, &off, &size);
+    if (e)
+        return e;
+    if (size < rec_len)
+        return GK3_EINVAL;
+    return gk3_blk_read_bytes(fw, dpp->first_lba, blocks, off, rec, rec_len, scratch, fw->block_size);
+}
+
+/* 把dtb里已有的6字节地址属性原地改成出厂值（不改变FDT结构）。设备树里的占位值只在这里没改成时生效。 */
+static void dtb_set_addr(uint8_t *dtb, size_t len, const char *prop, const uint8_t addr[6], bool lsb_first)
+{
+    size_t v = 0;
+    gk3_err e = gk3_fdt_find_prop(dtb, len, prop, 6, &v);
+    if (e) {
+        gk3_logd("provision: dtb has no usable %s (%s)\n", prop, gk3_strerror(e));
+        return;
+    }
+    for (unsigned i = 0; i < 6; i++)
+        dtb[v + i] = addr[lsb_first ? 5 - i : i];
+    gk3_logd("provision: %s set\n", prop);
+}
+
+/* 蓝牙芯片的NVM固件与WLAN芯片各自只带一个所有机器相同的缺省地址，本机真正的地址由出厂时写在DPP分区里，
+ * Windows的驱动用的是它。这里读出来交给内核，Android才与Windows是同一个地址（同一台设备在两个系统里
+ * 共用配对的前提），不同机器之间也才不会撞地址。任何一步失败都只是沿用设备树里的占位值，不影响启动。 */
+static void step_provision(uint8_t *dtb, size_t dtb_len)
+{
+    UINTN n = 0;
+    EFI_HANDLE *hs = NULL;
+    uint64_t t = gk3_ticks();
+    if (EFI_ERROR(gk3_handles(&gk3_guid_block_io, &n, &hs)))
+        return;
+    for (UINTN i = 0; i < n; i++) {
+        EFI_BLOCK_IO_PROTOCOL *b = NULL;
+        if (EFI_ERROR(gk3_bs->HandleProtocol(hs[i], (EFI_GUID *)&gk3_guid_block_io, (void **)&b)) || !b || !b->Media)
+            continue;
+        if (b == disk.bio || b->Media->LogicalPartition || !b->Media->MediaPresent || b->Media->RemovableMedia ||
+            b->Media->BlockSize != 4096 || b->Media->IoAlign > 4096)
+            continue;
+        gk3_bio_ctx ctx;
+        gk3_blk fw;
+        gk3_gpt gpt, g0;
+        gk3_gpt_part dpp;
+        uint8_t bt[8], wlan[9], addr[6];
+        gk3_blk_from_bio(&fw, &ctx, b);
+        uint8_t *hdr = gk3_alloc_pages(2 * 4096), *entries = NULL;
+        size_t elen = 0;
+        bool found = false;
+        if (hdr && !fw.read(fw.ctx, 1, 1, hdr) && !gk3_gpt_parse_header(hdr, 4096, &g0)) {
+            elen = ((size_t)g0.num_entries * g0.entry_size + 4095) / 4096 * 4096;
+            entries = gk3_alloc_pages(elen);
+        }
+        if (entries && !gk3_gpt_read(&fw, &gpt, hdr, entries, elen) && !gk3_gpt_find(&gpt, "DPP", &dpp) &&
+            !fw.read(fw.ctx, dpp.first_lba, 1, hdr)) {
+            found = true;
+            gk3_err eb = dpp_read(&fw, &dpp, hdr, "BT.PROVISION", bt, sizeof(bt), hdr + 4096);
+            if (!eb && !(eb = gk3_prov_bt(bt, sizeof(bt), addr)))
+                dtb_set_addr(dtb, dtb_len, "local-bd-address", addr, true);
+            gk3_err ew = dpp_read(&fw, &dpp, hdr, "WLAN.PROVISION", wlan, sizeof(wlan), hdr + 4096);
+            if (!ew && !(ew = gk3_prov_wlan(wlan, sizeof(wlan), addr)))
+                dtb_set_addr(dtb, dtb_len, "local-mac-address", addr, false);
+            gk3_logf("provision: DPP bt=%s wlan=%s  [%llu.%llu ms]\n", gk3_strerror(eb), gk3_strerror(ew),
+                     MSF(gk3_us_since(t)));
+        }
+        if (entries)
+            gk3_free_pages(entries, elen);
+        if (hdr)
+            gk3_free_pages(hdr, 2 * 4096);
+        if (found)
+            break;
+    }
+    gk3_free(hs);
+}
+
 /* ------------------------------------------------------------------ 4. cmdline（§4.3.1） */
 
 static CHAR16 *g_cmdline16;
@@ -1592,6 +1674,7 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
         fail_open("handoff", "executor %s: %s", stage, gk3_efi_strerror(r));
     }
     step_boot();
+    step_provision(boot.img + b->dtb_off, b->dtb_size);
     step_cmdline();
     L.kernel = boot.img + b->kernel_off;
     L.kernel_len = b->kernel_size;

@@ -19,7 +19,7 @@ Modifications to upstream source trees (Linux kernel, AOSP/crDroid repositories,
 ### Organization
 
 - **Hierarchy by target tree and subsystem**:
-  - [`patches/kernel/<subsystem>/`](patches/README.md) (`core`, `iommu`, `pcie-pm`, `wifi`, `ec-usb`, `drm`, `iris`, `camera`, `audio`, `input`, `dts`, `fingerprint`): Kernel patches (`KPATCHES`).
+  - [`patches/kernel/<subsystem>/`](patches/README.md) (`core`, `iommu`, `pcie-pm`, `wifi`, `ec-usb`, `drm`, `iris`, `camera`, `audio`, `input`, `dts`, `bluetooth`, `fingerprint`): Kernel patches (`KPATCHES`).
   - [`patches/android/<project>/`](patches/README.md) (one directory per AOSP/crDroid project, mapped to its path by `PROJECTS` in `scripts/crdroid-tree-fixes.py`): Patches applied in number order onto the project's manifest revision.
   - [`patches/mesa/`](patches/mesa/), [`patches/libcamera/`](patches/libcamera/), [`patches/resukisu/`](patches/resukisu/), [`patches/e2fsprogs/`](patches/e2fsprogs/): Patches for their respective upstream trees.
 - **Local `0001..NNNN` numbering per leaf directory**: Each leaf directory numbers its patches independently from `0001` (`NNNN-<topic>.patch`). Do not use a global cross-directory number sequence.

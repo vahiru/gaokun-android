@@ -386,6 +386,12 @@ KPATCHES=(
     kernel/dts/0034-arm64-dts-qcom-sc8280xp-huawei-gaokun3-Describe-the-S5K3L6-rear-camera.patch
     kernel/dts/0035-arm64-dts-qcom-sc8280xp-limit-the-video-core-clock-to-444-MHz.patch
     kernel/dts/0036-arm64-dts-qcom-sc8280xp-huawei-gaokun3-Keep-vreg_l6b-and-vreg_l6d-in-high-power-mode.patch
+    # 0037的两个地址属性由gk3boot.efi在启动时填入出厂值，与kernel/bluetooth/0001配套，见docs/dev/android-bringup.md的蓝牙一节。
+    kernel/dts/0037-arm64-dts-qcom-sc8280xp-huawei-gaokun3-Add-the-address-properties-the-boot-manager-fills-in.patch
+
+    # ─── 10b. kernel/bluetooth：btqca ───
+    # 只改drivers/bluetooth/btqca.c，与其它子系统正交。
+    kernel/bluetooth/0001-Bluetooth-btqca-take-the-address-from-the-DT-again-when-the-NVM-default-is-in-use.patch
 
     # ─── 11. kernel/fingerprint：QSEECOM 与指纹传输驱动（/dev/gaokun3_fpcmd，CONFIG_GAOKUN3_FPCMD 由 kernel-config-android.sh 打开）───
     kernel/fingerprint/0001-firmware-qcom-scm-qseecom-app-load-shutdown-listener.patch

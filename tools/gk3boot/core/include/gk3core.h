@@ -615,6 +615,20 @@ gk3_err gk3_cmdline_fastboot(const char *base, const gk3_fastboot_args *a, char 
  * 由脚本决定（脚本的第三个来源SoC序列号在UEFI里没有）。 */
 gk3_err gk3_smbios_serial(const uint8_t *table, size_t len, char *out, size_t out_len, unsigned *type);
 
+/* ------------------------------------------------------------------ 出厂预置的蓝牙 / WLAN地址 */
+
+/* 在DPP分区（固件闪存上名为"DPP"的分区，RWFS格式）的目录里按类型与名字找一项。head是分区开头的内容
+ * （头与目录都在第一个4 KiB块里），part_len是分区总长。找到时*off是数据在分区内的偏移、*size是长度。 */
+gk3_err gk3_dpp_find(const uint8_t *head, size_t head_len, uint64_t part_len, const char *type, const char *name,
+                     uint64_t *off, uint32_t *size);
+/* QCOM / BT.PROVISION与QCOM / WLAN.PROVISION的记录 → 地址（高位字节在前，即通常书写的顺序）。
+ * 全零或组播地址返回GK3_EINVAL。 */
+gk3_err gk3_prov_bt(const uint8_t *rec, size_t len, uint8_t addr[6]);
+gk3_err gk3_prov_wlan(const uint8_t *rec, size_t len, uint8_t addr[6]);
+/* 在FDT里找名为prop、值长恰为val_len的属性，*val_off是值在fdt里的偏移（供原地改写，不改变结构）。
+ * 没有返回GK3_ENOENT，多于一个返回GK3_EDUP。 */
+gk3_err gk3_fdt_find_prop(const uint8_t *fdt, size_t len, const char *prop, uint32_t val_len, size_t *val_off);
+
 /* ------------------------------------------------------------------ boot镜像的ramdisk */
 
 /* 解压ramdisk用的工作区（64 KiB回溯窗口加Huffman表），由调用者提供，不需要整份解压的内存。 */

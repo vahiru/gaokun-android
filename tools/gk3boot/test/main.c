@@ -94,6 +94,7 @@ int main(int argc, char **argv)
         {"boot.img", test_bootimg},
         {"cmdline", test_cmdline},
         {"SMBIOS序列号", test_smbios},
+        {"出厂预置地址（DPP / FDT）", test_provision},
         {"ramdisk解压与结构", test_ramdisk},
         {"块设备读改写", test_blk},
         {"随机输入（解析器不崩）", test_fuzz},

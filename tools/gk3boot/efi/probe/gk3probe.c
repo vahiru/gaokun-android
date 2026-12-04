@@ -715,6 +715,56 @@ static void step_disk(void)
     disk.ok = true;
 }
 
+/* ------------------------------------------------------------------ 5bis. 固件闪存盘 */
+
+/* 固件自己的存储（本机是64 MiB、4 KiB块的闪存，不是NVMe）：只列出GPT。gk3boot.efi从其中的DPP分区
+ * 读蓝牙与WLAN的出厂地址（BT.PROVISION / WLAN.PROVISION）。 */
+static void step_fwdisk(void)
+{
+    UINTN n = 0;
+    EFI_HANDLE *hs = NULL;
+    sect("firmware disk (GPT)");
+    if (EFI_ERROR(gk3_handles(&gk3_guid_block_io, &n, &hs)))
+        return;
+    for (UINTN i = 0; i < n; i++) {
+        EFI_BLOCK_IO_PROTOCOL *b = NULL;
+        if (EFI_ERROR(gk3_bs->HandleProtocol(hs[i], (EFI_GUID *)&gk3_guid_block_io, (void **)&b)) || !b || !b->Media)
+            continue;
+        if (b->Media->LogicalPartition || b == disk.bio || !b->Media->MediaPresent ||
+            b->Media->BlockSize < 512 || b->Media->BlockSize > 4096 || b->Media->IoAlign > 4096)
+            continue;
+        gk3_bio_ctx ctx;
+        gk3_blk dev;
+        gk3_gpt gpt, g0;
+        gk3_blk_from_bio(&dev, &ctx, b);
+        uint32_t bs = dev.block_size;
+        uint8_t *hdr = gk3_alloc_pages(bs);
+        if (!hdr || dev.read(dev.ctx, 1, 1, hdr) || gk3_gpt_parse_header(hdr, bs, &g0)) {
+            gk3_logf("fwdisk blk[%llu]: bs=%u last=%llu no GPT\n", (unsigned long long)i, bs,
+                     (unsigned long long)b->Media->LastBlock);
+            continue;
+        }
+        size_t elen = ((size_t)g0.num_entries * g0.entry_size + bs - 1) / bs * bs;
+        uint8_t *entries = gk3_alloc_pages(elen);
+        if (!entries || gk3_gpt_read(&dev, &gpt, hdr, entries, elen)) {
+            gk3_logf("fwdisk blk[%llu]: GPT read failed\n", (unsigned long long)i);
+            continue;
+        }
+        gk3_logf("fwdisk blk[%llu]: bs=%u last=%llu used=%u\n", (unsigned long long)i, bs,
+                 (unsigned long long)b->Media->LastBlock, gk3_gpt_count(&gpt));
+        for (uint32_t k = 0; k < gpt.num_entries; k++) {
+            gk3_gpt_part p;
+            char tg[37];
+            if (gk3_gpt_get(&gpt, k, &p))
+                continue;
+            gk3_guid_str(p.type_guid, tg);
+            gk3_logf("  p%-3u %-20s %8llu-%-8llu type=%s\n", p.index, p.name[0] ? p.name : "(non-ascii)",
+                     (unsigned long long)p.first_lba, (unsigned long long)p.last_lba, tg);
+        }
+    }
+    gk3_free(hs);
+}
+
 /* ------------------------------------------------------------------ 6. misc 与 boot_a / boot_b */
 
 static bool part_of(const char *name, gk3_gpt_part *p)
@@ -1187,6 +1237,7 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
     step_firmware();
     step_vars();
     step_disk();
+    step_fwdisk();
     step_misc();
     step_boot("boot_a");
     step_boot("boot_b");

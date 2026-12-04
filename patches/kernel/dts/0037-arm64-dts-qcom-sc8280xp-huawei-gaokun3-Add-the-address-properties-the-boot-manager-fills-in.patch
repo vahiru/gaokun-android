@@ -1,0 +1,63 @@
+From: Vahiru <nekovahiru@gmail.com>
+Subject: [PATCH] arm64: dts: qcom: sc8280xp-huawei-gaokun3: Add the address
+ properties the boot manager fills in
+
+The Bluetooth and Wi-Fi halves of the WCN6855 each come up with an
+address that is the same on every board: the Bluetooth one is in the
+NVM file, the Wi-Fi one in the board data. The addresses assigned to
+this board at the factory are in the BT.PROVISION and WLAN.PROVISION
+items of the DPP partition on the firmware flash, which Linux has no
+driver for. gk3boot.efi reads them through the firmware's block I/O
+and overwrites the values of local-bd-address and local-mac-address in
+place before it hands the DT to the kernel, so both properties have to
+exist with their final length.
+
+Give the Wi-Fi node an all-zero local-mac-address, which ath11k ignores
+when it was not filled in. local-bd-address cannot be zero: the
+controller reports the NVM address, btqca then requires the property,
+and the controller would stay unconfigured. Replace its 00:11:22
+placeholder with F6:F5:86:C1:33:DF, the address in the NVM file that
+releases up to 1.0.0 shipped, so that a kernel started without gk3boot
+keeps the address those releases used.
+
+Origin: local
+Upstream-Status: Inappropriate [depends on the boot manager of this project]
+---
+ .../boot/dts/qcom/sc8280xp-huawei-gaokun3.dts      | 14 +++++++++++++-
+ 1 file changed, 13 insertions(+), 1 deletion(-)
+
+diff --git a/arch/arm64/boot/dts/qcom/sc8280xp-huawei-gaokun3.dts b/arch/arm64/boot/dts/qcom/sc8280xp-huawei-gaokun3.dts
+index 06acceb35c57..e10c06bb9ec2 100644
+--- a/arch/arm64/boot/dts/qcom/sc8280xp-huawei-gaokun3.dts
++++ b/arch/arm64/boot/dts/qcom/sc8280xp-huawei-gaokun3.dts
+@@ -1165,6 +1165,12 @@ wifi@0 {
+ 		vddrfa1p2-supply = <&vreg_pmu_rfa_1p2>;
+ 		vddrfa1p8-supply = <&vreg_pmu_rfa_1p7>;
+ 
++		/*
++		 * Replaced at boot by gk3boot.efi with the factory address
++		 * from the DPP partition. All zeroes is ignored.
++		 */
++		local-mac-address = [ 00 00 00 00 00 00 ];
++
+ 		/*
+ 		 * linux-firmware lists HW_GK3 only under qmi-chip-id=2; this chip
+ 		 * reports 18, so board-2.bin carries an extra qmi-chip-id=18 name.
+@@ -1518,7 +1524,13 @@ bluetooth {
+ 
+ 		max-speed = <3200000>;
+ 
+-		local-bd-address = [ 00 11 22 33 44 55 ];
++		/*
++		 * Replaced at boot by gk3boot.efi with the factory address
++		 * from the DPP partition. The value here, F6:F5:86:C1:33:DF,
++		 * is the address releases up to 1.0.0 used and stays in
++		 * effect when the kernel is started without gk3boot.
++		 */
++		local-bd-address = [ df 33 c1 86 f5 f6 ];
+ 	};
+ };
+ 
+-- 
+2.39.5
+
