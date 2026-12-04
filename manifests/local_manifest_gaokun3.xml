@@ -96,14 +96,14 @@
     repo sync之后运行scripts/prepare-tree.sh（docs/BUILDING.zh-CN.md）。
   -->
   <project path="device/huawei/gaokun3" name="gaokun3-dev/android_device_huawei_gaokun3"
-           remote="github" revision="1923ad117935c0ba49f4ab1f83f702c6e5ce56a2" />
+           remote="github" revision="5a41abf9be14bd0337094b4d0759826c80d5d144" />
   <!--
-    vendor/huawei/gaokun3 —— 二进制文件（固件、传感器配置、Histen 引擎、麦克风阵列系数、降噪模型）。
+    vendor/huawei/gaokun3 —— 二进制文件（固件、传感器配置、Histen 引擎、麦克风阵列系数、降噪模型、人脸模型）。
     由 device/huawei/gaokun3/extract-files.py 按 proprietary-files.txt 生成，device.mk 继承其中的
     gaokun3-vendor.mk。revision 钉在提交上：设备树与它一起更新（见 docs/dev/vendor-repo.md）。
   -->
   <project path="vendor/huawei/gaokun3" name="gaokun3-dev/android_vendor_huawei_gaokun3"
-           remote="github" revision="19cc287bd10865314bcd416ace56ed8c86686f60" />
+           remote="github" revision="97f8f3f43a3405015fb92c3d29cd0657f1bebe0f" />
   <!--
     bootable/gk3boot —— 统一启动入口gk3boot。ROM从这里按源码编libgk3core（core/Android.bp，
     boot_control HAL与gaokun3-bootimg-extract静态链接）；gk3boot.efi与fastboot.img取自同一版本的

@@ -1,6 +1,6 @@
 # vendor仓库（`vendor/huawei/gaokun3`）
 
-设备树只存放源码与配置，构建ROM所需的二进制文件放在vendor仓库[`android_vendor_huawei_gaokun3`](https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3)中：固件、传感器配置、华为Histen音效引擎、麦克风阵列系数与降噪模型。它在crDroid源码树中位于`vendor/huawei/gaokun3`，由[`manifests/local_manifest_gaokun3.xml`](../../manifests/local_manifest_gaokun3.xml)按提交固定，`repo sync`时随其他项目一并同步。
+设备树只存放源码与配置，构建ROM所需的二进制文件放在vendor仓库[`android_vendor_huawei_gaokun3`](https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3)中：固件、传感器配置、华为Histen音效引擎、麦克风阵列系数、降噪模型与人脸模型。它在crDroid源码树中位于`vendor/huawei/gaokun3`，由[`manifests/local_manifest_gaokun3.xml`](../../manifests/local_manifest_gaokun3.xml)按提交固定，`repo sync`时随其他项目一并同步。
 
 做法沿用LineageOS的惯例：
 
@@ -8,7 +8,7 @@
 - [`extract-files.py`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/extract-files.py)按该清单从gaokun3的构建中复制文件、核对SHA-1，并生成`gaokun3-vendor.mk`与`Android.bp`；`device.mk`继承`gaokun3-vendor.mk`，`BoardConfig.mk`引用`BoardConfigVendor.mk`。
 - vendor仓库的内容全部由脚本生成，不要手动编辑。每次完整提取都会先清空该目录（以`.`开头的文件除外）。
 
-各文件的原始来源见设备树中的说明：[`firmware/README.md`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/firmware/README.md)（固件与指纹TA）、[`hexagonrpcd-root/README.md`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/hexagonrpcd-root/README.md)（传感器配置）、[`effects/prebuilt/README.md`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/effects/prebuilt/README.md)（Histen音效引擎）、[`micarray/prebuilt/README.md`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/micarray/prebuilt/README.md)（麦克风阵列系数）、[`denoise/model/README.md`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/denoise/model/README.md)（降噪模型）。
+各文件的原始来源见设备树中的说明：[`firmware/README.md`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/firmware/README.md)（固件与指纹TA）、[`hexagonrpcd-root/README.md`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/hexagonrpcd-root/README.md)（传感器配置）、[`effects/prebuilt/README.md`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/effects/prebuilt/README.md)（Histen音效引擎）、[`micarray/prebuilt/README.md`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/micarray/prebuilt/README.md)（麦克风阵列系数）、[`denoise/model/README.md`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/denoise/model/README.md)（降噪模型）、[`face/prebuilt/README.md`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/face/prebuilt/README.md)（人脸模型）。
 
 ## 一、重新生成
 

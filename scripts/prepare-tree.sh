@@ -13,8 +13,6 @@
 #      且没有改动或多出的文件（已忽略的构建输入除外）。其余项目由repo sync与第5步的crdroid-tree-fixes.py
 #      负责。
 #   2. 不由本脚本获取的构建输入：
-#      - 人脸模型（face/prebuilt/），须与face/face.mk中的哈希相符；缺失时停止，设置GK3_ALLOW_NO_FACE=1时
-#        构建的ROM不含人脸解锁；
 #      - 内核（prebuilt-boot/），已放入时检查只有一个DTB且开启了指纹驱动，尚未放入时只提示；
 #      - 开发构建（GAOKUN3_DEV_BUILD=1）所需的adb_keys。
 #   3. 设备树中的XML均可解析（整包构建要到systemfeatures-gen-tool才会报错，约在开始后2分钟）。
@@ -66,18 +64,6 @@ PY
 done
 
 echo "═══ 2. 不由本脚本获取的构建输入 ═══"
-# 人脸模型：期望的哈希在face/face.mk（GAOKUN3_FACE_MODELS）中，多出的.bin也算不符。
-want=$(grep -oE '[a-z0-9_]+_v68\.bin:[0-9a-f]{64}' "$DT/face/face.mk" | awk -F: '{print $2 "  ./" $1}' | LC_ALL=C sort -k2)
-[ "$(wc -l <<<"$want")" = 4 ] || die "无法从face/face.mk读出四个模型的哈希"
-got=$(cd "$DT/face/prebuilt" && sha256sum ./*.bin 2>/dev/null | LC_ALL=C sort -k2 || true)
-if [ "$want" = "$got" ]; then
-    ok "人脸模型（4个）"
-elif [ -z "$got" ] && [ "${GK3_ALLOW_NO_FACE:-0}" = 1 ]; then
-    echo "· 没有人脸模型，已设置GK3_ALLOW_NO_FACE=1：构建的ROM不含人脸解锁"
-else
-    diff <(echo "$want") <(echo "$got") | head -10 >&2 || true
-    die "face/prebuilt/中的人脸模型缺失或不符（上面是差别，< 期望，> 实际），见face/prebuilt/README.md；不需要人脸解锁时移走全部模型并设置GK3_ALLOW_NO_FACE=1"
-fi
 # 内核：BOARD_PREBUILT_DTBIMAGE_DIR会拼接目录中的全部.dtb；指纹HAL总会装入，内核缺驱动时录入才会失败。
 PB=$DT/prebuilt-boot
 if [ -f "$PB/vmlinuz.efi" ]; then
