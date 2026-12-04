@@ -12,5 +12,6 @@ cat > "$fp_tmp/android-base/logging.h" <<'HEADER'
 #define PLOG(x) std::cerr
 HEADER
 ${CXX:-g++} -std=c++17 -Wall -Wextra -Werror -pthread -I"$fp_tmp" \
+    -I"$fp_repo/device/huawei/gaokun3/biometrics" \
     "$fp_repo/device/huawei/gaokun3/fingerprint/test_transport.cpp" -o "$fp_tmp/test"
 "$fp_tmp/test"

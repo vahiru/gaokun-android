@@ -2,11 +2,12 @@
 type gaokun3_fpcmd_device, dev_type;
 type gaokun3_fp_gpio_device, dev_type;
 allow hal_fingerprint_default gaokun3_fpcmd_device:chr_file { open read write getattr ioctl };
-# LOAD..GET_FINGER_STATUS, SET_SENSOR (0x4707, Goodix units).
-allowxperm hal_fingerprint_default gaokun3_fpcmd_device:chr_file ioctl { 0x4700-0x4707 };
+# LOAD..GET_FINGER_STATUS, SET_SENSOR (0x4707), ARM_FDT and READ_FDT (Goodix units).
+allowxperm hal_fingerprint_default gaokun3_fpcmd_device:chr_file ioctl { 0x4700-0x4709 };
 allow hal_fingerprint_default gaokun3_fp_gpio_device:chr_file { open read getattr ioctl };
 # GPIO_GET_CHIPINFO, GPIO_V2_GET_LINE, SET_CONFIG, GET_VALUES, SET_VALUES:
-# reset line 185 and, once at start, the GPIO61/62 sensor straps.
+# reset line 185, once at start the GPIO61/62 sensor straps, and on Goodix
+# units the MCU interrupt line 181, whose edge events the HAL also reads.
 allowxperm hal_fingerprint_default gaokun3_fp_gpio_device:chr_file ioctl { 0xb401 0xb407 0xb40d 0xb40e 0xb40f };
 # vold prepares /data/vendor_de/<user>; the HAL creates only its named fpdata
 # child. This puts templates under Android's per-user deletion lifecycle.

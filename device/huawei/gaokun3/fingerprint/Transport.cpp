@@ -6,9 +6,12 @@
 #include <cstring>
 #include <fcntl.h>
 #include <linux/gpio.h>
+#include <poll.h>
 #include <sys/ioctl.h>
 #include <thread>
 #include <chrono>
+#include <algorithm>
+#include <climits>
 #include <ctime>
 #include <unistd.h>
 namespace gaokun3 {
@@ -35,6 +38,12 @@ constexpr int64_t kBaseSettleMs = 2000;
 static int64_t boottimeMs() {
     timespec t{};
     clock_gettime(CLOCK_BOOTTIME,&t);
+    return int64_t(t.tv_sec)*1000 + t.tv_nsec/1000000;
+}
+// poll()的超时不计挂起的时间，等待的截止时刻也不计。
+static int64_t monotonicMs() {
+    timespec t{};
+    clock_gettime(CLOCK_MONOTONIC,&t);
     return int64_t(t.tv_sec)*1000 + t.tv_nsec/1000000;
 }
 static void samples(const std::vector<uint8_t>& raw, std::vector<uint16_t>* out) {
@@ -122,12 +131,134 @@ bool Transport::start() {
         PLOG(ERROR) << "Fingerprint TA init failed"; stop(); return false;
     }
     clearBase();
+    if (profile_->sensor == Sensor::kGoodix) requestIrq();
     return true;
+}
+void Transport::requestIrq() {
+    int chip = open("/dev/gpiochip4", O_RDONLY | O_CLOEXEC);
+    if (chip < 0) { PLOG(WARNING) << "Fingerprint interrupt line unavailable; polling the finger status"; return; }
+    gpiochip_info info{};
+    gpio_v2_line_request req{};
+    bool ok = ioctl(chip,GPIO_GET_CHIPINFO_IOCTL,&info) == 0 &&
+              !strcmp(info.label,"f100000.pinctrl") && info.lines == 230;
+    // 输入，只要上升沿；偏置保持固件的设定（下拉）。
+    req.offsets[0] = 181; req.num_lines = 1;
+    strcpy(req.consumer,"gaokun3-fingerprint-irq");
+    req.config.flags = GPIO_V2_LINE_FLAG_INPUT | GPIO_V2_LINE_FLAG_EDGE_RISING;
+    if (ok) ok = ioctl(chip,GPIO_V2_GET_LINE_IOCTL,&req) == 0;
+    close(chip);
+    if (!ok) { PLOG(WARNING) << "Fingerprint interrupt line unavailable; polling the finger status"; return; }
+    irqFd_ = req.fd;
+}
+void Transport::releaseIrq() {
+    if (irqFd_ >= 0) { close(irqFd_); irqFd_ = -1; }
+}
+// 不再等待手指报告，此后定时查询状态。
+bool Transport::dropReports(const char* why) {
+    PLOG(WARNING) << "Fingerprint finger reports unavailable (" << why << "); polling the finger status";
+    disarm(); releaseIrq(); errno = EOPNOTSUPP;
+    return false;
+}
+// MCU没有应答（EPROTO等）只算这一次失败，连续3次（其间没有一次布防成功）就不再使用报告；
+// 其他错误（内核不支持、无权访问）立即不再使用。
+bool Transport::reportError(const char* why) {
+    if ((errno == EPROTO || errno == EBADMSG || errno == EIO || errno == EINTR) && ++reportErrors_ < 3)
+        return false;
+    return dropReports(why);
+}
+// 丢弃已记下的上升沿：每条有回包的命令都会拉高一次这根线。是否有待读的包以电平为准。
+// 读不出时上升沿会一直留着，poll()随即返回，只能改为查询。
+bool Transport::drainIrq() {
+    gpio_v2_line_event events[16];
+    for (;;) {
+        pollfd p{irqFd_,POLLIN,0};
+        const int n = poll(&p,1,0);
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0 || (p.revents & (POLLERR | POLLNVAL))) return dropReports("line poll");
+        if (!n) return true;
+        if (read(irqFd_,events,sizeof(events)) <= 0) return dropReports("line read");
+    }
+}
+bool Transport::lineHigh(bool* high) {
+    gpio_v2_line_values level{}; level.mask = 1;
+    if (ioctl(irqFd_,GPIO_V2_LINE_GET_VALUES_IOCTL,&level)) return dropReports("line level");
+    *high = level.bits & 1;
+    return true;
+}
+// 布防的应答也会拉高一次这根线（内核在布防时已读走），所以布防后丢弃已记下的上升沿。
+bool Transport::armFinger(uint32_t mode, bool* early) {
+    if (!drainIrq()) return false;
+    const int ret = ioctl(fd_,GAOKUN3_FPCMD_IOC_ARM_FDT,&mode);
+    if (ret < 0) return reportError("arming");
+    armed_ = true; *early = ret > 0; reportErrors_ = 0;
+    return drainIrq();
+}
+void Transport::disarm() {
+    uint32_t none = GAOKUN3_FPCMD_FDT_NONE;
+    if (armed_ && irqFd_ >= 0 && ioctl(fd_,GAOKUN3_FPCMD_IOC_ARM_FDT,&none))
+        PLOG(WARNING) << "Fingerprint finger report disarm failed";
+    armed_ = false;
+}
+bool Transport::waitFinger(bool lift, int64_t timeoutMs, int wakeFd, bool* reported) {
+    *reported = false;
+    if (!loaded_ || irqFd_ < 0) { errno = EOPNOTSUPP; return false; }
+    if (timeoutMs <= 0) return true;
+    const uint32_t mode = lift ? GAOKUN3_FPCMD_FDT_UP : GAOKUN3_FPCMD_FDT_DOWN;
+    const int64_t deadline = monotonicMs() + timeoutMs;
+    // check：来了新的上升沿，或布防期间报告已经到达。上升沿之后线可能已经回落（系统恢复后
+    // 内核重新布防时读走了应答，或把先到的报告存了起来），所以线为低也读一次。
+    bool check = false;
+    if (!armFinger(mode,&check)) return false;
+    for (unsigned stuck = 0, others = 0;;) {
+        bool high = false;
+        if (!lineHigh(&high)) return false;
+        if (check || high) {
+            check = false;
+            uint8_t report = GAOKUN3_FPCMD_FDT_NONE;
+            if (ioctl(fd_,GAOKUN3_FPCMD_IOC_READ_FDT,&report)) return reportError("report read");
+            if (report == mode) {
+                // 手指在键上直到此刻：底图从现在起等它离开满2秒。
+                if (lift) lastDownMs_ = boottimeMs();
+                armed_ = false; *reported = true;
+                return true;
+            }
+            // 不是所等的报告：MCU可能已不再等待手指，重新布防。读过之后线仍为高、连续几次
+            // 如此，说明这根线或MCU不可靠，不再使用报告；一次等待中这样的包太多时交还调用方，
+            // 由它300 ms后查询状态。
+            if (!lineHigh(&high)) return false;
+            stuck = high ? stuck + 1 : 0;
+            if (stuck > 3) { errno = EIO; return dropReports("line stays high"); }
+            if (++others > 4) {
+                LOG(WARNING) << "Fingerprint MCU sent packets but no finger report; checking the status";
+                errno = EAGAIN; return false;
+            }
+            if (!armFinger(mode,&check)) return false;
+            continue;
+        }
+        const int64_t left = deadline - monotonicMs();
+        if (left <= 0) return true;
+        pollfd fds[2] = {{irqFd_,POLLIN,0},{wakeFd,POLLIN,0}};
+        const int n = poll(fds,wakeFd >= 0 ? 2 : 1,int(std::min<int64_t>(left,INT_MAX)));
+        if (n < 0 && errno != EINTR) return dropReports("line poll");
+        if (n > 0 && (fds[0].revents & (POLLERR | POLLNVAL))) return dropReports("line poll");
+        if (n > 0 && (fds[1].revents & POLLIN)) { disarm(); return true; }
+        if (n > 0 && (fds[0].revents & POLLIN)) {
+            if (!drainIrq()) return false;
+            check = true;
+        }
+    }
+}
+int64_t Transport::baseDueInMs() const {
+    const int64_t now = boottimeMs();
+    const int64_t due = std::max(base_.empty() ? now : baseMs_ + kBaseRefreshMs,
+                                 lastDownMs_ + kBaseSettleMs);
+    return std::max<int64_t>(due - now,0);
 }
 void Transport::clearBase() {
     base_.clear(); baseMs_ = 0; baseRejects_ = 0; firstRejectMs_ = 0;
 }
 bool Transport::stop() {
+    releaseIrq();
     if (poisoned_) return false;
     if (loaded_ && ioctl(fd_,GAOKUN3_FPCMD_IOC_UNLOAD) < 0) {
         poisoned_ = true; return false;
@@ -148,6 +279,8 @@ bool Transport::stop() {
 }
 bool Transport::status(uint8_t* value) {
     if (!loaded_) { errno = ENODEV; return false; }
+    // 任何命令都结束布防（内核随之忘掉它）。
+    armed_ = false;
     if (ioctl(fd_,GAOKUN3_FPCMD_IOC_GET_FINGER_STATUS,value)) return false;
     if (profile_->sensor != Sensor::kGoodix) return true;
     // Goodix reports physical presence: take the no-finger frame while clear.
@@ -188,6 +321,7 @@ bool Transport::captureRaw(uint8_t* data, size_t bytes) {
     req.image_bytes = bytes; req.user_ptr = reinterpret_cast<uintptr_t>(data);
     if (!loaded_) { errno = ENODEV; return false; }
     if (bytes != profile_->captureBytes) { errno = EINVAL; return false; }
+    armed_ = false;
     if (ioctl(fd_,GAOKUN3_FPCMD_IOC_CAPTURE,&req) < 0) {
         PLOG(ERROR) << "Fingerprint image transport failed"; return false;
     }

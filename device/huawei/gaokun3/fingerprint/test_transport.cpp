@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <iostream>
 #include <linux/gpio.h>
+#include <poll.h>
 #include <sys/ioctl.h>
 #include <thread>
 #include <chrono>
@@ -23,12 +24,25 @@ static unsigned decodeCalls, goodixDecodeCalls, captures, statusFinger;
 static std::vector<bool> goodixWithBase;
 static unsigned strapBits, strapHeld;
 static std::vector<std::string> events;
+// GPIO181（fd 104）与手指报告：irqLine为false时申请失败，fdt为false时内核没有报告（ENOTTY）。
+// reports依次是每次等待中MCU送来的包（0为其他包）；用完后poll()等到超时，时钟随之前进。
+static bool irqLine, irqHeld, irqHigh, fdt = true;
+static std::vector<int> reports;
+static std::vector<uint32_t> arms;
+static unsigned irqEdges, reads, disarms;
+// 前几次ARM_FDT依次以这些errno失败。early时布防期间已收到报告（ARM_FDT返回1，线不升高）。
+// phantomEdges：来上升沿时线已回落（系统恢复后内核重新布防时读走了应答）。stuckHigh：读过之后
+// 线仍为高。READ_FDT只能在线为高、布防返回1或刚等到上升沿之后调用。
+static std::vector<int> armErrors;
+static bool early, earlyArmed, pollEdge, stuckHigh;
+static unsigned phantomEdges;
 static int mockOpen(const char* path, int) {
     if (!strcmp(path,"/dev/gpiochip4")) return 101;
     assert(!strcmp(path,"/dev/gaokun3_fpcmd")); return 100;
 }
 static int mockClose(int fd) {
     if (fd == 102) { assert(!loaded); owned=false; events.push_back("release"); }
+    if (fd == 104) { assert(irqHeld); irqHeld=false; events.push_back("irq-release"); }
     if (fd == 103) { assert(strapHeld); strapHeld=0; }
     return 0;
 }
@@ -50,6 +64,27 @@ static int mockIoctl(int fd, unsigned long command, void* arg=nullptr) {
         }
         if (command == GAOKUN3_FPCMD_IOC_GET_FINGER_STATUS) {
             *static_cast<uint8_t*>(arg)=statusFinger; return 0;
+        }
+        if (command == GAOKUN3_FPCMD_IOC_ARM_FDT) {
+            assert(loaded && sensorGoodix);
+            if (!fdt) { errno=ENOTTY; return -1; }
+            const uint32_t mode=*static_cast<uint32_t*>(arg);
+            if (mode == GAOKUN3_FPCMD_FDT_NONE) { ++disarms; return 0; }
+            if (!armErrors.empty()) { errno=armErrors.front(); armErrors.erase(armErrors.begin()); return -1; }
+            arms.push_back(mode);
+            // The ack of FDT down raised the line; the driver read it during the ioctl.
+            if (mode == GAOKUN3_FPCMD_FDT_DOWN) ++irqEdges;
+            if (early) { early=false; earlyArmed=true; return 1; }
+            return 0;
+        }
+        if (command == GAOKUN3_FPCMD_IOC_READ_FDT) {
+            assert(loaded && (irqHigh || earlyArmed || pollEdge));
+            earlyArmed=pollEdge=false;
+            uint8_t report=GAOKUN3_FPCMD_FDT_NONE;
+            if (!reports.empty()) { report=uint8_t(reports.front()); reports.erase(reports.begin()); }
+            *static_cast<uint8_t*>(arg)=report;
+            if (!stuckHigh) irqHigh=false;
+            ++reads; return 0;
         }
         if (command == GAOKUN3_FPCMD_IOC_LOAD) {
             loaded=true; events.push_back("load"); return 0;
@@ -80,6 +115,20 @@ static int mockIoctl(int fd, unsigned long command, void* arg=nullptr) {
         auto* v=static_cast<gpio_v2_line_values*>(arg);
         assert(v->mask==3 && strapHeld); v->bits=strapBits; return 0;
     }
+    if (command == GPIO_V2_GET_LINE_IOCTL &&
+        static_cast<gpio_v2_line_request*>(arg)->offsets[0]==181) {
+        // MCU interrupt: input, rising edges, no bias or output attributes.
+        auto* r=static_cast<gpio_v2_line_request*>(arg);
+        assert(r->num_lines==1 && owned && loaded && !irqHeld);
+        assert(r->config.flags==(GPIO_V2_LINE_FLAG_INPUT|GPIO_V2_LINE_FLAG_EDGE_RISING));
+        assert(!r->config.num_attrs);
+        if (!irqLine) { errno=EBUSY; return -1; }
+        r->fd=104; irqHeld=true; events.push_back("irq"); return 0;
+    }
+    if (fd == 104 && command == GPIO_V2_LINE_GET_VALUES_IOCTL) {
+        assert(irqHeld);
+        static_cast<gpio_v2_line_values*>(arg)->bits=irqHigh; return 0;
+    }
     if (command == GPIO_V2_GET_LINE_IOCTL) {
         auto* r=static_cast<gpio_v2_line_request*>(arg);
         assert(r->offsets[0]==185 && r->num_lines==1 && !owned);
@@ -104,11 +153,31 @@ static int mockIoctl(int fd, unsigned long command, void* arg=nullptr) {
 static int mockClockGettime(clockid_t, timespec* t) {
     t->tv_sec = nowMs / 1000; t->tv_nsec = nowMs % 1000 * 1000000; return 0;
 }
+// 一次poll()：有未读的上升沿立即返回；还有排好的包时，MCU此刻送来（拉高并记一个上升沿）；
+// 都没有就等到超时。fds[1]是唤醒用的eventfd（fd 105），wakeNow时可读。
+static bool wakeNow;
+static int mockPoll(pollfd* fds, nfds_t n, int timeout) {
+    assert(fds[0].fd==104 && irqHeld);
+    for (nfds_t i=0;i<n;++i) fds[i].revents=0;
+    if (n == 2 && wakeNow) { assert(fds[1].fd==105); fds[1].revents=POLLIN; return 1; }
+    if (!irqEdges && timeout && phantomEdges) { --phantomEdges; ++irqEdges; }
+    else if (!irqEdges && timeout && !reports.empty()) { irqHigh=true; ++irqEdges; }
+    if (irqEdges) { fds[0].revents=POLLIN; if (timeout) pollEdge=true; return 1; }
+    nowMs += timeout; return 0;
+}
+static ssize_t mockRead(int fd, void*, size_t size) {
+    assert(fd==104 && irqEdges && size>=sizeof(gpio_v2_line_event));
+    irqEdges=0; return sizeof(gpio_v2_line_event);
+}
 #define open mockOpen
 #define close mockClose
 #define ioctl mockIoctl
 #define clock_gettime mockClockGettime
+#define poll mockPoll
+#define read mockRead
 #include "Transport.cpp"
+#undef read
+#undef poll
 #undef clock_gettime
 #undef ioctl
 #undef close
@@ -127,6 +196,8 @@ const SensorProfile* profileFromStraps(bool g61, bool g62) {
 }
 static void reset() {
     owned=loaded=high=failInit=failUnload=failReadback=failCapture=sensorGoodix=false;
+    irqLine=irqHeld=irqHigh=false;fdt=true;reports.clear();arms.clear();irqEdges=reads=disarms=0;
+    armErrors.clear(); early=earlyArmed=pollEdge=stuckHigh=wakeNow=false; phantomEdges=0;
     acceptBase=true;
     decodeCalls=goodixDecodeCalls=captures=statusFinger=0;events.clear();goodixWithBase.clear();
 }
@@ -215,5 +286,82 @@ int main() {
       assert(!t.stop()); assert(owned && loaded);
       const auto count=events.size(); assert(!t.start()); assert(events.size()==count); }
     assert(owned && loaded); // Failed shutdown never restores/releases reset.
-    std::cout << "PASS: encoded capture/decode boundary, Goodix selection and no-finger frame, held pull-up reset, readback, init failure cleanup, shutdown failure retention\n";
+    // Goodix finger reports: the interrupt line is taken after INIT and given back
+    // before the TA shutdown; FocalTech never takes it.
+    reset(); irqLine=true;
+    { gaokun3::Transport t(gaokun3::kFocalTech); assert(t.start() && !t.fingerReports());
+      bool got=true; assert(!t.waitFinger(false,1000,-1,&got) && errno==EOPNOTSUPP); assert(t.stop()); }
+    assert(std::find(events.begin(),events.end(),"irq")==events.end());
+    reset(); irqLine=true;
+    { gaokun3::Transport t(gaokun3::kGoodix); assert(t.start() && t.fingerReports());
+      assert((events==std::vector<std::string>{"load","acquire-high","low","goodix","init","irq"}));
+      // A report ends the wait without any status read or capture.
+      bool got=false;
+      reports={GAOKUN3_FPCMD_FDT_DOWN}; const int64_t before=nowMs;
+      assert(t.waitFinger(false,60000,-1,&got) && got && reads==1 && nowMs==before && captures==0);
+      reports={GAOKUN3_FPCMD_FDT_UP};
+      assert(t.waitFinger(true,60000,-1,&got) && got && reads==2);
+      assert((arms==std::vector<uint32_t>{GAOKUN3_FPCMD_FDT_DOWN,GAOKUN3_FPCMD_FDT_UP}));
+      // The finger stayed until the lift-off report: the base waits 2 s from it.
+      assert(t.baseDueInMs()==2000);
+      // Without a report it waits until the timeout; with none left, it does not arm.
+      arms.clear(); assert(t.waitFinger(false,5000,-1,&got) && !got && nowMs==before+5000 && arms.size()==1);
+      arms.clear(); assert(t.waitFinger(false,0,-1,&got) && !got && arms.empty());
+      // Another packet or the other report arms again, as often as it comes.
+      arms.clear(); reports={0,GAOKUN3_FPCMD_FDT_UP,GAOKUN3_FPCMD_FDT_DOWN};
+      assert(t.waitFinger(false,60000,-1,&got) && got && arms.size()==3 && reports.empty());
+      // Edges whose packet the kernel already read (the ack of its arming after
+      // resume): read anyway, never counted against the line.
+      arms.clear(); phantomEdges=3; const unsigned before3=reads;
+      assert(t.waitFinger(false,60000,-1,&got) && !got && reads==before3+3 && arms.size()==4);
+      // Too many packets without a report in one wait: back to the caller, which
+      // checks the status after 300 ms; the reports stay in use.
+      arms.clear(); reports={0,0,0,0,0};
+      assert(!t.waitFinger(false,60000,-1,&got) && !got && errno==EAGAIN && arms.size()==5);
+      assert(t.fingerReports() && reports.empty());
+      // A report read while arming: no edge comes for it, it is read at once.
+      early=true; reports={GAOKUN3_FPCMD_FDT_DOWN}; const int64_t at=nowMs;
+      assert(t.waitFinger(false,60000,-1,&got) && got && reports.empty() && nowMs==at);
+      // Woken (cancel or close): it ends the arming in the driver.
+      wakeNow=true; assert(t.waitFinger(false,60000,105,&got) && !got && disarms==1);
+      wakeNow=false; t.disarm(); assert(disarms==1);                // nothing armed any more
+      // An MCU error counts once; the third in a row ends the reports.
+      armErrors={EPROTO}; assert(!t.waitFinger(false,1000,-1,&got) && errno==EPROTO && t.fingerReports());
+      assert(t.waitFinger(false,1000,-1,&got) && !got);              // an arming resets the count
+      armErrors={EPROTO,EPROTO};
+      assert(!t.waitFinger(false,1000,-1,&got) && !t.waitFinger(false,1000,-1,&got) && t.fingerReports());
+      armErrors={EPROTO}; assert(!t.waitFinger(false,1000,-1,&got) && errno==EOPNOTSUPP);
+      assert(!t.fingerReports() && !irqHeld);
+      assert(t.stop()); }
+    assert((events==std::vector<std::string>{"load","acquire-high","low","goodix","init","irq",
+                                             "irq-release","unload","restore","release"}));
+    // The line stays high with no report to read: the reports are dropped, and
+    // the driver is told to stop arming.
+    reset(); irqLine=true;
+    { gaokun3::Transport t(gaokun3::kGoodix); assert(t.start()); bool got=true;
+      irqHigh=stuckHigh=true;
+      assert(!t.waitFinger(false,60000,-1,&got) && !got && errno==EOPNOTSUPP && arms.size()==4);
+      assert(reads==4 && disarms==1 && !t.fingerReports());
+      assert(t.stop()); }
+    // A kernel without reports, or a line held elsewhere: the status is polled.
+    reset(); irqLine=true; fdt=false;
+    { gaokun3::Transport t(gaokun3::kGoodix); assert(t.start() && t.fingerReports());
+      bool got=true;
+      assert(!t.waitFinger(false,1000,-1,&got) && !got && errno==EOPNOTSUPP && !t.fingerReports() && !irqHeld);
+      assert(t.stop()); }
+    reset();
+    { gaokun3::Transport t(gaokun3::kGoodix); assert(t.start() && !t.fingerReports() && !irqHeld);
+      assert(t.stop()); }
+    // The next no-finger frame is due 2 s after the last finger, or with the
+    // refresh interval; without a base at once.
+    reset();
+    { gaokun3::Transport t(gaokun3::kGoodix); assert(t.start());
+      assert(t.baseDueInMs()==0);
+      uint8_t finger=1; statusFinger=0; assert(t.status(&finger) && !finger && captures==1);
+      assert(t.baseDueInMs()==5000);              // the first base is retaken soon
+      statusFinger=1; assert(t.status(&finger) && finger);
+      assert(t.baseDueInMs()==5000); nowMs+=4000; assert(t.baseDueInMs()==1000);
+      assert(t.status(&finger) && finger); assert(t.baseDueInMs()==2000);   // 2 s after the finger
+      assert(t.stop()); }
+    std::cout << "PASS: encoded capture/decode boundary, Goodix selection and no-finger frame, held pull-up reset, readback, init failure cleanup, shutdown failure retention, finger reports\n";
 }
