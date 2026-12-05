@@ -81,11 +81,13 @@ static struct {
     char mid[33];              /* gk3.mid，空 = 自己找 */
     char action[12];           /* gk3.action：fastboot / menu，空 = 不直接进执行端 */
     bool fbtcp;                /* gk3.fbtcp=1 */
-} opt = {false, GK3BOOT_DISPATCH_DEFAULT, -1, -1, 5, "", "", false};
+    char initrd[96];           /* gk3.initrd：ESP 上的 initrd 路径（第三方 recovery），空 = 用 boot_x 自带的 */
+} opt = {false, GK3BOOT_DISPATCH_DEFAULT, -1, -1, 5, "", "", false, ""};
 
 static unsigned g_hint;                /* 生效的 hint */
 static unsigned g_target;              /* fail-open 写 OneShot 用的目标槽：先是 hint，选完槽后是要启动的槽 */
 static char g_serial[64];              /* SMBIOS的整机序列号（step_serial），最长63个字符，与gk3-fastbootd的G.serial相同；空 = 不传 */
+static bool g_fox;                     /* gk3.initrd 给了：这一趟是启动 ESP 上的第三方 recovery（不碰 BCB / tries） */
 
 #define MS() ((unsigned long long)(gk3_us_since(T0) / 1000u))
 #define MSF(us) (unsigned long long)((us) / 1000u), (unsigned long long)((us) / 100u % 10u)
@@ -352,6 +354,7 @@ static void step_header(void)
 {
     static char opts[1024];
     char v[40];
+    char ip[96];                   /* gk3.initrd 的值：ESP 路径，比 v[40] 长 */
     EFI_STATUS st;
     int b, eb;
 
@@ -414,6 +417,16 @@ static void step_header(void)
             h = h * 10 + (unsigned)(*q - '0');
         opt.hold = h > 30 ? 30 : h;
     }
+    if (opt_get(opts, "gk3.initrd=", ip, sizeof(ip))) {
+        /* 这条选项的值是一个 ESP 路径，比别的选项长，不放 v[40]；放不下就判非法，
+         * 不能静默截断成另一个路径。 */
+        if (!ip[0])
+            fail_open("options", "gk3.initrd= is empty");
+        gk3_memcpy(opt.initrd, ip, gk3_strlen(ip) + 1);
+    }
+    g_fox = opt.initrd[0] != 0;
+    if (g_fox && opt.action[0])
+        fail_open("options", "gk3.initrd= and gk3.action= together are ambiguous (a recovery initrd, or the executor?)");
     gk3_logf("mode: %s dispatch=%s force_slot=%c hint=_%c%s hold=%u s entry=%s\n", opt.observe ? "observe" : "action",
              opt.dispatch ? "on" : "off", opt.force_slot < 0 ? '-' : 'a' + opt.force_slot, 'a' + g_hint,
              opt.hint >= 0 ? "" : eb >= 0 ? " (from entry name)" : " (default)", opt.hold, g_entry ? g_entry : "-");
@@ -857,6 +870,60 @@ bad:
     ex.img = NULL;
     ex.len = 0;
     return err;
+}
+
+/* ------------------------------------------------------------------ 第三方 recovery（gk3.initrd） */
+
+/* ESP 上第三方 recovery 的 initrd 上限。执行端的 fastboot.img 预算是 4 MiB；这份是 TWRP/OrangeFox 那种
+ * 完整 ramdisk，实测 gaokun3 的 OrangeFox ramdisk 约 24.8 MB，留到 64 MiB。读到更大的就直接判定不可用，
+ * 不去为一个离谱的大小分配内存。 */
+#define FOX_INITRD_MAX (64u * 1024 * 1024)
+
+static struct {
+    void *img;                 /* ESP 上的 initrd（第三方 recovery） */
+    size_t len;
+} fox;
+
+/* 把 gk3.initrd= 里的路径转成 UEFI 路径。规范化与合法性判定都放在 core（gk3_esp_path，可主机单测），
+ * 这里只做一次转换。条目里写的是 ESP 根相对路径（与 BLS 条目的 linux/devicetree 同一写法），
+ * 如 "fox/ramdisk.img" 或 "/fox/ramdisk.img"。 */
+static bool fox_path(const char *in, CHAR16 *out, size_t cap)
+{
+    return gk3_esp_path(in, (uint16_t *)out, cap) == GK3_OK;
+}
+
+/* 读 ESP 上的第三方 recovery initrd。只读，不写盘。
+ * 成功返回 NULL；失败返回原因（调用方回落到 boot_x 自带的 ramdisk 或 fail-open）。 */
+static const char *prepare_fox(void)
+{
+    static char err[400];
+    static CHAR16 path[160];
+
+    if (!self_li)
+        return "no LoadedImage (cannot reach the ESP)";
+    if (!fox_path(opt.initrd, path, sizeof(path) / sizeof(path[0])))
+        return "gk3.initrd is not a usable ESP path";
+    uint64_t t = gk3_ticks();
+    EFI_STATUS st = gk3_file_read(self_li->DeviceHandle, path, &fox.img, &fox.len, FOX_INITRD_MAX);
+    if (EFI_ERROR(st)) {
+        gk3_snprintf(err, sizeof(err), "%s: %s", opt.initrd,
+                     st == EFI_NOT_FOUND ? "not on the ESP" : gk3_efi_strerror(st));
+        return err;
+    }
+    /* 与执行端同一判据：只认 gzip 的 cpio。TWRP/OrangeFox 的 ramdisk 也是这个格式；
+     * 认不出就不启动，免得把一个不是 ramdisk 的文件交给内核。 */
+    const uint8_t *z = fox.img;
+    if (fox.len < 18 || z[0] != 0x1f || z[1] != 0x8b) {
+        gk3_snprintf(err, sizeof(err), "%s: not a gzip cpio (%02x %02x, %llu bytes)", opt.initrd, z[0], z[1],
+                     (unsigned long long)fox.len);
+        gk3_free_pages(fox.img, fox.len);
+        fox.img = NULL;
+        fox.len = 0;
+        return err;
+    }
+    gk3_logf("fox: initrd %s %llu bytes [%llu.%llu ms]\n", opt.initrd, (unsigned long long)fox.len,
+             MSF(gk3_us_since(t)));
+    return NULL;
 }
 
 /* ------------------------------------------------------------------ 动作模式：GK3 记录 + 分派 */
@@ -1315,6 +1382,30 @@ static void step_misc(void)
     }
     g_target = g_slot;
 
+    /* gk3.initrd 给了：进入第三方 recovery（TWRP/OrangeFox）。
+     *
+     * 为什么这样做：这类 recovery 不在任何 boot 分区里，而是 ESP 上的独立 ramdisk，由本仓库部署的条目启动。
+     * 在普通设备上 recovery 的槽号由 bootloader 按 BCAB 注入，recovery 请求哪个槽就打开哪个槽的
+     * super 元数据；而这种独立条目如果把 androidboot.slot_suffix 写死成一个常量，OTA 换槽之后它就和设备
+     * 实际的活跃槽脱钩，recovery 会按过时的槽去读逻辑分区元数据，挂载必然失败（本机 A 槽的 bad geometry
+     * 就是这样暴露出来的）。这里把槽的决定收回入口：用同一套 BCAB 选槽结果注入 cmdline，条目里不再写
+     * slot_suffix，换槽后自动跟随。
+     *
+     * 与正常启动的区别：这是"进 recovery"，不是启动 Android，所以
+     *   - 不碰 BCB（recovery 自己按需读，本入口不为它清任何请求）；
+     *   - 不扣 tries_remaining、不计 boot_streak（与 §2.4 里"交给 recovery 不计数"同一条约定）；
+     *   - 不追加 androidboot.force_normal_boot（带上反而会启动 Android）。
+     * 内核与 DTB 仍取自当前槽的 boot_x —— 内核跟着 OTA 走，不会停在旧版本。 */
+    if (g_fox) {
+        g_recovery = true;
+        g_event = "fox";
+        gk3_logf("fox: boot the third-party recovery %s with boot_%c's kernel, androidboot.slot_suffix=_%c "
+                 "(BCB/tries/streak untouched)\n",
+                 opt.initrd, 'a' + g_slot, 'a' + g_slot);
+        gk3_free_pages(m, GK3_MISC_READ_SIZE);
+        return;
+    }
+
     /* —— 动作模式：执行端的去向（S7c）—— */
     bool bcb_done = false, bcb_pending = false;
     if (!opt.observe) {
@@ -1592,6 +1683,13 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
         fail_open("handoff", "executor %s: %s", stage, gk3_efi_strerror(r));
     }
     step_boot();
+    /* 第三方 recovery：内核与 dtb 已经在这个 boot_x 里了，只把 initrd 换成 ESP 上那一份。
+     * 读失败就照常启动 boot_x 自带的内容（对第三方 recovery 来说那意味着起不来，所以至少留一条日志）。 */
+    if (g_fox) {
+        const char *fe = prepare_fox();
+        if (fe)
+            fail_open("fox", "%s", fe);
+    }
     step_cmdline();
     L.kernel = boot.img + b->kernel_off;
     L.kernel_len = b->kernel_size;
@@ -1601,7 +1699,16 @@ EFI_STATUS efi_main(EFI_HANDLE image, EFI_SYSTEM_TABLE *st)
     L.dtb_len = b->dtb_size;
     L.cmdline = g_cmdline16;
     preset_oneshot();
-    gk3_logf("gk3boot: booting boot_%c%s via H2 (t=%llu ms)\n", 'a' + g_slot, g_recovery ? " (recovery)" : "", MS());
+    /* 第三方 recovery：同一个 boot_x 的内核与 dtb，initrd 换成 ESP 上那一份 */
+    if (g_fox) {
+        L.initrd = fox.img;
+        L.initrd_len = fox.len;
+        gk3_logf("gk3boot: booting the third-party recovery from %s with boot_%c's kernel via H2 (t=%llu ms)\n",
+                 opt.initrd, 'a' + boot.slot, MS());
+    } else {
+        gk3_logf("gk3boot: booting boot_%c%s via H2 (t=%llu ms)\n", 'a' + g_slot, g_recovery ? " (recovery)" : "",
+                 MS());
+    }
     EFI_STATUS r = gk3_linux_boot(&L, pre_start, &stage);
     /* 只有失败才回到这里 */
     fail_open("handoff", "%s: %s", stage, gk3_efi_strerror(r));

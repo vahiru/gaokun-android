@@ -144,6 +144,7 @@ tools/gk3boot/
 | `gk3.action` | `fastboot` / `menu` | 直接进入执行端（由`gk3boot-tools.conf`使用，不受`gk3.dispatch`开关限制） |
 | `gk3.hold` | `0..30` | fail-open复位前屏幕停留秒数（缺省`5`） |
 | `gk3.fbtcp` | `0` / `1` | 透传给执行端以开启TCP 5554调试端口 |
+| `gk3.initrd` | ESP上的路径 | 从ESP加载第三方recovery（TWRP/OrangeFox）的initrd，内核与DTB仍取当前槽的`boot_x`，槽位由BCAB算出后注入（§3.4）。与`gk3.action`互斥 |
 
 ### 3.2 内核交接（H2：Linux EFI Stub + `LoadFile2` + `EfiDtbTableGuid`）
 
@@ -167,6 +168,45 @@ tools/gk3boot/
 4. 调用`RT->ResetSystem(EfiResetCold, ...)`冷复位，由`systemd-boot`消费`LoaderEntryOneShot`直接引导ESP上的直连内核副本。
 5. 此外，部署的默认入口条目名带有`systemd-boot`启动计数后缀（`gk3boot-android-{a,b}+3.conf`，`sort-key 0gk3`）。若连续3次启动未进到Android完成祝福（重命名为不带`+N`的`.conf`），`systemd-boot`在第4次启动时会自动跳过`+0-3`条目，落到排序次之的直连条目`<mid>-android-{a,b}.conf`（`sort-key zandroida` / `zandroidb`）。
 
+### 3.4 从ESP启动第三方recovery（`gk3.initrd`）
+
+第三方recovery（TWRP、OrangeFox等）不在任何boot分区里，是ESP上的独立ramdisk，由自己的启动条目加载。
+本机的开机链路与普通A/B设备不同：普通设备的recovery住在`boot`/`recovery`/`vendor_boot`，bootloader按BCAB选槽并把
+`androidboot.slot_suffix`注入cmdline，所以recovery拿到的槽必然等于设备实际的活跃槽；而独立条目只由部署它的程序写一次，
+`options`里的`androidboot.slot_suffix`是个字面常量，OTA换槽之后没有任何环节会更新它。
+
+这个脱钩会直接导致挂载失败。recovery读哪个槽的元数据，由`ro.boot.slot_suffix`决定
+（system/core `fs_mgr_dm_linear.cpp` 的`CreateLogicalPartitions()` 用 `SlotNumberForSlotSuffix(fs_mgr_get_slot_suffix())`
+选metadata slot，传入的super设备名不参与这个决定）。Virtual A/B设备只有一份动态分区空间，非活跃槽的元数据停留在
+`UpdateMetadataForInPlaceSnapshot` 补齐之前的状态，按它建出来的dm设备比ext4超级块声明的块数短，内核回
+`bad geometry: block count X exceeds size of device`。
+
+`gk3.initrd` 把槽的决定收回入口：
+
+- 用同一套BCAB选槽结果（§2.4）决定槽位，按该槽注入`androidboot.slot_suffix`；条目里不再写死槽，换槽后自动跟随。
+- 内核与DTB取自当前槽的`boot_x`——内核跟着OTA走，不会停在旧版本。
+- initrd取ESP上`gk3.initrd`指向的文件（只读），不走`boot_x`自带的那份。
+- 不碰BCB、不扣`tries_remaining`、不计`boot_streak`：这是进recovery，不是启动Android，与§2.4里
+  "交给recovery不计数"同一条约定。
+- 不追加`androidboot.force_normal_boot`：带上它反而会启动Android。
+
+条目写法（ESP根相对路径，与`linux`/`devicetree`同一写法；值里不能有空格）：
+
+```
+title      OrangeFox (gaokun3)
+sort-key   0gk3fox
+efi        /EFI/gk3boot/0.2.0-e5/<ver>/gk3boot.efi
+options    gk3.dispatch=1 gk3.initrd=fox/ramdisk.img
+```
+
+限制与失败处理：
+
+- 路径按UEFI规则规范化（`gk3_esp_path()`，见`core/src/cmdline.c`）：开头的斜杠可有可无，分隔符`/`与`\`都认，
+  连续的重复分隔符折叠成一个；以分隔符结尾、空路径段、非ASCII都判非法。放不下时返回`GK3_ENOSPC`，
+  不会给出被截断的路径。
+- initrd只认gzip压缩的cpio（与执行端的`fastboot.img`同一判据），且不超过64 MiB；读不到或格式不符走fail-open，
+  并把原因写进ESP日志。
+- 与`gk3.action`同时给出时判非法：一个是recovery的initrd，一个是执行端，含义冲突。
 ## 4. Android侧集成
 
 ### 4.1 组件与职责

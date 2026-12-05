@@ -1,0 +1,52 @@
+# 统一启动入口 gk3boot.efi：在 arm64 Linux 的容器里编，产物作为 Actions 工件下载。
+#
+# 为什么需要这个工作流：gk3boot.efi 要用 gnu-efi 3.0.18 与 gcc-14 交叉到 aarch64 PE
+# （scripts/gk3boot/gk3boot-build.Dockerfile 钉了这些版本）。开发机是 Windows 时编不了，
+# 而它又是会写 misc、改启动项的那部分代码，改完必须有一份可上机的产物才能验证。
+#
+# 什么时候跑：只在手动触发（Actions 页面的 Run workflow，可选分支）。不随推送跑 ——
+# 这个入口属于"改一次验一次"的组件，没必要每次提交都占一台 arm64 运行器。
+#
+# 构建方式与本地完全一致：跑 scripts/gk3boot/build-prebuilt.sh，它自己会
+#   1. 先跑主机单测（make -C tools/gk3boot test），不通过就不构建；
+#   2. 在 gk3boot-build 容器里编 gk3boot.efi；
+#   3. 编 fastboot.img（执行端）。
+# 版本串由脚本按进入产物的源码提交算出（0.2.0-e5.g<提交>），同一份源码重复构建得到同一个版本串。
+name: gk3boot
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: gk3boot.efi + fastboot.img
+    # build-prebuilt.sh 的镜像是 arm64；ubuntu-24.04-arm 是 GitHub 免费提供的 arm64 运行器，
+    # 不必在 x86 上架 qemu-user（慢一个数量级，而且 binfmt 注册要 root）
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v5
+        with:
+          # build-prebuilt.sh 用 git 算版本串，并要求进入产物的源码没有未提交的改动
+          fetch-depth: 0
+
+      - name: Host tests
+        # build-prebuilt.sh 里也会跑，这里单独跑一次是为了让失败点更清楚（单测红了就没必要等编译）
+        run: make -C tools/gk3boot test
+
+      - name: Build gk3boot.efi and fastboot.img
+        run: |
+          bash scripts/gk3boot/build-prebuilt.sh "$RUNNER_TEMP/gk3boot-out"
+          echo "--- 产物 ---"
+          ls -l "$RUNNER_TEMP/gk3boot-out"
+
+      - name: Upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: gk3boot-efi
+          path: ${{ runner.temp }}/gk3boot-out/
+          if-no-files-found: error

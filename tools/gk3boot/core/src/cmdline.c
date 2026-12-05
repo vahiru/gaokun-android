@@ -208,3 +208,34 @@ gk3_err gk3_ascii_to_ucs2(const char *s, uint16_t *out, size_t out_chars)
     out[i] = 0;
     return GK3_OK;
 }
+gk3_err gk3_esp_path(const char *in, uint16_t *out, size_t out_chars)
+{
+    size_t n = 0;
+    if (!in || !in[0])
+        return GK3_EINVAL;
+    if (out_chars < 3)
+        return GK3_ENOSPC;
+    out[n++] = u'\\';
+    for (const char *q = in; *q; q++) {
+        unsigned char c = (unsigned char)*q;
+        if (c < 0x20 || c > 0x7e)
+            return GK3_EINVAL;
+        if (c == '/' || c == '\\') {
+            if (n == 1)
+                continue;              /* 开头的重复分隔符折叠成一个 */
+            if (out[n - 1] == u'\\')
+                return GK3_EINVAL;     /* 连续分隔符：不替调用方猜目录名 */
+            if (n + 1 >= out_chars)
+                return GK3_ENOSPC;
+            out[n++] = u'\\';
+            continue;
+        }
+        if (n + 1 >= out_chars)
+            return GK3_ENOSPC;
+        out[n++] = (uint16_t)c;
+    }
+    if (n < 3 || out[n - 1] == u'\\')
+        return GK3_EINVAL;             /* 只剩根目录 / 以分隔符结尾：没有文件名 */
+    out[n] = 0;
+    return GK3_OK;
+}
