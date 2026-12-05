@@ -104,7 +104,7 @@
     revision钉在提交上。
   -->
   <project path="vendor/gaokun3-patches" name="gaokun3-dev/crdroid-patches"
-           remote="github" revision="03a6c34c0cff3a125d6b761cd82c92d1dce28f5f" />
+           remote="github" revision="fba02fc3b2dacfdc975f64207be246dfc8c2a4f0" />
   <!--
     vendor/huawei/gaokun3 —— 二进制文件（固件、传感器配置、Histen 引擎、麦克风阵列系数、降噪模型、人脸模型）。
     由 device/huawei/gaokun3/extract-files.py 按 proprietary-files.txt 生成，device.mk 继承其中的
