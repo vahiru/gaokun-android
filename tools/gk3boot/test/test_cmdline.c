@@ -1,6 +1,8 @@
 /* cmdline：用实机 golden 核对"boot.img 头 + slot_suffix = 今天直连条目开出来的 /proc/cmdline"。 */
 #include "t.h"
 
+static void test_esp_path(void);
+
 void test_cmdline(void)
 {
     size_t len, hl;
@@ -157,4 +159,46 @@ void test_cmdline(void)
     CHECK_EQ(gk3_ascii_to_ucs2("a\xe9", u, 8), GK3_EINVAL);
     free(pc);
     free(h);
+
+    test_esp_path();
+}
+
+/* ESP 路径（gk3.initrd 的值）：BLS 条目里那种写法 → UEFI 路径。
+ * 这一层值得单独测：它决定条目里写的路径能不能被找到，而写错了只会表现为启动时找不到文件。 */
+static void test_esp_path(void)
+{
+    uint16_t p[64], q[64];
+
+    /* 条目的两种写法等价：带不带开头的斜杠都得到同一个 UEFI 路径 */
+    CHECK_EQ(gk3_esp_path("fox/ramdisk.img", p, 64), GK3_OK);
+    CHECK(p[0] == '\\', "开头是一个反斜杠");
+    CHECK(p[1] == 'f' && p[2] == 'o' && p[3] == 'x' && p[4] == '\\' && p[5] == 'r', "fox\\\\ramdisk.img");
+    CHECK(p[16] == 0, "结尾 NUL 在第 16 个字符");
+    CHECK_EQ(gk3_esp_path("/fox/ramdisk.img", q, 64), GK3_OK);
+    CHECK_MEM(p, q, sizeof(p));
+
+    /* 反斜杠写法也认（有人会照 UEFI 的习惯写） */
+    CHECK_EQ(gk3_esp_path("\\fox\\ramdisk.img", q, 64), GK3_OK);
+    CHECK_MEM(p, q, sizeof(p));
+
+    /* 开头的重复分隔符折叠成一个 */
+    CHECK_EQ(gk3_esp_path("//fox/ramdisk.img", q, 64), GK3_OK);
+    CHECK_MEM(p, q, sizeof(p));
+
+    /* 深路径：每个分隔符都被换成反斜杠 */
+    CHECK_EQ(gk3_esp_path("fox/2026-12-05/ramdisk.img", p, 64), GK3_OK);
+    CHECK(p[1] == 'f' && p[4] == '\\' && p[5] == '2' && p[15] == '\\' && p[16] == 'r',
+          "深路径的两个分隔符都在：下标 4 与 15");
+    CHECK(p[9] == '-' && p[12] == '-', "目录名里的连字符原样保留");
+
+    /* 非法：空、只有根、以分隔符结尾、空路径段、非 ASCII */
+    CHECK_EQ(gk3_esp_path("", p, 64), GK3_EINVAL);
+    CHECK_EQ(gk3_esp_path("/", p, 64), GK3_EINVAL);
+    CHECK_EQ(gk3_esp_path("fox/", p, 64), GK3_EINVAL);
+    CHECK_EQ(gk3_esp_path("fox//ramdisk.img", p, 64), GK3_EINVAL);
+    CHECK_EQ(gk3_esp_path("fox/r\xe9mdisk.img", p, 64), GK3_EINVAL);
+
+    /* 放不下时返回 ENOSPC，而不是给出一个被截断的路径 */
+    uint16_t tiny[8];
+    CHECK_EQ(gk3_esp_path("fox/ramdisk.img", tiny, 8), GK3_ENOSPC);
 }
