@@ -1,7 +1,7 @@
 <!--
   维护说明（不显示）：
   * 与docs/INSTALL.md内容对应，改一份就改另一份。
-  * Live安装器界面上的文字以installer/live/lib/l10n/app_zh.arb为准，Windows安装器以installer/windows/lib/l10n/app_zh.arb为准；开机菜单条目只有英文，原样保留。
+  * Live安装器界面上的文字以installer/live/lib/l10n/app_zh.arb为准，Windows安装器以installer/windows/lib/l10n/app_zh.arb为准（均在安装器仓库gaokun3-dev/installer中）；开机菜单条目只有英文，原样保留。
   * scripts/release.sh会把本文件上传到R2的relnotes/INSTALL.md，系统更新里"无法更新（版本不受支持）"的说明链接指向那里。
 -->
 # 安装

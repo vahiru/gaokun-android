@@ -45,6 +45,10 @@ gaokun-android是一个业余开源项目，目前由两名活跃贡献者维护
 
 - 设备树之外的AOSP与crDroid项目的改动以补丁形式存放在[gaokun3-dev/crdroid-patches](https://github.com/gaokun3-dev/crdroid-patches)，请向该仓库提交PR。补丁格式与编号规范见该仓库的README。
 
+### 安装器
+
+- Live安装器与Windows安装器在[gaokun3-dev/installer](https://github.com/gaokun3-dev/installer)，请向该仓库提交PR。界面文字须同时提供中文与英文，规范见该仓库的AGENTS.md。
+
 ## 许可
 
 提交到本仓库的贡献，将按照本项目的许可证（见[LICENSE](LICENSE)与[NOTICE](NOTICE)）发布。

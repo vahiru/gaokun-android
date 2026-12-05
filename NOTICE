@@ -55,8 +55,10 @@ under other licenses; those keep their own terms.
 Third-party proprietary components in the binary releases
 ---------------------------------------------------------
 The paragraph above is about the source repository. The **binary releases**
-(the OTA package, super.img / boot.img and the installer images published on
-GitHub Releases and on the update server) DO contain the following third-party
+(the OTA package and super.img / boot.img published on GitHub Releases and on
+the update server, and the installer images: those already published on this
+repository's GitHub Releases and later ones published in
+https://github.com/gaokun3-dev/installer) DO contain the following third-party
 components. They are **not** covered by this project's GPL license, they are
 not open source, and their copyright belongs to their respective owners
 (Huawei, Qualcomm, Google). We have no license from those owners to

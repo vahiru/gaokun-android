@@ -1,8 +1,10 @@
 # 补丁目录说明（`patches/`）
 
-本目录按**目标源码树**存放BakaSU与e2fsprogs的补丁。每个叶子子目录使用独立的本地四位序号（`0001..NNNN`），新增补丁只需在对应子目录末尾顺延编号，无需跨子系统抢占全局序号。
+本目录按**目标源码树**存放BakaSU的补丁。每个叶子子目录使用独立的本地四位序号（`0001..NNNN`），新增补丁只需在对应子目录末尾顺延编号，无需跨子系统抢占全局序号。
 
 AOSP与crDroid项目的补丁队列不在本仓库，而在[gaokun3-dev/crdroid-patches](https://github.com/gaokun3-dev/crdroid-patches)：local manifest将其钉在`vendor/gaokun3-patches`，每次`repo sync`之后由其中的`scripts/prepare-tree.sh`打在各项目的清单版本上（见[`docs/BUILDING.zh-CN.md`](../docs/BUILDING.zh-CN.md)）。补丁一览与编号规范见该仓库的README。本仓库文档与注释中的`crdroid-patches:patches/<目录>/<编号>`指该仓库中的补丁。
+
+Windows安装器自带的`mke2fs.exe`所用的e2fsprogs补丁随安装器移至[gaokun3-dev/installer](https://github.com/gaokun3-dev/installer)的`patches/e2fsprogs/`。
 
 Linux内核的补丁队列不在本仓库，而在[gaokun3-dev/linux-patches](https://github.com/gaokun3-dev/linux-patches)：其CI把队列重放到基线上，发布到[gaokun3-dev/linux](https://github.com/gaokun3-dev/linux)。本仓库在[`scripts/kernel-source.conf`](../scripts/kernel-source.conf)中固定所用的内核树标签与配置脚本，由[`scripts/kernel-prepare.sh`](../scripts/kernel-prepare.sh)准备内核树。本仓库文档与注释中的`linux-patches:patches/<子系统>/<编号>`指该仓库中的补丁。
 
@@ -14,7 +16,6 @@ Mesa同样不在本仓库：[gaokun3-dev/mesa](https://github.com/gaokun3-dev/me
 
 | 目录 | 目标源码树 / 子系统 | 消费脚本 / 工具 | 说明 |
 |---|---|---|---|
-| [`e2fsprogs/`](e2fsprogs/) | Debian `e2fsprogs` 1.47.2-3（Windows安装器自带的`mke2fs.exe`） | [`installer/backend/mke2fs/build.sh`](../installer/backend/mke2fs/build.sh) | `-E android_sparse`下跨块的按字节读写（1 KiB块时`zap_sector()`越界） |
 | [`bakasu/`](bakasu/) | 内核树内`KernelSU/`（BakaSU，原名ReSukiSU） | [`scripts/kernel-setup-bakasu.sh`](../scripts/kernel-setup-bakasu.sh) | BakaSU的本地补丁（目前没有，此前的补丁均已进入上游）；符号链接与Kconfig/Makefile接入由脚本完成，详见[`bakasu/README.md`](bakasu/README.md) |
 
 ## 编号与维护规范

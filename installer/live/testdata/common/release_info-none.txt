@@ -1,2 +1,0 @@
-O RELEASE dir=/media/gk3/gaokun3/payload boot=no super=no sha256=no version=? super_mib=0
-X 0

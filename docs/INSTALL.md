@@ -2,7 +2,8 @@
   Maintenance notes (not rendered):
   * Mirrors docs/INSTALL.zh-CN.md; change both together.
   * Live installer labels follow installer/live/lib/l10n/app_en.arb, Windows installer labels follow
-    installer/windows/lib/l10n/app_en.arb; boot menu entries are quoted as they appear.
+    installer/windows/lib/l10n/app_en.arb (both in the installer repository, gaokun3-dev/installer); boot menu
+    entries are quoted as they appear.
 -->
 # Installing
 

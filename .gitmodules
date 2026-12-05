@@ -1,3 +1,0 @@
-[submodule "gk3boot"]
-	path = installer/backend/third_party/gk3boot
-	url = https://github.com/gaokun3-dev/gk3boot.git
