@@ -1395,10 +1395,24 @@ static void step_misc(void)
      *   - 不碰 BCB（recovery 自己按需读，本入口不为它清任何请求）；
      *   - 不扣 tries_remaining、不计 boot_streak（与 §2.4 里"交给 recovery 不计数"同一条约定）；
      *   - 不追加 androidboot.force_normal_boot（带上反而会启动 Android）。
+     *   - 但会按 §4.9.3"预置 OneShot"：默认系统是 Windows 时预置 LoaderEntryOneShot，recovery 重启后回
+     *     Android。这与 BCB 触发的那条 recovery（commit_recovery）同一条约定——否则从这里重启会落进
+     *     Windows。只读 LoaderEntryDefault 与 ESP，不改 GK3 记录、不删不合法的默认变量。
      * 内核与 DTB 仍取自当前槽的 boot_x —— 内核跟着 OTA 走，不会停在旧版本。 */
     if (g_fox) {
         g_recovery = true;
         g_event = "fox";
+        /* 默认系统是 Windows 时预置 OneShot（§4.9.3），让 recovery 重启后回 Android——
+         * 与 BCB 触发的那条 recovery 一致。这里只做"预置"这一件事：不调 dual_defaults（那会删
+         * 不合法的 LoaderEntryDefault、写 GK3 记录），也不调 gk3_dual_plan_boot（那会作废 next /
+         * clean_poweroff 意图并落盘）。观察模式照旧不写任何东西。 */
+        if (!opt.observe) {
+            read_default_var();
+            dual.preset = dual.var == GK3_DEFVAR_WINDOWS && win_present();
+            gk3_logf("dual: fox: LoaderEntryDefault is %s; LoaderEntryOneShot %s\n",
+                     dual.preset ? "a Windows entry" : "not Windows",
+                     dual.preset ? "will be preset" : "needs no preset");
+        }
         gk3_logf("fox: boot the third-party recovery %s with boot_%c's kernel, androidboot.slot_suffix=_%c "
                  "(BCB/tries/streak untouched)\n",
                  opt.initrd, 'a' + g_slot, 'a' + g_slot);

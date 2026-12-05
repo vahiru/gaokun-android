@@ -647,8 +647,8 @@ gk3_err gk3_ramdisk_scan(const uint8_t *in, size_t len, void *work, unsigned wan
 gk3_err gk3_ascii_to_ucs2(const char *s, uint16_t *out, size_t out_chars);
 
 /* ESP 上的路径（BLS 条目里那种以 '/' 分隔、以根为起点的写法）→ UEFI 路径（'\\' 分隔、以一个 '\\' 开头）。
- * 开头的重复分隔符折叠成一个；结尾的分隔符、空路径、没有任何文件名的路径都算非法（GK3_EINVAL），
- * 放不下时同样返回 GK3_EINVAL —— 调用方不能把截断后的路径当成原路径用。out_chars 含结尾 NUL。 */
+ * 开头的重复分隔符折叠成一个；结尾的分隔符、空路径、没有任何文件名的路径、非 ASCII 字符都算非法
+ * （GK3_EINVAL）。放不下时返回 GK3_ENOSPC —— 调用方不能把截断后的路径当成原路径用。out_chars 含结尾 NUL。 */
 gk3_err gk3_esp_path(const char *in, uint16_t *out, size_t out_chars);
 
 #ifdef __cplusplus
