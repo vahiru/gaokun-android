@@ -151,11 +151,12 @@ tools/gk3boot/
 2. **安装DTB与initrd**：
    - 将dtb拷贝至`EfiACPIReclaimMemory`并通过`InstallConfigurationTable(&EfiDtbTableGuid, ...)`注册。
    - 在新句柄上安装`EFI_DEVICE_PATH_PROTOCOL`（`LINUX_EFI_INITRD_MEDIA_GUID`）与`EFI_LOAD_FILE2_PROTOCOL`，由内核EFI Stub回调拉取ramdisk（Android启动时为`boot_x`的ramdisk；进入执行端时为`\EFI\gk3boot\<ver>\fastboot.img`）。
-3. **拼接cmdline**：
+3. **填入出厂的蓝牙与Wi-Fi地址**（仅Android路径）：WCN6855的蓝牙NVM固件与Wi-Fi板级数据都只带所有机器相同的缺省地址，本机出厂时分配的地址在固件闪存（BlockIo里另一块4 KiB块的整盘，不是NVMe）的`DPP`分区里。该分区是固件自己的RWFS格式：第一个4 KiB块里有两段`RWFS`头与一张定长目录（每项244字节：UCS-2名字49字符、UCS-2类型49字符、占用、长度、有效标志、数据区内偏移）。`gk3boot.efi`只读地取出`QCOM` / `BT.PROVISION`（`01 06`加6字节地址）与`QCOM` / `WLAN.PROVISION`（`01 07 01`加6字节地址），原地改写dtb中已有的`local-bd-address`（低位字节在前）与`local-mac-address`的值，不改变FDT结构（`core/src/provision.c`）。找不到闪存或分区、记录的版本或长度不符、地址全零或为组播地址、dtb中没有恰好一个长度为6的同名属性时都跳过，沿用dtb里的占位值，不影响启动。实机上这一步耗时约2.4 ms。
+4. **拼接cmdline**：
    - Android路径：以`boot_x`内置cmdline为底，剔除冲突键后追加`androidboot.slot_suffix=_<a|b> androidboot.bootloader=gk3boot-<ver> androidboot.gk3boot.mode=<observe|action> androidboot.gk3boot.event=<...> androidboot.gk3boot.entry=<...> androidboot.gk3boot.streak=<N> [androidboot.gk3boot.dispatch=1] [androidboot.serialno=<整机序列号>] [androidboot.force_normal_boot=1]`。`boot_x`内置cmdline里的`androidboot.force_normal_boot`总是剔除，只在`boot_x`带recovery且不是进入recovery时追加（见§2.4第5条）。
    - 执行端路径：剔除`androidboot.*`与`init=`，追加`panic=10 gk3.mode=fastboot gk3.why=<...> gk3.slot=<a|b> gk3.bootver=<ver> gk3.disk=<misc PARTUUID> gk3.esp=<ESP PARTUUID> [gk3.dispatch=1] [gk3.fbtcp=1] [gk3.serialno=<整机序列号>]`。
    - 整机序列号：启动时从固件的SMBIOS表取（`core/src/smbios.c`），先Type 1再Type 3，取舍规则与`device/huawei/gaokun3/bin/gaokun3-serialno.sh`相同。init把`androidboot.serialno`转成`ro.boot.serialno`与`ro.serialno`，recovery不挂载vendor，也靠它得到序列号；执行端用`gk3.serialno`作USB序列号与`getvar serialno`。取不到可用的值时（两项都不可用，或先取到的那一项超过63个字符）不传，Android由上面那个脚本决定，执行端用缺省值`gaokun3`。
-4. **启动内核**：对kernel切片调用`LoadImage(FALSE, ImageHandle, (EFI_DEVICE_PATH *)&kernel_dp, kernel_buf, kernel_sz, &kimg)`（`kernel_dp`为含`GK3_PAYLOAD_GUID`的Vendor Media Device Path），设置`LoadedImage->LoadOptions`为UTF-16LE cmdline，然后调用`StartImage(kimg, ...)`（UEFI看门狗随内核EFI Stub调用`ExitBootServices`自动关闭）。
+5. **启动内核**：对kernel切片调用`LoadImage(FALSE, ImageHandle, (EFI_DEVICE_PATH *)&kernel_dp, kernel_buf, kernel_sz, &kimg)`（`kernel_dp`为含`GK3_PAYLOAD_GUID`的Vendor Media Device Path），设置`LoadedImage->LoadOptions`为UTF-16LE cmdline，然后调用`StartImage(kimg, ...)`（UEFI看门狗随内核EFI Stub调用`ExitBootServices`自动关闭）。
 
 ### 3.3 Fail-Open故障退回机制
 

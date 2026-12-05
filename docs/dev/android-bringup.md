@@ -88,6 +88,7 @@ UEFI 2.16 (关闭Secure Boot)
   - cfg80211为self-managed的网卡设置了`REGULATORY_COUNTRY_IE_IGNORE`，连接或断开AP本身不会改变监管域，AP通告的国家只经固件的802.11d扫描和框架的推断起作用。`ath11k`在关联AP后停止802.11d扫描，断开后重新开始，所以在框架下发不同的国家码之前，连接期间网卡的国家不随周围AP变化。
   - 内核未开启`CONFIG_ATH_REG_DYNAMIC_USER_REG_HINTS`时，框架下发国家码后全局监管域仍会改变并广播事件，`cmd wifi get-country-code`会显示新的国家，但网卡不变。排查时以`iw reg get`中`phy#N (self-managed)`一节为准。
 - **持久化MAC地址生成**：因主线`ath11k`未从UEFI/NV读取出厂Wi-Fi MAC，系统基于`/sys/devices/soc0/serial_number`通过FNV-1a 64确定性派生稳定的本地管理MAC地址：开机阶段由`device/huawei/gaokun3/bin/gaokun3-wlan-ap.sh`在`wlan0`启用前写入，`patches/android/hardware-interfaces/0013`在Wi-Fi HAL侧返回同一派生出厂MAC，并配合`Gaokun3WifiOverlay`中的`config_wifiSaveFactoryMacToWifiConfigStore=false`，避免每次重启MAC变化导致路由器DHCP租约重置。
+- **出厂MAC地址**：本机的出厂Wi-Fi MAC在DPP分区的`QCOM` / `WLAN.PROVISION`一项里，`gk3boot.efi`把它写进设备树Wi-Fi节点的`local-mac-address`（`patches/kernel/dts/0037`，占位值全零，未写入时`ath11k`忽略它），`ath11k`据此把它作为`phy0`的地址（`mac.c`的`device_get_mac_address()`），不再是固件每次开机给出的不同地址。`wlan0`实际使用的仍是上一条派生出的地址。
 - **WPA3（SAE-H2E）与多频段**：支持2.4 GHz / 5 GHz / 6 GHz（802.11ax 160 MHz）及WPA2-PSK与WPA3-SAE（`sae_pwe=1` H2E）。
 - **WLAN直连（Wi-Fi P2P）**：`ath11k`为WCN6855声明了P2P-device、P2P-client与P2P-GO三种接口，接口组合允许Wi-Fi连接与P2P群组使用不同信道（最多2个）。设备侧的配置都由`device.mk`安装：
   - `android.hardware.wifi.direct`功能声明。框架只在声明这项功能时启动`WifiP2pService`，crDroid的设置也只在声明后显示“WLAN直连”。
@@ -106,6 +107,8 @@ UEFI 2.16 (关闭Secure Boot)
 ### 2. 蓝牙（WCN6855 UART / `HCI_CHANNEL_USER`）
 
 - **内核HCI初始化**：蓝牙控制器作为内核`serdev`挂载在UART `988000.serial`（`988000.serial:0.0`，不经用户态tty节点），由内核`CONFIG_BT_HCIUART_QCA=y`自动加载`/vendor/firmware/qca/wcnhpbtfw21.tlv`与`wcnhpnv21g.bin`并注册Linux标准`hci0`接口。
+- **设备地址**：NVM固件`wcnhpnv21g.bin`只带一个缺省地址，加载同一份文件的机器报出的地址都相同（`linux-firmware`的原文件是`00:00:00:00:5A:AD`，1.0.0及以前随镜像发布的那份是`F6:F5:86:C1:33:DF`）。本机出厂时分配的地址在固件闪存DPP分区的`QCOM` / `BT.PROVISION`一项里，Windows的驱动使用的是它；这块闪存（64 MiB，与NVMe无关）在Linux下没有驱动，只有固件的BlockIo能读到。因此由`gk3boot.efi`在交接内核前读出，原地写进设备树蓝牙节点的`local-bd-address`（见[`tools/gk3boot/README.md`](../../tools/gk3boot/README.md)的"内核交接"一节）；内核一侧，`btqca`发现控制器报出的地址与NVM文件里的相同时改用这个属性（`patches/kernel/bluetooth/0001`），所以结果不取决于NVM文件里写的是哪个地址。不经`gk3boot.efi`启动（直连回退条目）或读取失败时，生效的是设备树里的占位值`F6:F5:86:C1:33:DF`（`patches/kernel/dts/0037`），与1.0.0相同。从1.0.0升级后蓝牙地址会改变一次，已配对的设备需要重新配对。
+- **与Windows共用配对**：两个系统报出同一个地址只是前提，配对密钥仍各存各的（Windows在注册表`BTHPORT\Parameters\Keys`，Android在`/data/misc/bluedroid/bt_config.conf`）。地址相同而密钥不同时，同一台外设在一个系统里重新配对会使另一个系统里的配对失效；密钥同步尚未实现。
 - **Android AIDL桥接**：
   - 高通手机常用的vendor `libbt-vendor`假定用户态直接操作裸tty节点下载固件，会与主线内核的`btqca`驱动冲突。
   - 本项目直接使用AOSP自带的`android.hardware.bluetooth-service.default`（`hardware/interfaces/bluetooth/aidl/default/BluetoothHci.cpp`），通过Linux内核提供的`AF_BLUETOOTH`（`BTPROTO_HCI`、`HCI_CHANNEL_USER`）独占打开`hci0`，将其桥接为Android标准的`android.hardware.bluetooth.IBluetoothHci` AIDL接口。

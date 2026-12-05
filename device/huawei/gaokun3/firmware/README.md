@@ -27,6 +27,8 @@ cp -r /tmp/fw/firmware/* device/huawei/gaokun3/firmware/
 | `qcom/sc8280xp/HUAWEI/gaokun3/qcvss8280.mbn` | Iris / Venus硬件视频编解码固件 | 华为Windows驱动包 |
 | `qcom/sc8280xp/HUAWEI/gaokun3/{adspr,adspua,battmgr,cdspr}.jsn` | `pd-mapper`服务映射表 | 华为Windows驱动包 |
 
+**蓝牙NVM文件里的地址**：`wcnhpnv21g.bin`带有一个缺省的设备地址，不同来源的文件里地址不同。内核只把它当作"未设置"的标志，实际使用的地址来自设备树（见[`docs/dev/android-bringup.md`](../../../../docs/dev/android-bringup.md)的蓝牙一节），因此不需要修改这个文件。
+
 **Wi-Fi板级数据名称**：放入`board-2.bin`后，还需在仓库根目录运行：
 
 ```bash
