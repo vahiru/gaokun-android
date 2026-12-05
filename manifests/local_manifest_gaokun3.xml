@@ -96,7 +96,7 @@
     repo sync之后运行vendor/gaokun3-patches/scripts/prepare-tree.sh（docs/BUILDING.zh-CN.md）。
   -->
   <project path="device/huawei/gaokun3" name="gaokun3-dev/android_device_huawei_gaokun3"
-           remote="github" revision="7b5355755a8f9a04e8678751668c658be370c29e" />
+           remote="github" revision="36a9b50f699c51532f2b7832c6e7a500553a9e14" />
   <!--
     vendor/gaokun3-patches —— AOSP与crDroid项目的补丁队列（patches/<目录>/）、准备源码树的
     scripts/prepare-tree.sh与下载构建输入的fetch-*.py。每次repo sync之后在源码树根目录运行
@@ -104,7 +104,7 @@
     revision钉在提交上。
   -->
   <project path="vendor/gaokun3-patches" name="gaokun3-dev/crdroid-patches"
-           remote="github" revision="d4647bd06b25899abf741de1108209a0371c7e41" />
+           remote="github" revision="3f20cee2989a58e3df91379d1e75cc950c8e3da9" />
   <!--
     vendor/huawei/gaokun3 —— 二进制文件（固件、传感器配置、Histen 引擎、麦克风阵列系数、降噪模型、人脸模型）。
     由 device/huawei/gaokun3/extract-files.py 按 proprietary-files.txt 生成，device.mk 继承其中的
