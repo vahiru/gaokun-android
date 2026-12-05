@@ -52,7 +52,14 @@ if [ "$(git -C "$LP" rev-parse -q --verify HEAD 2>/dev/null || true)" != "$LP_CO
     git -C "$LP" checkout -q --detach FETCH_HEAD
 fi
 BASE_COMMIT=$(sed -n 's/^BASE_COMMIT=//p' "$LP/base.conf")
-NPATCHES=$(grep -cv '^[[:space:]]*\(#\|$\)' "$LP/series")
+# 共用序列与各flavor的序列（flavors/<名称>/series）中的每个补丁都在基线之上占一个提交，
+# 下面按这个数浅取内核树
+NPATCHES=0
+for f in "$LP/series" "$LP"/flavors/*/series; do
+    [ -f "$f" ] || continue
+    n=$(grep -cv '^[[:space:]]*\(#\|$\)' "$f" || true)
+    NPATCHES=$((NPATCHES + n))
+done
 echo "== linux-patches：${LP_COMMIT:0:12}（$NPATCHES 个补丁，基线 ${BASE_COMMIT:0:12}）=="
 
 # ---------- 2. 内核树 ----------
