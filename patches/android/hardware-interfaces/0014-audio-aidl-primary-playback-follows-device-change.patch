@@ -1,0 +1,89 @@
+From: Akisaira <akisaira@outlook.com>
+Subject: [PATCH] audio: aidl: primary: move an active playback stream to its new device
+
+StreamPrimary::setConnectedDevices() only records the ALSA device of the
+device it is given; start() closes the open device and opens the recorded
+one. The framework reroutes an active output without putting the stream
+into standby: when wired headphones are plugged in or out during
+playback, the output stream stays active and only gets a new device. So
+playback stayed on the PCM opened before: plugging headphones in kept the
+speaker playing and the headphones silent, unplugging them kept sending
+the audio to the headphone output while the speaker stayed silent, until
+the stream happened to go through standby.
+
+Before each playback transfer, compare the device recorded by the latest
+setConnectedDevices() with the one that is open and, when they differ,
+close the open device and the playback hook and open the new device and
+its hook. What is still queued in the old device (one ALSA buffer at
+most) is dropped; the presentation position continues from the frames
+the client has handed over. A stream that is paused when its device
+changes moves on its next write or when start() resumes it, whichever
+comes first. Moves to or from the stub driver, and capture streams, are
+unchanged and still wait for the next start().
+
+Origin: local
+Upstream-Status: Pending
+---
+ .../default/include/core-impl/StreamPrimary.h |  3 +++
+ audio/aidl/default/primary/StreamPrimary.cpp  | 27 +++++++++++++++++++
+ 2 files changed, 30 insertions(+)
+
+diff --git a/audio/aidl/default/include/core-impl/StreamPrimary.h b/audio/aidl/default/include/core-impl/StreamPrimary.h
+index 30db1f4..a1152eb 100644
+--- a/audio/aidl/default/include/core-impl/StreamPrimary.h
++++ b/audio/aidl/default/include/core-impl/StreamPrimary.h
+@@ -79,6 +79,9 @@ class StreamPrimary : public StreamAlsaMonoPipe {
+     // ALSA device the stream has just opened.
+     void openPlaybackHook();
+     void closePlaybackHook();
++    // Playback only: moves an open stream to the ALSA device chosen by the latest
++    // 'setConnectedDevices', which only records it.
++    ::android::status_t followPlaybackDevice();
+     // Capture only: opens the vendor capture hook (see StreamPrimary.cpp) before the ALSA device
+     // is opened, closes it after the device and the I/O thread are gone.
+     void openCaptureHook();
+diff --git a/audio/aidl/default/primary/StreamPrimary.cpp b/audio/aidl/default/primary/StreamPrimary.cpp
+index 0a6dbce..4fdc7ce 100644
+--- a/audio/aidl/default/primary/StreamPrimary.cpp
++++ b/audio/aidl/default/primary/StreamPrimary.cpp
+@@ -282,6 +282,7 @@ StreamPrimary::~StreamPrimary() {
+         // for the emulator; on real hardware it throws whole blocks away whenever the client is
+         // late (a stalled AudioFlinger skips 2-3 blocks = 170-256 ms of audio to catch up with
+         // the wall clock), so the audio jumps ahead of the app's own clock.
++        RETURN_STATUS_IF_ERROR(followPlaybackDevice());
+         if (mPlaybackHook != nullptr) {
+             getPlaybackHookLib()->process(mPlaybackHook, buffer, frameCount);
+         }
+@@ -405,6 +406,32 @@ void StreamPrimary::closePlaybackHook() {
+     mPlaybackHook = nullptr;
+ }
+ 
++::android::status_t StreamPrimary::followPlaybackDevice() {
++    // The framework reroutes an active stream without putting it into standby first: when wired
++    // headphones are plugged in or out during playback, the stream stays active and only gets a
++    // new device. 'start' alone would keep playing on the ALSA device opened before, until the
++    // stream happens to go through standby.
++    AlsaDeviceId deviceId;
++    {
++        std::lock_guard l(mLock);
++        deviceId = mAlsaDeviceId;
++    }
++    // Moves to or from the stub driver still wait for the next 'start'.
++    if (deviceId == mCurrAlsaDeviceId || deviceId == kStubDeviceId || mAlsaDeviceProxies.empty()) {
++        return ::android::OK;
++    }
++    LOG(INFO) << __func__ << ": moving playback from hw:" << mCurrAlsaDeviceId.first << ","
++              << mCurrAlsaDeviceId.second << " to hw:" << deviceId.first << "," << deviceId.second;
++    // Whatever is still queued in the old device is dropped (one ALSA buffer at most), the
++    // position continues from the frames the client has handed over (see startPlaybackDirect()).
++    closePlaybackHook();
++    StreamAlsaMonoPipe::shutdown();
++    mCurrAlsaDeviceId = deviceId;
++    RETURN_STATUS_IF_ERROR(startPlaybackDirect());
++    openPlaybackHook();
++    return ::android::OK;
++}
++
+ ndk::ScopedAStatus StreamPrimary::setConnectedDevices(const ConnectedDevices& devices) {
+     LOG(DEBUG) << __func__ << ": " << ::android::internal::ToString(devices);
+     if (devices.size() > 1) {

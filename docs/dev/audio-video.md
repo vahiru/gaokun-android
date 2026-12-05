@@ -44,7 +44,7 @@
 - **消除启停流爆音（Pop）**：
   - `SpkrLeft BOOST Switch`与`SpkrRight BOOST Switch`控制WSA8830的Boost SoundWire数据端口，与模拟PA增益无关。启用该开关会在每次音频流启动/停止时引发明显的瞬态电流冲击声（Pop），而稳态音量完全不变。因此`audio-route.sh`显式将其保持为`0`（关闭）。
 
-### 2. 3.5mm有线耳机与插拔检测（`patches/android/hardware-interfaces/0001`）
+### 2. 3.5mm有线耳机与插拔检测（`patches/android/hardware-interfaces/0001`、`0014`）
 
 - **WCD938x耳放完整插值器链路**：
   仅打开`HPHL_RDAC Switch`与`RX_MACRO RX0/1 MUX`不足以让WCD938x输出模拟信号，必须同时打通RX Macro的插值器混音链与Class-H控制器：
@@ -71,6 +71,7 @@
   2. **策略XML与`ModulePrimary`修复（`patches/android/hardware-interfaces/0001`）**：
      - 在`audio/primary_audio_policy_configuration.xml`（由`audio_policy_configuration.xml`引入）中，可热插拔设备端口（`Wired Headphones`、`Wired Headset`、`Wired Headset Mic`）不可写死`address="CARD_0_DEV_0"`，因为`WiredAccessoryManager`构造连接通知时固定传入`address=""`，写死非空地址会导致策略引擎匹配不到模板端口而丢弃事件。省略`address`后，AOSP默认ALSA地址解析自动回退至`(card=0, device=0)`。
      - AOSP `libaudiohal@aidl`的`ModulePrimary`继承自基类空实现`Module::populateConnectedDevicePort`（不会像USB/蓝牙子类那样探测硬件填充采样率与通道掩码），而`setDeviceConnectionState`要求连接后的端口必须带有非空`profiles`。`patches/android/hardware-interfaces/0001`在`ModulePrimary`中重写`populateConnectedDevicePort`，当目标端口`profiles`为空时直接复用模板端口声明的`profile`列表。
+  3. **播放中插拔（`patches/android/hardware-interfaces/0014`）**：框架在播放中改换输出设备时不让流先进入待机，只向HAL调用`setConnectedDevices`。AOSP的`StreamPrimary`只记下新设备，到下一次`start()`才关闭原来的ALSA设备、打开新设备，因此播放中插拔后声音留在原来的PCM上：插入耳机后扬声器继续出声、耳机无声；拔出后耳机口仍有输出、扬声器无声，直到流进入待机。0014在每次写入播放数据前比较目标设备与已打开的设备，不同时关闭原设备与播放钩子，打开新设备及其钩子。原设备中尚未播放的数据（至多一个ALSA缓冲区）被丢弃，播放位置从客户端已交付的帧数接着计算。录音方向未改动：录音中插入带麦耳机，要到下一次`start()`才改用耳机麦。
 
 ## 三、内置麦克风录音修复（`patches/android/hardware-interfaces/0002`、`0003`、`0004`）
 
