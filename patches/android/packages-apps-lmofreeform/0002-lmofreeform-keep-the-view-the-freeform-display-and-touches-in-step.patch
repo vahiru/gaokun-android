@@ -2,9 +2,10 @@ From: Akisaira <akisaira@outlook.com>
 Subject: [PATCH] LMOFreeform: keep the view, the freeform display and touches
  in step
 
-A window's content is a TextureView that shows the buffers of its
-freeform display; touches are scaled from the view onto that display.
-After a resize the two could end up with different aspect ratios:
+A window's content is a SurfaceView with a layer that shows the
+buffers of its freeform display, scaled to the size of the view;
+touches are scaled from the view onto that display. After a resize the
+two could end up with different aspect ratios:
 
 * ScaleTouchListener had no upper bound, so a drag could make the
   content taller than the screen. On release it resized the freeform
@@ -28,10 +29,20 @@ display minus the system bars and the window's own bars, and
 applySize(), which clamps a size to it and then resizes the view, the
 freeform display and its buffers together. Resizing, the clamp in
 makeSureFreeformInScreen() and orientation requests now go through
-applySize(); dragging already stops at the limit. So does refreshing
-the chrome, since a density change gives the bars a new height.
-Touches are mapped per axis from the view's actual size to the
+applySize(); dragging already stops at the limit. Refreshing the
+chrome also clamps the content once a density change makes the bars
+taller. Touches are mapped per axis from the view's actual size to the
 display's size.
+
+An orientation request now resizes the freeform display as well, and
+like a resize drag or a rotation it can come while the window still
+waits behind its veil for the app's first frame. Until then the
+content queue waits in queueBuffer() for a buffer it can sync and
+drops buffers that do not have its size; once it has dropped the first
+one, it never returns, and SurfaceFlinger stays blocked in that call.
+So resizeFreeformDisplay(), which every resize of the display goes
+through, first stops waiting for the first frame, and the veil lifts
+on its timeout instead.
 
 maxContentSize() takes the system bars from the display's window
 metrics. The window's own insets would not do: they only cover the
@@ -43,9 +54,9 @@ Origin: local
 Upstream-Status: Pending
 ---
  .../server/ui/FreeformTaskStackListener.kt    |  3 +-
- .../freeform/server/ui/FreeformWindow.kt      | 66 ++++++++++++++++---
- .../freeform/server/ui/TouchListener.kt       | 15 +++--
- 3 files changed, 69 insertions(+), 15 deletions(-)
+ .../freeform/server/ui/FreeformWindow.kt      | 83 +++++++++++++++++--
+ .../freeform/server/ui/TouchListener.kt       | 15 +++-
+ 3 files changed, 87 insertions(+), 14 deletions(-)
 
 diff --git a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformTaskStackListener.kt b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformTaskStackListener.kt
 index aa64c1a..fe7d2eb 100644
@@ -62,25 +73,25 @@ index aa64c1a..fe7d2eb 100644
          }
      }
 diff --git a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt
-index b89ece5..6deabe0 100644
+index f334ba0..440f2c9 100644
 --- a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt
 +++ b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt
-@@ -26,6 +26,7 @@ import android.view.Surface
- import android.view.TextureView
+@@ -31,6 +31,7 @@ import android.view.SurfaceHolder
+ import android.view.SurfaceView
  import android.view.View
  import android.view.ViewGroup
 +import android.view.WindowInsets
  import android.view.WindowManager
  import android.view.animation.PathInterpolator
  import android.widget.FrameLayout
-@@ -320,9 +321,15 @@ class FreeformWindow(
+@@ -459,9 +460,15 @@ class FreeformWindow(
  
      @SuppressLint("ClickableViewAccessibility")
      override fun onTouch(view: View, event: MotionEvent): Boolean {
 +        if (view.width <= 0 || view.height <= 0) return true
          val newEvent = MotionEvent.obtain(event)
-+        // Map each axis on its own, from what the view shows to the freeform display: the view
-+        // stretches the display's buffers to its own size.
++        // Map each axis on its own, from what the view shows to the freeform display: the content
++        // layer is scaled from the display's size to the view's on each axis.
          val scaleMatrix = Matrix().apply {
 -            setScale(freeformConfig.scale, freeformConfig.scale)
 +            setScale(
@@ -90,7 +101,7 @@ index b89ece5..6deabe0 100644
          }
          newEvent.transform(scaleMatrix)
          newEvent.setSource(InputDevice.SOURCE_TOUCHSCREEN)
-@@ -380,6 +387,48 @@ class FreeformWindow(
+@@ -519,6 +526,48 @@ class FreeformWindow(
          }
      }
  
@@ -139,17 +150,19 @@ index b89ece5..6deabe0 100644
      /**
       * Called in system handler
       */
-@@ -522,7 +571,8 @@ class FreeformWindow(
+@@ -666,6 +715,11 @@ class FreeformWindow(
                  visibility = View.INVISIBLE
              }
          }
--        resizeFreeformDisplay()
 +        // The bars may have changed height with the density.
-+        applySize(freeformConfig.width, freeformConfig.height)
++        val (maxWidth, maxHeight) = maxContentSize()
++        if (freeformConfig.width > maxWidth || freeformConfig.height > maxHeight) {
++            applySize(freeformConfig.width, freeformConfig.height)
++        }
      }
  
-     fun setHiddenForRecents(hidden: Boolean) {
-@@ -684,16 +734,12 @@ class FreeformWindow(
+     /** Highlights the frame of the front window. */
+@@ -829,16 +883,12 @@ class FreeformWindow(
       * Called in uiHandler
       */
      fun makeSureFreeformInScreen() {
@@ -170,8 +183,31 @@ index b89ece5..6deabe0 100644
          }
          val x = windowParams.x.coerceIn(-(defaultDisplayWidth / 2), defaultDisplayWidth / 2)
          val y = windowParams.y.coerceIn(-(defaultDisplayHeight / 2), defaultDisplayHeight / 2)
+@@ -871,7 +921,22 @@ class FreeformWindow(
+                 .setDampingRatio(POSITION_SPRING_DAMPING))
+         }
+ 
++    /**
++     * While the first frame is awaited, the content queue waits in queueBuffer() for a buffer it
++     * can sync, and it drops buffers that do not have its size. Dropping the first one, as can
++     * happen around a resize, would leave the display's producer, SurfaceFlinger, blocked there
++     * for good. So stop the sync before a resize; the timeout lifts the veil instead.
++     * Called in system handler
++     */
++    private fun stopAwaitingFirstFrame() {
++        if (isAwaitingFirstFrame) contentBufferQueue?.clearSyncTransaction()
++    }
++
++    /**
++     * Called in system handler
++     */
+     fun resizeFreeformDisplay() {
++        stopAwaitingFirstFrame()
+         workerHandler.post {
+             LMOFreeformServiceHolder.resizeFreeform(
+                 this@FreeformWindow,
 diff --git a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/TouchListener.kt b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/TouchListener.kt
-index c5e7c22..bbdcc17 100644
+index 8667ea2..2213fbb 100644
 --- a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/TouchListener.kt
 +++ b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/TouchListener.kt
 @@ -11,6 +11,7 @@ import com.libremobileos.freeform.server.LMOFreeformServiceHolder
@@ -191,7 +227,7 @@ index c5e7c22..bbdcc17 100644
      @SuppressLint("ClickableViewAccessibility")
      override fun onTouch(v: View, event: MotionEvent): Boolean {
          val rootView = window.freeformRootView ?: return true
-@@ -101,6 +104,11 @@ class ScaleTouchListener(private val window: FreeformWindow, private val isRight
+@@ -100,6 +103,11 @@ class ScaleTouchListener(private val window: FreeformWindow, private val isRight
              MotionEvent.ACTION_DOWN -> {
                  startX = event.rawX
                  startY = event.rawY
@@ -201,9 +237,9 @@ index c5e7c22..bbdcc17 100644
 +                    maxHeight = h
 +                }
                  rootView.visibility = View.INVISIBLE
-                 veilView.visibility = View.VISIBLE
-             }
-@@ -114,20 +122,19 @@ class ScaleTouchListener(private val window: FreeformWindow, private val isRight
+                 veilView.animate().cancel()
+                 veilView.alpha = 1f
+@@ -115,20 +123,19 @@ class ScaleTouchListener(private val window: FreeformWindow, private val isRight
                          if (xDelta < 0) width = height
                          else height = width
                      }
@@ -214,7 +250,7 @@ index c5e7c22..bbdcc17 100644
                  startY = event.rawY
              }
              MotionEvent.ACTION_UP -> {
-                 if (freeformView.surfaceTexture != null) {
+                 if (window.displayId != Display.INVALID_DISPLAY) {
 -                    window.freeformConfig.width = rootView.layoutParams.width
 -                    window.freeformConfig.height = rootView.layoutParams.height
 +                    window.applySize(rootView.layoutParams.width, rootView.layoutParams.height)
