@@ -5,7 +5,7 @@
 # 用法: [SERIAL=xxx] bash scripts/verify-hw-codec2.sh [测试视频.mp4 [组件名]]
 #   不给视频就不做真解；给了就真解一遍（这才是解码唯一算数的判据）。
 #   确认内核已建立CP非像素上下文、且屏幕亮着时，还会用screenrecord经c2.v4l2.avc.encoder在1280x720和640x480各真编一段
-#   （不含kernel/iris/0020的内核在熄屏时视频硬件会挂起，见docs/dev/audio-video.md中0020一行）；设了NOENC就跳过这一步（accept.sh --readonly）。
+#   （不含linux-patches:patches/iris/0017的内核在熄屏时视频硬件会挂起，见docs/dev/audio-video.md中iris/0017一行）；设了NOENC就跳过这一步（accept.sh --readonly）。
 #   内核日志要root才能读：adb shell不是uid 0时经su读，读不到的检查记为跳过。
 #   组件名默认 c2.v4l2.avc.decoder；HEVC / VP9 的片子要显式给 c2.v4l2.hevc.decoder / c2.v4l2.vp9.decoder。
 #
@@ -16,7 +16,7 @@
 #   扩展 seccomp     —— 不装就在真干活时被 SIGSYS 打死（blocked syscall: eventfd2）
 #   编码器只开avc/hevc、并发3 —— 每路编码器ARP有自己的CP非像素槽位，第四路要在分配时被拒、回退软编；
 #                      VP8/VP9编码iris没有，开着的话应用拿到失败而不是回退软编
-#   CP非像素上下文   —— 内核没有patches/kernel/iommu/0001时第一次编码就整板复位，dmesg里要有CB15 ready
+#   CP非像素上下文   —— 内核没有linux-patches:patches/iommu/0001时第一次编码就整板复位，dmesg里要有CB15 ready
 #   VP8【必须没有】  —— iris gen1 不解 VP8（iris_platform_vpu2.c 的解码格式表只有 H264/HEVC/VP9），
 #                      门控开着的话组件建得出来、start() 失败，应用拿到的是失败而不是回退软解
 #   按名字找节点     —— camss 占了 video0-31，编解码节点的编号取决于谁先 probe，不能写死 video0
@@ -76,7 +76,7 @@ else
     o=$($A shell "stat -c %U:%G $ENC" | tr -d '\r')
     [ "$o" = "media:camera" ] && ok "${ENC}（qcom-iris-encoder）属主${o}" || bad "${ENC}属主[${o}]，应为media:camera"
 fi
-# patches/kernel/iommu/0001在启动时打印这一行；没有它，第一次硬件编码会让整板复位。
+# linux-patches:patches/iommu/0001在启动时打印这一行；没有它，第一次硬件编码会让整板复位。
 # 只有在这里确认过，第5b步才真编。日志从开机后已经滚动过（第一行不是0秒）时看不到这一行，记为跳过。
 CPNP=0
 K=$(KLOG)
@@ -90,7 +90,7 @@ else
     bad "内核日志里没有cp-nonpixel: CB15 ready —— 这个内核上不能开硬件编码"
 fi
 v=$($A shell 'cat /sys/module/qcom_iris/parameters/venus_compat_gfmt 2>/dev/null' | tr -d '\r')
-echo "  [INFO] qcom_iris.venus_compat_gfmt = [${v}]（Y = 与 venus 同一条路，patches/kernel/iris/0003）"
+echo "  [INFO] qcom_iris.venus_compat_gfmt = [${v}]（Y = 与 venus 同一条路，linux-patches:patches/iris/0002）"
 $A shell 'test -f /vendor/etc/seccomp_policy/android.hardware.media.c2-extended-seccomp_policy' \
     && ok "扩展 seccomp 策略已装" || bad "缺扩展 seccomp 策略（会在解码时 SIGSYS）"
 
@@ -131,9 +131,9 @@ fi
 echo; echo "═══ 5b. ★ 真编一段（H.264，screenrecord）═══"
 # screenrecord只会用avc，--codec-name指定硬件组件，不让它悄悄落到软编上。画面不动时只出很少几帧。
 # 编码器在第一帧之后出错时screenrecord只打印Encoder failed、退出码仍是0，所以还要看--verbose最后报的帧数。
-# 不含kernel/iris/0020的内核在熄屏时视频硬件会挂起（docs/dev/audio-video.md中0020一行），所以只在亮屏时做；超时30秒算失败。
+# 不含linux-patches:patches/iris/0017的内核在熄屏时视频硬件会挂起（docs/dev/audio-video.md中iris/0017一行），所以只在亮屏时做；超时30秒算失败。
 # 编两个尺寸：1280x720的一帧正好是4 KiB的倍数；640x480不是，iris要求的缓冲比一帧的数据大2048字节，
-# 这个尺寸靠patches/android/v4l2-codec2/0010才能送进编码器。
+# 这个尺寸靠crdroid-patches:patches/v4l2-codec2/0010才能送进编码器。
 W=$($A shell 'dumpsys power 2>/dev/null | grep -m1 -o "mWakefulness=[A-Za-z]*"' | tr -d '\r')
 if [ -n "${NOENC:-}" ]; then
     echo "  [SKIP] 设了NOENC，不做真编"
@@ -164,8 +164,8 @@ echo; echo "═══ 6. 内核侧有没有报错 ═══"
 # iris 的 dev_err 都带设备名 aa00000.video-codec；另有 arm-smmu 对它的流 ID 报的 context fault ——
 # iommus 是 <0x2a00 0x400>（掩码 0x400），SID 0x2a00 与 0x2e00 都落在这个上下文里，两个都要认。
 # （arm-smmu 报两行：Unhandled context fault … cbfrsynra=… 与 SID=…；不放宽到整个 15000000.iommu —— 显示 / 相机也挂在它上面。）
-# 编码器ARP所在的CP非像素上下文（SID 0x2a04）出错时由patches/kernel/iommu/0001报"cp-nonpixel fault"等，
-# ARP的页交不回HLOS时patches/kernel/iris/0013报"enc ARP: stuck"。
+# 编码器ARP所在的CP非像素上下文（SID 0x2a04）出错时由linux-patches:patches/iommu/0001报"cp-nonpixel fault"等，
+# ARP的页交不回HLOS时linux-patches:patches/iris/0011报"enc ARP: stuck"。
 RE='aa00000\.video-codec.*(error|fail|timeout|invalid|watchdog|unsupported)|cbfrsynra=0x2[ae]00|SID=0x2[ae]00|cp-nonpixel( fault|: leaking|: no fault irq|: no free SME)|enc ARP: stuck'
 K=$(KLOG)
 if [ -z "$K" ]; then

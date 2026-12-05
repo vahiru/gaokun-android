@@ -10,66 +10,9 @@ out/
 *.dtbo
 __pycache__/
 
-# 固件 blob 不进版本库：
-#   qca/ + a660_* + ath11k/ 来自 linux-firmware >= 20241210
-#     （有再分发许可，但没必要占仓库）
-#   HUAWEI/gaokun3/ 下的 *.mbn（ADSP/CDSP/SLPI/zap shader/vss）、
-#     *.jsn（pd_mapper 服务表）、audioreach-tplg.bin 与
-#     sc8280xp/SC8280XP-HUAWEI-GAOKUN3-tplg.bin 都是华为专有固件
-#     （linux-firmware 里没有），不可公开再分发。
-# 获取方法见 device/huawei/gaokun3/firmware/README.md
-#
-# ⚠️ 这里【整目录忽略 + 只放行 README.md】，不按扩展名白名单列。
-#    2026-08-19 踩过：原先只列了 mbn/bin/fw/tlv，从设备上捞回固件时
-#    四个 *.jsn 直接变成待提交文件。新固件迟早再出现新扩展名。
-device/huawei/gaokun3/firmware/**
-!device/huawei/gaokun3/firmware/README.md
-
-# 开发机的 adb 公钥（PRODUCT_ADB_KEYS）。个人密钥，公开仓库不放。
-# 换机器时：cp ~/.android/adbkey.pub device/huawei/gaokun3/adb_keys
-device/huawei/gaokun3/adb_keys
-
-# 传感器 VFS 根（hexagonrpcd 喂给 SLPI DSP 的文件）——高通/华为专有，不入版本库。
-#   sensors/config/*.json   SEE 传感器驱动配置
-#   sensors/sns_reg.conf    DSP 注册表索引（★必须是文本格式，约 400 B）
-#   dsp/sdsp/RSCS.bin       SLPI 伴生固件
-#   socinfo/*               平台标识（内容本身不敏感，但同源一并管理）
-# 获取方法见 device/huawei/gaokun3/hexagonrpcd-root/README.md
-# ⚠️ 同 firmware/ 一样【整目录忽略 + 只放行 README.md】，不按扩展名白名单列。
-#    注意那个【空 registry 文件】不在这里 —— 它 0 字节又是整套的关键，
-#    放在 etc/hexagonrpcd-empty-registry 受版本控制，免得别人克隆后忘了建。
-device/huawei/gaokun3/hexagonrpcd-root/**
-!device/huawei/gaokun3/hexagonrpcd-root/README.md
-
-# 树外内核的产物（Image / DTB），作为 prebuilt 供 device.mk 装进 vendor/boot/，
-# 好让内核跟着 OTA 走。二进制不入版本库；换内核时自己放进去。
-# ⚠️ 同 firmware/ 一样【整目录忽略 + 只放行 README.md】。
-device/huawei/gaokun3/prebuilt-boot/**
-!device/huawei/gaokun3/prebuilt-boot/README.md
-
-# 统一启动入口 gk3boot.efi 的预编译产物（tools/gk3boot/ 编出来、随 vendor 下发，S9）。同上：二进制不入库，
-# 整目录忽略 + 只放行 README.md；构建机上由 sync-device-tree.sh 同步并断言。
-device/huawei/gaokun3/prebuilt-gk3boot/**
-!device/huawei/gaokun3/prebuilt-gk3boot/README.md
-
-# 扬声器增强试验功能（PR #7）的 Histen 引擎 libhw_histen_processing.so ——
-# 华为专有二进制（取自麒麟 V10 SP1，为 bionic 打过补丁），未获再分发授权。
-# device.mk 用 wildcard 判断：有就装进 vendor，没有照样能编（effect 只跑扬声器链）。
-# 获取与校验见 device/huawei/gaokun3/effects/prebuilt/README.md。
-# ⚠️ 同 firmware/ 一样【整目录忽略 + 只放行 README.md】。
-device/huawei/gaokun3/effects/prebuilt/**
-!device/huawei/gaokun3/effects/prebuilt/README.md
-# 麦克风阵列的系数文件（华为Windows驱动包里的数据），获取与校验见device/huawei/gaokun3/micarray/prebuilt/README.md。
-device/huawei/gaokun3/micarray/prebuilt/**
-!device/huawei/gaokun3/micarray/prebuilt/README.md
-# 麦克风降噪服务要的高通文件（QNN运行库、头文件、CDSP外壳），构建时由scripts/fetch-denoise-blobs.py获取，
-# 见device/huawei/gaokun3/denoise/prebuilt/README.md。
-device/huawei/gaokun3/denoise/prebuilt/**
-!device/huawei/gaokun3/denoise/prebuilt/README.md
-# 人脸HAL的模型（由InsightFace与Silent-Face的权重转换而来），随构建用的预置文件提供，
-# 见device/huawei/gaokun3/face/prebuilt/README.md。
-device/huawei/gaokun3/face/prebuilt/**
-!device/huawei/gaokun3/face/prebuilt/README.md
+# 设备树已移至独立仓库android_device_huawei_gaokun3。旧检出中可能残留当时被忽略的构建输入
+# （专有文件、内核、adb公钥、人脸模型），整个device/目录忽略，以免误提交。
+/device/
 
 # 指纹逆向报告（docs/dev/fingerprint/*.md）—— 对华为/高通【签名专有二进制】fingerpr.mbn
 # 与 Windows 驱动 QcTrEE.sys/FtWbioDriverUmdf.dll 的静态逆向笔记。

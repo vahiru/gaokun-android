@@ -76,7 +76,7 @@ if ((Get-Uid) -eq "0") {
 } elseif ((((Invoke-AdbShell @("su -c 'id -u'") 2>$null) -join "").Trim()) -eq "0") {
     $UseSu = $true
 } else {
-    Die "需要root权限。发布构建（ro.debuggable=0）：请先安装ReSukiSU管理器，为Shell（com.android.shell）授予root权限后重试；开发构建：请先执行adb root（或adb shell setprop service.adb.root 1 && adb root）"
+    Die "需要root权限。发布构建（ro.debuggable=0）：请先安装BakaSU管理器，为Shell（com.android.shell）授予root权限后重试；开发构建：请先执行adb root（或adb shell setprop service.adb.root 1 && adb root）"
 }
 
 function Invoke-RootCmd {

@@ -12,4 +12,4 @@ MateBook E Go（gaokun3）的指纹传感器为**FocalTech `FTE7001`**（部分�
 
 ## 不入库原因
 
-`fingerpr.mbn`、`QcTrEE.sys`、`FtWbioDriverUmdf.dll`属于华为/高通签名的专有二进制，上述笔记为其静态逆向分析记录，因此整类忽略、仅保留本说明文件。专有二进制可从公开的`matebook-e-go/uup-drivers-sc8280xp`发布包提取（方式见[`device/huawei/gaokun3/firmware/README.md`](../../../device/huawei/gaokun3/firmware/README.md)）。
+`fingerpr.mbn`、`QcTrEE.sys`、`FtWbioDriverUmdf.dll`属于华为/高通签名的专有二进制，上述笔记为其静态逆向分析记录，因此整类忽略、仅保留本说明文件。专有二进制可从公开的`matebook-e-go/uup-drivers-sc8280xp`发布包提取（方式见[`device/huawei/gaokun3/firmware/README.md`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/firmware/README.md)）。

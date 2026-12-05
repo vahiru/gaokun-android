@@ -27,7 +27,7 @@
 #               （复核 PERF-2：本机 simple_ondemand 几乎只在 270 / 690 两档之间跳，所以要和 fps 一起看）。
 #               msm 没有导出 GPU 忙闲百分比，这里只有频率驻留。
 #   温度        /sys/class/thermal/thermal_zone*：cpu*-thermal 取最大、gpu-thermal、mem-thermal（°C）；内核带板载热敏电阻温区时
-#               （patches/kernel/dts/0031），另记 sys-therm1–4 的最大值（t_board）。降频主要由这四路触发，但各路的降频点不同；没有这些温区时该列为空。
+#               （linux-patches:patches/dts/0032），另记 sys-therm1–4 的最大值（t_board）。降频主要由这四路触发，但各路的降频点不同；没有这些温区时该列为空。
 #   降频        /sys/class/thermal/cooling_device*/cur_state（cpufreq-cpu0 / cpufreq-cpu4 / devfreq-3d00000.gpu），>0 = 温控在压频。
 #   电池        gaokun-ec-battery 的 capacity 与 current_now（µA，原始值，符号以 EC 为准）。
 #

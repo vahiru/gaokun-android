@@ -10,7 +10,7 @@
 
 - **音频与蓝牙在长时间运行后一起卡死**（[issue #104](https://github.com/vahiru/gaokun-android/issues/104)）：有用户报告，从未复现。看门狗会把现场记录到`/data/vendor/gaokun3/hangdump-*`，请遇到的人提供。
 - **后摄S5K3L6模组的调校**：S5K3L6的调校文件（`s5k3l6.yaml`）取自Windows驱动，尚未在这种模组上标定，拍摄均匀的白色平面时边缘比中央略偏绿（红色低约5–10%）。模组EEPROM中的出厂镜头阴影标定与相位对焦标定均未使用（见[`dev/camera.md`](dev/camera.md)中"前后摄的两种模组与相机模组探测器"一节）。
-- **硬件解码的遗留问题**：`SYS_ERROR`之后重载固件时出现`invalid uc_region`，只在带诊断补丁的内核上出现过，`kernel/iris/0027`–`0033`整理固件恢复之后尚未复现，原因尚未确认。
+- **硬件解码的遗留问题**：`SYS_ERROR`之后重载固件时出现`invalid uc_region`，只在带诊断补丁的内核上出现过，`linux-patches:patches/iris/0023`–`0029`整理固件恢复之后尚未复现，原因尚未确认。
 - **硬件编码的遗留问题**：休眠唤醒后偶发一次编码无输出（固件不带码流地返回每一帧，内核记录告警，组件连续丢30帧后报错），原因不明。见[`dev/audio-video.md`](dev/audio-video.md)的"硬件视频编码"一节。
 - **Wi-Fi芯片启动失败时泄漏内存**：`ath11k_mhi_start`失败后没有释放，每次泄漏约4 MB DMA内存（`mhi.c:446-450`）。
 

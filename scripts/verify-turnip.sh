@@ -49,7 +49,7 @@ recover_count() {
        [ "${a:-0}" -gt "${b:-0}" ] && echo ${a:-0} || echo ${b:-0}'
 }
 # gpu_smmu上下文故障中断的累计次数（各CPU列相加）。按GIC hwirq认行：驱动只取前7个
-# （= NUMCB），kernel/dts/0027之前是710–716（SPI 678–684），之后是712–718（SPI 680–686）；
+# （= NUMCB），linux-patches:patches/dts/0028之前是710–716（SPI 678–684），之后是712–718（SPI 680–686）；
 # apps_smmu的上下文中断从721（SPI 689）起，不在这个范围内。中断计数不会像日志那样滚掉。
 # 一行都没认出来（adb断开或格式变了）时输出空串，由调用处判失败。
 kfault_count() {

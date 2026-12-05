@@ -1,3 +1,0 @@
-E ERR code=edit-esp touched=no
-E !! this is the EFI system partition: without it no system on this disk can start (to rebuild it, wipe the whole disk) (disk not touched)
-X 1

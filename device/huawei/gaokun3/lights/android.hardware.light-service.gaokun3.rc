@@ -1,5 +1,0 @@
-# 亮度HAL：以system权限运行，仅写入由init.gaokun3.rc（on boot）授权给system的背光节点。
-service vendor.light-gaokun3 /vendor/bin/hw/android.hardware.light-service.gaokun3
-    class hal
-    user system
-    group system

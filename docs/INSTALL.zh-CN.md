@@ -1,7 +1,7 @@
 <!--
   维护说明（不显示）：
   * 与docs/INSTALL.md内容对应，改一份就改另一份。
-  * Live安装器界面上的文字以installer/live/lib/l10n/app_zh.arb为准，Windows安装器以installer/windows/lib/l10n/app_zh.arb为准；开机菜单条目只有英文，原样保留。
+  * Live安装器界面上的文字以installer/live/lib/l10n/app_zh.arb为准，Windows安装器以installer/windows/lib/l10n/app_zh.arb为准（均在安装器仓库gaokun3-dev/installer中）；开机菜单条目只有英文，原样保留。
   * scripts/release.sh会把本文件上传到R2的relnotes/INSTALL.md，系统更新里"无法更新（版本不受支持）"的说明链接指向那里。
 -->
 # 安装
@@ -182,7 +182,7 @@ Live安装器启动时通常会把安装文件全部读入内存，此后可以�
    powershell -ExecutionPolicy Bypass -File .\scripts\google\gsf-android-id.ps1
    ```
 
-   如电脑同时连接了多台adb设备，请先运行`adb devices`查看设备序列号，并将其作为参数传入脚本。这个ID存放在Google Play服务的私有目录中，读取需要root权限。请先安装ReSukiSU管理器，为Shell授予root权限，脚本会自动使用它。adb的设置方法见[常见问题](FAQ.zh-CN.md)。
+   如电脑同时连接了多台adb设备，请先运行`adb devices`查看设备序列号，并将其作为参数传入脚本。这个ID存放在Google Play服务的私有目录中，读取需要root权限。请先安装BakaSU管理器，为Shell授予root权限，脚本会自动使用它。adb的设置方法见[常见问题](FAQ.zh-CN.md)。
 3. 用同一个Google账号打开<https://www.google.com/android/uncertified/>，填入这个ID并登记。
 4. 等待几分钟，然后清除Google Play商店的存储数据（也可以运行`adb shell pm clear com.android.vending`）。
 

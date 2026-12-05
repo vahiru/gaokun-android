@@ -43,9 +43,9 @@
 #         GAOKUN3_DEV_BUILD=1 scripts/release.sh --dry-run --stage-only
 #     第 2 步对产物逐条断言（--stage-only 只报不拦，与 allow_suspend 那条同一个规矩）。
 #   每版还附一份内核的"对应源码清单"（GPL-2.0 §3，见 gen_kernel_sources）。它要读构建内核的那棵树：
-#     GK3_KTREE  内核树，默认 ~/gk3-kernel-72y（编发布内核的那棵，v7.2.9 基线，SEC-9 2026-10-05 起；
-#                v7.2-rc2 的旧树 ~/gk3-kernel-iris 只对得上本仓 c1062f2 及以前的配方）
-#     GK3_REPO   本仓 checkout，默认本脚本所在的仓库（要它的 patches/ 与 kernel-*.sh）
+#     GK3_KTREE  内核树，默认 ~/gk3-kernel-74（编发布内核的那棵，由 scripts/kernel-prepare.sh 准备；
+#                Linux 7.2.9 时代的树只对得上本仓切换到 linux-patches 之前的配方）
+#     GK3_REPO   本仓 checkout，默认本脚本所在的仓库（要它的 scripts/kernel-source.conf、patches/bakasu/ 与 kernel-*.sh）
 #
 #   ★ REL-5 版本属性（2026-10-05）：
 #     GK3_VERSION  项目版本号（如 0.8.0-alpha）。device.mk 把它写成 vendor 属性
@@ -82,7 +82,7 @@ set -euo pipefail
 
 # 要在 cd 到 ANDROID_BUILD_TOP 之前算：BASH_SOURCE 可能是相对路径
 REPO=${GK3_REPO:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
-KTREE=${GK3_KTREE:-$HOME/gk3-kernel-72y}
+KTREE=${GK3_KTREE:-$HOME/gk3-kernel-74}
 
 BUCKET=${BUCKET:-gaokun-android}
 HOST=${HOST:-https://ota.072172.xyz}
@@ -112,46 +112,40 @@ if [ "$NO_BUILD" = 0 ] && [ "$STAGE_ONLY" = 0 ] && [ -z "${GK3_VERSION:-}" ]; th
     die "没设 GK3_VERSION —— 它在构建时写进 ro.vendor.gaokun3.version；构建时和发版时要设同一个 GK3_VERSION"
 fi
 # ═══ 内核的"对应源码清单"（GPL-2.0 §3），每版一份 ═══
-# boot.img 里是 GPL-2.0 的内核二进制，而内核在 AOSP 树外编（prebuilt-boot/），配方分在四处：
-#   上游 tag · 构建树上 git am 进来的 gaokun-buildbot 补丁（提交）· 本仓 patches/（只活在构建树
-#   【工作区】里）· ReSukiSU（钉住的提交 + 本仓补丁）。
-# 以前一样都没随发版留下，外人照仓库重建不出同一个内核；v0.7.1 是事后从实机与 boot.img 补录的
-# （docs/relnotes/v0.7.1-alpha-sources.md）。产出放在 $S，随 install/$VER/ 与 GitHub release 一起发：
-#   kernel-source.txt           清单本体：二进制 sha256、基底、补丁序列与 sha256、ReSukiSU、配置、重建步骤
-#   kernel-config.txt           从【发布的 boot.img】里抽的 .config（scripts/extract-kconfig.py）——
-#                               不取构建树 O= 目录里那份，那份可能已经被下一轮实验改过
-#   kernel-base-patches.tar.gz  构建树上 $LINUX_BASE_TAG..HEAD 的提交（git format-patch），即 buildbot 那一层。
-#                               直接带补丁本身，就不依赖"当时用的是 buildbot 哪个提交"这个从没记过的信息
-#   crdroid-manifest.xml        repo manifest -r（ROM 侧各仓库的确切提交）；拿不到就在清单里写命令
+# boot.img 里是 GPL-2.0 的内核二进制，而内核在 AOSP 树外编（prebuilt-boot/）。配方分在三处，
+# 都由 scripts/kernel-prepare.sh 取齐：
+#   gaokun3-dev/linux 的标签（gaokun3-dev/linux-patches 补丁队列重放出的树，scripts/kernel-source.conf 固定）·
+#   同一队列提交中的基线与配置脚本 · BakaSU（钉住的提交 + 本仓 patches/bakasu/）。
+# 产出放在 $S，随 install/$VER/ 与 GitHub release 一起发：
+#   kernel-source.txt      清单本体：二进制 sha256、基线、内核树标签与提交、BakaSU、配置、重建步骤
+#   kernel-config.txt      从【发布的 boot.img】里抽的 .config（scripts/extract-kconfig.py）——
+#                          不取构建树 O= 目录里那份，那份可能已经被下一轮实验改过
+#   kernel-patches.tar.gz  构建树上基线..标签的提交（git format-patch），即重放出的全部补丁。
+#                          直接带补丁本身，不依赖 GitHub 上的仓库是否还在
+#   crdroid-manifest.xml   repo manifest -r（ROM 侧各仓库的确切提交）；拿不到就在清单里写命令
 # ⚠️ 不写进 install-artifacts.sha256：那份文件安装器在读（gk3l / gk3w 的 release-info 与安装前的校验），
 #    只认三个载荷；这几份的 sha256 记在 kernel-source.txt 里。
 # 缺了任何一样就是这一版给不出对应源码 ⇒ 发版（含 --dry-run）拦，--stage-only 只警告。
-# ★ SEC-9（2026-10-05）：基线从 v7.2-rc2 追到 v7.2.9 stable。v7.2-rc2 时代的值（tag 对象 4c45e14df2f4…、
-#   提交 8cdeaa50eae8…、torvalds 仓库）见本仓 c1062f2 —— 发 #16 及以前的内核要用那时的脚本。
-LINUX_BASE_TAG=v7.2.9
-LINUX_BASE_URL=https://git.kernel.org/pub/scm/linux/kernel/git/stable/linux.git
-# tag 对象 bd50482a9c7a6eb91468f1064a346a75e677e692 解引用后的提交
-# （2026-10-05 `git ls-remote git.kernel.org/…/stable/linux.git 'refs/tags/v7.2.9*'`）
-LINUX_BASE=5fce161649b4d779d1b76d9fcd52dc77779774b8
 GPL_FILES=()
 gpl_bad() {
     [ "$STAGE_ONLY" = 1 ] || die "源码清单：$*"
     echo "⚠️ 源码清单：$*（--stage-only 不拦）" >&2
 }
+kconf() { sed -n "s/^$1=//p" "$REPO/scripts/kernel-source.conf" | tr -d '"'; }
 gen_kernel_sources() {
     local s=$1 txt=$1/kernel-source.txt cfg=$1/kernel-config.txt
-    local AP=$REPO/scripts/kernel-apply-patches.sh RS=$REPO/scripts/kernel-setup-resukisu.sh
-    [ -f "$AP" ] && [ -f "$RS" ] && [ -d "$REPO/patches" ] \
-        || die "源码清单：$REPO 不像本仓 checkout（缺 patches/ 或 kernel-*.sh）—— 设 GK3_REPO"
+    local KS=$REPO/scripts/kernel-setup-bakasu.sh
+    [ -f "$REPO/scripts/kernel-source.conf" ] && [ -f "$KS" ] && [ -d "$REPO/patches/bakasu" ] \
+        || die "源码清单：$REPO 不像本仓 checkout（缺 scripts/kernel-source.conf、kernel-setup-bakasu.sh 或 patches/bakasu/）—— 设 GK3_REPO"
     [ -f "$OUT/boot.img" ] || { gpl_bad "没有 boot.img，无从对应"; return 0; }
 
-    # 补丁顺序只有一个出处：kernel-apply-patches.sh 的 KPATCHES 数组。不在这里另抄一份 —— 抄的那份一定会漂。
-    local KP PIN KURL p
-    KP=$(sed -n '/^KPATCHES=(/,/^)/p' "$AP" | sed -n 's/^[[:space:]]\{1,\}\(kernel\/[a-z-]*\/[0-9]\{4\}-[^[:space:]]*\).*/\1/p')
-    [ -n "$KP" ] || die "源码清单：从 $AP 解析不出 KPATCHES"
-    PIN=$(sed -n 's/^RESUKISU_PIN=\([0-9a-f]\{40\}\).*/\1/p' "$RS")
-    KURL=$(sed -n 's/^RESUKISU_URL=\([^[:space:]]*\).*/\1/p' "$RS")
-    [ -n "$PIN" ] || die "源码清单：从 $RS 解析不出 RESUKISU_PIN"
+    local TURL TTAG LPURL LPC CSCRIPTS PIN KURL p
+    TURL=$(kconf LINUX_TREE_URL); TTAG=$(kconf LINUX_TREE_TAG)
+    LPURL=$(kconf LINUX_PATCHES_URL); LPC=$(kconf LINUX_PATCHES_COMMIT); CSCRIPTS=$(kconf LINUX_CONFIG_SCRIPTS)
+    PIN=$(sed -n 's/^BAKASU_PIN=\([0-9a-f]\{40\}\).*/\1/p' "$KS")
+    KURL=$(sed -n 's/^BAKASU_URL=\([^[:space:]]*\).*/\1/p' "$KS")
+    [ -n "$TTAG" ] && [ -n "$LPC" ] && [ -n "$PIN" ] \
+        || die "源码清单：从 kernel-source.conf 与 kernel-setup-bakasu.sh 解析不出标签、队列提交或 BAKASU_PIN"
 
     # ---- 发布的二进制本身：配置、内核与 dtb 的 sha256、版本横幅 ----
     python3 "$REPO/scripts/extract-kconfig.py" "$OUT/boot.img" > "$cfg" \
@@ -178,61 +172,59 @@ if k[:2] == b"MZ" and k[4:8] == b"zimg":     # EFI zboot，载荷 gzip（同 ext
 PY
 ) || die "源码清单：解析 boot.img 失败"
 
-    # ---- 构建树：基底、buildbot 层、本仓补丁的落地状态、ReSukiSU ----
-    local HEAD="" DESC="" NB=0 KV="" VERIFY="" EXTRA="" KH="" KCNT="" KFIX=""
+    # ---- 构建树：标签、基线、重放出的提交、BakaSU ----
+    local HEAD="" WANT="" KV="" NB=0 EXTRA="" KH="" KCNT="" KFIX=""
+    local BASE_TAG="" BASE_COMMIT="" BASE_URL="" LP=$KTREE/.linux-patches
     if git -C "$KTREE" rev-parse -q --verify HEAD >/dev/null 2>&1; then
         HEAD=$(git -C "$KTREE" rev-parse HEAD)
-        DESC=$(git -C "$KTREE" describe --tags --always HEAD 2>/dev/null || echo "$HEAD")
+        WANT=$(git -C "$KTREE" rev-parse -q --verify "refs/tags/$TTAG^{commit}" 2>/dev/null || true)
+        [ -n "$WANT" ] && [ "$HEAD" = "$WANT" ] \
+            || gpl_bad "构建树 HEAD ${HEAD:0:12} 不是 kernel-source.conf 固定的 $TTAG（${WANT:-树里没有这个标签}）—— 用 scripts/kernel-prepare.sh 准备的树"
         KV=$(make -s -C "$KTREE" kernelversion 2>/dev/null || true)
         grep -qF "Linux version ${KV:-<无>}" <<<"$BIN" \
             || gpl_bad "构建树 kernelversion=${KV:-<无>} 与 boot.img 横幅对不上 —— GK3_KTREE 指错了树？"
-        if git -C "$KTREE" merge-base --is-ancestor "$LINUX_BASE" HEAD 2>/dev/null; then
-            NB=$(git -C "$KTREE" rev-list --count "$LINUX_BASE..HEAD")
+        if [ "$(git -C "$LP" rev-parse -q --verify HEAD 2>/dev/null || true)" = "$LPC" ]; then
+            BASE_TAG=$(sed -n 's/^BASE_TAG=//p' "$LP/base.conf")
+            BASE_COMMIT=$(sed -n 's/^BASE_COMMIT=//p' "$LP/base.conf")
+            BASE_URL=$(sed -n 's/^BASE_URL=//p' "$LP/base.conf")
+        else
+            gpl_bad "$LP 不在 linux-patches ${LPC:0:12} 上 —— 用 scripts/kernel-prepare.sh 准备的树"
+        fi
+        if [ -n "$BASE_COMMIT" ] && git -C "$KTREE" merge-base --is-ancestor "$BASE_COMMIT" HEAD 2>/dev/null; then
+            NB=$(git -C "$KTREE" rev-list --count "$BASE_COMMIT..HEAD")
             local fp; fp=$(mktemp -d)
-            if git -C "$KTREE" format-patch -q -o "$fp/kernel-base-patches" "$LINUX_BASE..HEAD" \
+            if git -C "$KTREE" format-patch -q -o "$fp/kernel-patches" "$BASE_COMMIT..HEAD" \
                && tar -C "$fp" --sort=name --mtime="@$UTC" --owner=0 --group=0 --numeric-owner \
-                      -cf - kernel-base-patches | gzip -n -9 > "$s/kernel-base-patches.tar.gz"; then
-                GPL_FILES+=(kernel-base-patches.tar.gz)
+                      -cf - kernel-patches | gzip -n -9 > "$s/kernel-patches.tar.gz"; then
+                GPL_FILES+=(kernel-patches.tar.gz)
             else
-                gpl_bad "git format-patch $LINUX_BASE..HEAD 失败"
+                gpl_bad "git format-patch $BASE_COMMIT..HEAD 失败"
             fi
             rm -rf "$fp"
         else
-            gpl_bad "$KTREE 的 HEAD 不在 ${LINUX_BASE_TAG}（${LINUX_BASE:0:12}）之上 —— 基底换了就先改本脚本的 LINUX_BASE"
+            gpl_bad "构建树缺少基线 ${BASE_TAG:-?}（${BASE_COMMIT:0:12}）以来的历史 —— 用 scripts/kernel-prepare.sh 准备的树"
         fi
-        # 本仓补丁：--verify 在干净 worktree 上重放整条链、逐文件比对真实树（B0 唯一可靠的探测器）
-        local vlog; vlog=$(mktemp)
-        if bash "$AP" "$KTREE" --verify >"$vlog" 2>&1; then
-            VERIFY="OK, identical to a clean replay — $(grep '^重放' "$vlog" | tail -1)"
-        else
-            VERIFY="MISMATCH — $(grep -E '^(✗|重放：)' "$vlog" | head -8 | tr '\n' ' ')"
-            gpl_bad "构建树与本仓配方不一致（kernel-apply-patches.sh --verify）：$VERIFY"
-        fi
-        rm -f "$vlog"
-        # 配方之外的工作区改动：--verify 只看补丁碰过的文件，看不见别处的手改。
-        # ReSukiSU 的接线（KernelSU/、drivers/kernelsu、drivers/Makefile、drivers/Kconfig）是配方内的。
+        # 配方之外的工作区改动。BakaSU 的接线（KernelSU/、drivers/kernelsu、drivers/Makefile、
+        # drivers/Kconfig）是配方内的；.linux-patches/ 被内核的 .gitignore 忽略。
         EXTRA=$(git -C "$KTREE" status --porcelain --untracked-files=all \
-                | awk 'FNR == NR { keep[$0] = 1; next }
-                       { f = substr($0, 4); sub(/.* -> /, "", f) }
+                | awk '{ f = substr($0, 4); sub(/.* -> /, "", f) }
                        f ~ /^KernelSU\// || f ~ /^drivers\/(kernelsu|Makefile|Kconfig)$/ || f ~ /\.(orig|rej)$/ { next }
-                       !(f in keep)' \
-                      <(for p in $KP; do sed -n 's|^+++ b/||p' "$REPO/patches/$p" 2>/dev/null; done) - \
-                || true)
+                       { print }' || true)
         if grep -q '^[^?]' <<<"$EXTRA"; then
             gpl_bad "构建树有配方之外的已跟踪改动：$(grep '^[^?]' <<<"$EXTRA" | head -5 | tr '\n' ' ')"
         fi
-        # ReSukiSU：只在内核真的开了 KSU 时才算数
+        # BakaSU：只在内核真的开了 KSU 时才算数
         if grep -q '^CONFIG_KSU=y' "$cfg"; then
             KH=$(git -C "$KTREE/KernelSU" rev-parse HEAD 2>/dev/null || true)
-            [ "$KH" = "$PIN" ] || gpl_bad "构建树的 KernelSU 在 ${KH:-<无>}，kernel-setup-resukisu.sh 钉的是 $PIN"
+            [ "$KH" = "$PIN" ] || gpl_bad "构建树的 KernelSU 在 ${KH:-<无>}，kernel-setup-bakasu.sh 钉的是 $PIN"
             KCNT=$(git -C "$KTREE/KernelSU" rev-list --count HEAD 2>/dev/null || true)
-            for p in "$REPO"/patches/resukisu/*.patch; do
+            for p in "$REPO"/patches/bakasu/*.patch; do
                 [ -f "$p" ] || continue
                 if git -C "$KTREE/KernelSU" apply --reverse --check "$p" >/dev/null 2>&1; then
-                    KFIX+="$(sha256sum "$p" | cut -c1-64)  patches/resukisu/$(basename "$p")  (applied)"$'\n'
+                    KFIX+="$(sha256sum "$p" | cut -c1-64)  patches/bakasu/$(basename "$p")  (applied)"$'\n'
                 else
-                    KFIX+="$(sha256sum "$p" | cut -c1-64)  patches/resukisu/$(basename "$p")  (NOT applied in the build tree)"$'\n'
-                    gpl_bad "ReSukiSU 补丁 $(basename "$p") 不在构建树里"
+                    KFIX+="$(sha256sum "$p" | cut -c1-64)  patches/bakasu/$(basename "$p")  (NOT applied in the build tree)"$'\n'
+                    gpl_bad "BakaSU 补丁 $(basename "$p") 不在构建树里"
                 fi
             done
         fi
@@ -243,7 +235,8 @@ PY
     # ---- ROM 侧：repo manifest -r（当前目录就是 ANDROID_BUILD_TOP）----
     local MAN="crdroid-manifest.xml was not generated; in the crDroid tree run: repo manifest -r -o crdroid-manifest.xml"
     # 构建机上 repo 装在 ~/bin，非交互 ssh 的 PATH 里没有它（V2，2026-10-18 查明这就是以前"没跑成"的原因）
-    local REPO_BIN; REPO_BIN=$(command -v repo 2>/dev/null || { [ -x "$HOME/bin/repo" ] && echo "$HOME/bin/repo"; })
+    # 两处都找不到时替换结果为空、走下面的警告分支（不能让 set -e 在这里静默退出）
+    local REPO_BIN; REPO_BIN=$(command -v repo 2>/dev/null || { [ -x "$HOME/bin/repo" ] && echo "$HOME/bin/repo"; } || true)
     if [ -n "$REPO_BIN" ] && "$REPO_BIN" manifest -r -o "$s/crdroid-manifest.xml" >/dev/null 2>&1; then
         GPL_FILES+=(crdroid-manifest.xml)
         MAN="crdroid-manifest.xml  sha256 $(sha256sum "$s/crdroid-manifest.xml" | cut -c1-64)"
@@ -253,8 +246,8 @@ PY
 
     local RC RDIRTY
     RC=$(git -C "$REPO" rev-parse HEAD 2>/dev/null || echo "<not a git checkout>")
-    RDIRTY=$(git -C "$REPO" status --porcelain -- patches scripts/kernel-apply-patches.sh \
-             scripts/kernel-setup-resukisu.sh scripts/kernel-config-android.sh 2>/dev/null | wc -l | tr -d " " || true)
+    RDIRTY=$(git -C "$REPO" status --porcelain -- patches/bakasu scripts/kernel-source.conf \
+             scripts/kernel-prepare.sh scripts/kernel-setup-bakasu.sh 2>/dev/null | wc -l | tr -d " " || true)
     # ↑ `|| true`：$REPO 不是 git checkout（如构建机上 git archive 出来的副本）时 git 退 128，pipefail + set -e
     #   会让整个 release.sh 在打包这一步静默退出（2026-10-05 构建 1791138567 实测）。RC 那行已经标了 <not a git checkout>。
 
@@ -268,49 +261,40 @@ PY
         echo "$BIN"
         echo "kernel-config.txt sha256 $(sha256sum "$cfg" | cut -c1-64) (the embedded .config, = /proc/config.gz, extracted from boot.img)"
         echo
-        echo "## 2. Kernel base"
-        echo "upstream    $LINUX_BASE_URL  $LINUX_BASE_TAG = $LINUX_BASE"
-        echo "build tree  HEAD ${HEAD:-<unknown>} (git describe: ${DESC:-?})"
-        echo "$NB commits on top of $LINUX_BASE_TAG = the linux-gaokun-buildbot patches, applied with git am"
-        echo "            (https://github.com/KawaiiHachimi/linux-gaokun-buildbot)"
-        if [ -f "$s/kernel-base-patches.tar.gz" ]; then
-            echo "  full text: kernel-base-patches.tar.gz  sha256 $(sha256sum "$s/kernel-base-patches.tar.gz" | cut -c1-64)"
-            git -C "$KTREE" log --reverse --format='  %h %s' "$LINUX_BASE..HEAD"
+        echo "## 2. Kernel source"
+        echo "upstream base  ${BASE_URL:-?}  ${BASE_TAG:-?} = ${BASE_COMMIT:-?}"
+        echo "kernel tree    $TURL  tag $TTAG"
+        echo "build tree     HEAD ${HEAD:-<unknown>}"
+        echo "               = the patch queue $LPURL at commit $LPC,"
+        echo "                 replayed onto the base: $NB commits"
+        if [ -f "$s/kernel-patches.tar.gz" ]; then
+            echo "  full text: kernel-patches.tar.gz  sha256 $(sha256sum "$s/kernel-patches.tar.gz" | cut -c1-64)"
+            git -C "$KTREE" log --reverse --format='  %h %s' "$BASE_COMMIT..HEAD"
         fi
-        echo
-        echo "## 3. This project's kernel patches (scripts/kernel-apply-patches.sh KPATCHES order, applied on top of section 2)"
-        echo "repository  https://github.com/vahiru/gaokun-android  commit $RC"
-        echo "            (uncommitted changes to the patch files at release time: $RDIRTY; the sha256 below are of the files actually used)"
-        local i=0
-        for p in $KP; do
-            i=$((i + 1))
-            if [ -f "$REPO/patches/$p" ]; then
-                printf '%2d  %s  patches/%s\n' "$i" "$(sha256sum "$REPO/patches/$p" | cut -c1-64)" "$p"
-            else
-                printf '%2d  %-64s  patches/%s\n' "$i" "<missing>" "$p"
-            fi
-        done
-        echo "build tree vs. this list (kernel-apply-patches.sh --verify): ${VERIFY:-<not run>}"
         [ -z "$EXTRA" ] || { echo "build tree entries outside the recipe (?? = untracked):"; sed 's/^/  /' <<<"$EXTRA"; }
         echo
-        echo "## 4. ReSukiSU (KernelSU fork; its in-kernel part, kernel/, is GPL-2.0)"
-        echo "upstream    $KURL @ $PIN (pinned in scripts/kernel-setup-resukisu.sh)"
+        echo "## 3. Kernel configuration"
+        echo "make gaokun3_defconfig, then $CSCRIPTS from the patch queue commit above (scripts/kernel-prepare.sh);"
+        echo "the shipped configuration is kernel-config.txt."
+        echo
+        echo "## 4. BakaSU (KernelSU fork, formerly ReSukiSU; its in-kernel part, kernel/, is GPL-2.0)"
+        echo "upstream    $KURL @ $PIN (pinned in scripts/kernel-setup-bakasu.sh)"
         echo "build tree  KernelSU/ HEAD ${KH:-<unknown, or kernel built without KSU>}, rev-list --count ${KCNT:-?} (Kbuild derives the version from it)"
         [ -z "$KFIX" ] || printf '%s' "$KFIX"
         echo
         echo "## 5. ROM sources (crDroid 16.0)"
         echo "$MAN"
-        echo "This project's changes to the AOSP / crDroid tree (device/huawei/gaokun3/, scripts/crdroid-tree-fixes.py,"
-        echo "the non-kernel files in patches/) are all in the repository commit above."
+        echo "The repository commit below (uncommitted changes to the kernel recipe files at release time: $RDIRTY)"
+        echo "pins, in its manifests/local_manifest_gaokun3.xml, this project's changes to the AOSP / crDroid tree"
+        echo "(vendor/gaokun3-patches, repository gaokun3-dev/crdroid-patches), the device tree (device/huawei/gaokun3,"
+        echo "repository gaokun3-dev/android_device_huawei_gaokun3) and the other projects listed above."
+        echo "repository  https://github.com/gaokun3-dev/gaokun-android  commit $RC"
         echo
         echo "## 6. Rebuilding the kernel"
-        echo "  git clone --branch $LINUX_BASE_TAG $LINUX_BASE_URL && cd linux"
-        echo "  tar xzf kernel-base-patches.tar.gz && git am kernel-base-patches/*.patch"
         echo "  git -C <gaokun-android> checkout $RC"
-        echo "  bash <gaokun-android>/scripts/kernel-apply-patches.sh .     # section 3, in order"
-        echo "  bash <gaokun-android>/scripts/kernel-setup-resukisu.sh .    # ReSukiSU @ ${PIN:0:12} + patches/resukisu/"
-        echo "  mkdir -p ../kout && cp kernel-config.txt ../kout/.config"
-        echo "  make ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O=../kout olddefconfig vmlinuz.efi dtbs"
+        echo "  bash <gaokun-android>/scripts/kernel-prepare.sh linux kout   # tree $TTAG, BakaSU @ ${PIN:0:12} + patches/bakasu/"
+        echo "  cp kernel-config.txt kout/.config"
+        echo "  make -C linux ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- O=\$PWD/kout olddefconfig vmlinuz.efi dtbs"
         echo "  (compiler: see the banner in section 1; where the outputs go: device/huawei/gaokun3/prebuilt-boot/README.md)"
     } > "$txt"
     ok "源码清单：${GPL_FILES[*]}"
@@ -398,7 +382,7 @@ PY
     # 设备树总是装上指纹HAL（fingerprint/fingerprint.mk）；内核缺驱动时设置里能录入，录入时却报硬件不可用。
     KCFG=$(python3 "$REPO/scripts/extract-kconfig.py" "$OUT/boot.img") || die "无法从 boot.img 读取内核配置（CONFIG_IKCONFIG 是否已开启？）"
     grep -qx 'CONFIG_GAOKUN3_FPCMD=y' <<<"$KCFG" \
-        || die "boot.img 的内核没有开 CONFIG_GAOKUN3_FPCMD（指纹驱动）—— 用 scripts/kernel-config-android.sh 重新配置并编译内核"
+        || die "boot.img 的内核没有开 CONFIG_GAOKUN3_FPCMD（指纹驱动）—— 用 scripts/kernel-prepare.sh 重新配置并编译内核"
     ok "boot.img 的内核带指纹驱动（CONFIG_GAOKUN3_FPCMD=y）"
 fi
 

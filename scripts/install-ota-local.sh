@@ -85,7 +85,7 @@ ok "ESP 的 $DEF"
 #   （system/core/fs_mgr/libsnapshot/snapshot.cpp:326-334），update_engine 的合并只等当前槽 marked successful
 #   （system/update_engine/aosp/cleanup_previous_update_action.cc:231-238），都不看 BCAB 的 active；
 #   合并完成后它把另一槽标成不可启动（同文件 :360-362）⇒ 即使忘了第 ③ 步，入口也只剩新槽可选。
-#   合并进行中重启：入口读 VAB 的 merge_status、强制进目标槽（tools/gk3boot QEMU 场景 vab-merging）。
+#   合并进行中重启：入口读 VAB 的 merge_status、强制进目标槽（gk3boot 仓库的 QEMU 场景 vab-merging）。
 #   想沿用"直接进新槽、靠入口 tries 回滚"（E8 验过，但硬挂死要人按电源键）：设 GK3_TRUST_GK3BOOT=1。
 GK3E=$(S 'ls /mnt/gaokun3_ota_install/loader/entries/ 2>/dev/null | grep -E "^gk3(boot|prev)-android-"' | tr -d '\r')
 if [ -n "$GK3E" ]; then

@@ -29,8 +29,9 @@ echo "设备: $DEV"
 
 echo
 echo "══ 1. 内核 ══"
-# dmesg's first line is linux_banner, a compile-time constant. Since patches/kernel/core/0008 reports another
-# release to apps only, uname as root is real too, but rc.2 and rc.3 kernels report 6.6.30 to everyone.
+# dmesg's first line is linux_banner, a compile-time constant. Since
+# linux-patches:flavors/android/patches/core/0008 reports another release to apps only, uname as
+# root is real too, but rc.2 and rc.3 kernels report 6.6.30 to everyone.
 u=$(sh 'dmesg 2>/dev/null | head -1')
 echo "  $u"
 ck "内核是 gaokun3 主线" 'Linux version 7\.[0-9]+\.[0-9]+(-rc[0-9]+)?-gaokun3' "$u"

@@ -42,7 +42,7 @@ BIOS 2.16的UEFI DXE卷结构与显示表参数详见[bios-2.16/README.md](hw/bi
   - `1600x2560@60`：像素时钟313.524 MHz，`htotal=1912`、`vtotal=5472`（通过将`vtotal`翻倍保持相同DSI link clock实现无闪切60 Hz）。
 - **图层与格式**：DPU提供6个CRTC与25个plane，支持`XR24`/`AR24`/`XB24`/`AB24`/`RG16`/`NV12`/`P010`等格式，均同时支持`LINEAR`与Qualcomm UBWC（`QCOM_COMPRESSED`，modifier `0x0800000000000001`）。
 - **背光**：MIPI DCS背光（`/sys/class/backlight/ae96000.dsi.0`，范围`0..4095`，线性刻度；同目录`cabc`节点控制面板CABC模式，详见[display-color.md](display-color.md#内容自适应背光cabc)）。
-- **多供应商面板识别**（`patches/kernel/drm/0003`、`patches/kernel/dts/0017`）：通过TLMM `GPIO 102`（`ID0`）与`GPIO 91`（`ID1`）在probe时读取硬件编码（`ID0=0, ID1=1` → BOE `0x0F`；`ID0=0, ID1=0` → CSOT `0x0D`），色彩与Gamma校准详见[display-color.md](display-color.md)。
+- **多供应商面板识别**（`linux-patches:patches/drm/0005`、`linux-patches:patches/dts/0020`）：通过TLMM `GPIO 102`（`ID0`）与`GPIO 91`（`ID1`）在probe时读取硬件编码（`ID0=0, ID1=1` → BOE `0x0F`；`ID0=0, ID1=0` → CSOT `0x0D`），色彩与Gamma校准详见[display-color.md](display-color.md)。
 
 ### 2. 触控、手写笔与键盘盖
 
@@ -69,12 +69,12 @@ SC8280XP在`gaokun3`上启用了3个DWC3控制器，各自的角色能力不同�
 | `a400000.usb` | `usb_2` | 底部磁吸键盘POGO接口 | 仅`host` | 内部多端口控制器，专用于原装键盘盖 |
 
 - **USB角色切换与休眠行为**：
-  - 本机Type-C控制器由华为EC驱动`ucsi_huawei_gaokun`（`huawei_gaokun_ec.ucsi.0`）上报状态，`patches/kernel/ec-usb/0009`将UCSI与`usb_role_sw`解绑，避免EC在连接电脑时误报数据角色把port0切离device模式。
+  - 本机Type-C控制器由华为EC驱动`ucsi_huawei_gaokun`（`huawei_gaokun_ec.ucsi.0`）上报状态，`linux-patches:flavors/android/patches/ec-usb/0013`将UCSI与`usb_role_sw`解绑，避免EC在连接电脑时误报数据角色把port0切离device模式。
   - `a600000.usb-role-switch`的实际Host/Device切换与连接电脑时的防休眠锁（`gaokun3_usbhost`）由用户态USB端口HAL（`vendor.usb-gaokun3`，位于`device/huawei/gaokun3/usb/`）负责。调试时也可直接写入`/sys/class/usb_role/a600000.usb-role-switch/role`。
 
 ## 五、专用固件清单（`/vendor/firmware/`与ramdisk）
 
-以下专有固件从Windows驱动包或本机Windows分区（`/mnt/win/Windows/System32/DriverStore/FileRepository/`）提取，体积较大或受版权限制，不直接检入Git仓库（见`.gitignore`与[firmware/README.md](../../device/huawei/gaokun3/firmware/README.md)）：
+以下专有固件从Windows驱动包或本机Windows分区（`/mnt/win/Windows/System32/DriverStore/FileRepository/`）提取，放在vendor仓库`vendor/huawei/gaokun3`中，不在本仓库（来源见[firmware/README.md](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/firmware/README.md)）：
 
 | 相对路径（位于`/vendor/firmware/`及ramdisk `/lib/firmware/`） | 子系统 | 用途说明 |
 |---|---|---|
@@ -98,13 +98,13 @@ SC8280XP在`gaokun3`上启用了3个DWC3控制器，各自的角色能力不同�
    - 因此基于保留内存的`ramoops`在本机上无法跨重启保存任何数据。若在设备树中添加`ramoops`节点，还会因Linux `pstore`仅允许单个活跃后端（`pstore_register()`检查`psinfo != NULL`）而抢占`efi_pstore`槽位，导致真正可用的持久化后端被屏蔽。
 2. **使用`efi_pstore`（基于Qualcomm `uefisecapp`）**：
    - 本机内核命令行默认带有`efi=noruntime`，但Qualcomm平台通过`qcom_scm` + `qsee_uefisecapp`（`drivers/firmware/qcom/qcom_qseecom_uefisecapp.c`）将自定义`efivar_ops`直接注册到安全世界，**不依赖标准EFI Runtime Services**。
-   - **初始化时序修复（`patches/kernel/core/0001`）**：内置`efi_pstore`在`~0.28s`初始化时检查`efivar_supports_writes()`，而`qsee_uefisecapp`直到`~0.76s`才完成探测并调用`efivars_register()`。`patches/kernel/core/0001`在`drivers/firmware/efi/vars.c`中引入`efivar_ops_nh`通知链与工作队列，当`efivars_register()`稍后上线时自动触发`efi_pstore`补注册，从而使内核panic日志稳定写入`/sys/fs/pstore/dmesg-efi_pstore-*`。
+   - **初始化时序修复（`linux-patches:patches/core/0001`）**：内置`efi_pstore`在`~0.28s`初始化时检查`efivar_supports_writes()`，而`qsee_uefisecapp`直到`~0.76s`才完成探测并调用`efivars_register()`。`linux-patches:patches/core/0001`在`drivers/firmware/efi/vars.c`中引入`efivar_ops_nh`通知链与工作队列，当`efivars_register()`稍后上线时自动触发`efi_pstore`补注册，从而使内核panic日志稳定写入`/sys/fs/pstore/dmesg-efi_pstore-*`。
    - **发版默认关闭（#56）**：为避免无人清理的`dump-type*`变量持续累积占满UEFI NVRAM，发版镜像通过`CONFIG_EFI_VARS_PSTORE_DEFAULT_DISABLE=y`与启动参数`efi_pstore.pstore_disable=1`默认禁用写入；开发者调试崩溃时可临时开启，读取后须运行[`scripts/pstore-ctl.sh`](../../scripts/pstore-ctl.sh)` clear`清理。
 
-## 七、PCIe DMA与缓存一致性（`patches/kernel/pcie-pm/0013`）
+## 七、PCIe DMA与缓存一致性（`linux-patches:patches/pcie-pm/0010`）
 
 设备树把PCIe控制器（`pcie2a`接NVMe，`pcie4`接Wi-Fi）标为`dma-coherent`，内核在DMA前后不做缓存维护，要求端点的读写都经过缓存一致性处理（snoop）。PCIe事务可以带No Snoop属性，端点在Device Control中开启Enable No Snoop后就可以这样发送；已检查的Phison NVMe和WCN6855 Wi-Fi都已开启。控制器若按原样转发这类事务，端点写入内存后，CPU可能仍读到缓存中的旧数据；反过来，端点读内存时可能读到CPU缓存中尚未写回的旧内容，例如NVMe把旧数据写入磁盘。
 
-`patches/kernel/pcie-pm/0013`（Xilin Wu，取自瑞莎的内核树）在`cfg_sc8280xp`中打开`override_no_snoop`：`qcom_pcie_post_init_2_7_0()`在每次初始化控制器时向PARF的`PARF_NO_SNOOP_OVERRIDE`（偏移`0x3d4`）写入`0xa`，读写事务一律按需要snoop处理。待机恢复时链路掉电重新训练，`qcom_pcie_host_init()`再次执行，该寄存器随之重新写入。
+`linux-patches:patches/pcie-pm/0010`（Xilin Wu，取自瑞莎的内核树）在`cfg_sc8280xp`中打开`override_no_snoop`：`qcom_pcie_post_init_2_7_0()`在每次初始化控制器时向PARF的`PARF_NO_SNOOP_OVERRIDE`（偏移`0x3d4`）写入`0xa`，读写事务一律按需要snoop处理。待机恢复时链路掉电重新训练，`qcom_pcie_host_init()`再次执行，该寄存器随之重新写入。
 
 排查：控制器链路在线时，可用`devmem 0x1c203d4 4`（NVMe）和`devmem 0x1c003d4 4`（Wi-Fi）读取该寄存器，应为`0x0000000a`；链路不在线时控制器的时钟可能已关闭，不要读取。端点的Enable No Snoop位在PCIe能力结构中Device Control的bit 11。

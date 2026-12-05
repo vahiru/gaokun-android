@@ -1,4 +1,0 @@
-# health HAL扫描power_supply时会读取m-pencil的type与scope。
-# 其scope为Device，BatteryMonitor识别后即跳过，不会误判为平板主电池；授予只读权限以消除无害拒绝。
-allow hal_health_default sysfs_gaokun3_pen_battery:dir r_dir_perms;
-allow hal_health_default sysfs_gaokun3_pen_battery:file r_file_perms;

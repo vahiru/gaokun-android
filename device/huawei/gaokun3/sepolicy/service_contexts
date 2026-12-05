@@ -1,6 +1,0 @@
-# gaokun3的vendor service_contexts。
-
-# 软件Gatekeeper（com.android.hardware.gatekeeper.nonsecure）除IGatekeeper/default外还注册ISharedSecret/gatekeeper，
-# 供keystore2协商用于签发auth token的HMAC共享密钥。
-# 核心service_contexts仅标注了ISharedSecret/default，此处标为hal_gatekeeper_service以复用服务端add权限；客户端授权见keystore.te。
-android.hardware.security.sharedsecret.ISharedSecret/gatekeeper u:object_r:hal_gatekeeper_service:s0

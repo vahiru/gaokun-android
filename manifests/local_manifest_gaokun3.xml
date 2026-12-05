@@ -12,9 +12,6 @@
   （⬜ 以下清单是 16.0 时核的，17.0 上要用 `repo manifest -o -` 重新核一遍）：
       device/generic/goldfish        LineageOS/android_device_generic_goldfish
                                     （WiFi HAL 用它的 libwifi-hal-emu）
-      external/mesa3d               platform/external/mesa3d @ android-17.0.0_r1
-                                    （VERSION = 26.1.0-devel；A17 起在它上面重新生成 turnip，
-                                     不再铺 26.0.3 归档，见 docs/dev/mesa-a17.md）
       external/minigbm              platform/external/minigbm
       external/drm_hwcomposer       platform/external/drm_hwcomposer
       external/deqp-deps/glslang    platform/external/deqp-deps/glslang
@@ -55,7 +52,7 @@
         include/Android.bp          cc_library_headers "hexagonrpc_headers"
 
     ⚠️ 必须自己补的集成点只有一个：上游【没有】CR 截断补丁，缺了 DSP 读不到
-    传感器注册表 → patches/android/hexagonrpc/0001，由scripts/crdroid-tree-fixes.py打入。
+    传感器注册表 → crdroid-patches:patches/hexagonrpc/0001，由准备脚本打入。
 
     ★ hexagonrpc_defaults 里 header_libs 的 "device_kernel_headers" 【不用管】：
       AOSP 自己就在 build/soong/Android.bp:56 用 kernel_headers 模块类型定义了它
@@ -93,4 +90,52 @@
   -->
   <project path="vendor/gapps" name="MindTheGapps/vendor_gapps"
            remote="mindthegapps" revision="cinnamonbun" />
+  <!--
+    device/huawei/gaokun3 —— 设备树（设备配置、HAL、Parts、RRO与SELinux策略）。revision钉在提交上；
+    设备树中prebuilt-gk3boot/gk3boot.lock的commit须与下面bootable/gk3boot的revision相同。
+    repo sync之后运行vendor/gaokun3-patches/scripts/prepare-tree.sh（docs/BUILDING.zh-CN.md）。
+  -->
+  <project path="device/huawei/gaokun3" name="gaokun3-dev/android_device_huawei_gaokun3"
+           remote="github" revision="c60671f422637d7bd1b1ab9d4c906e05c7f97107" />
+  <!--
+    vendor/gaokun3-patches —— AOSP与crDroid项目的补丁队列（patches/<目录>/）、准备源码树的
+    scripts/prepare-tree.sh与下载构建输入的fetch-*.py。每次repo sync之后在源码树根目录运行
+    bash vendor/gaokun3-patches/scripts/prepare-tree.sh .，由它把补丁打在各项目的清单版本上。
+    revision钉在提交上。
+  -->
+  <project path="vendor/gaokun3-patches" name="gaokun3-dev/crdroid-patches"
+           remote="github" revision="d85e38a8865b4edcb88a743662645eb45c3b4f0c" />
+  <!--
+    vendor/huawei/gaokun3 —— 二进制文件（固件、传感器配置、Histen 引擎、麦克风阵列系数、降噪模型、人脸模型）。
+    由 device/huawei/gaokun3/extract-files.py 按 proprietary-files.txt 生成，device.mk 继承其中的
+    gaokun3-vendor.mk。revision 钉在提交上：设备树与它一起更新（见 docs/dev/vendor-repo.md）。
+  -->
+  <project path="vendor/huawei/gaokun3" name="gaokun3-dev/android_vendor_huawei_gaokun3"
+           remote="github" revision="97f8f3f43a3405015fb92c3d29cd0657f1bebe0f" />
+  <!--
+    bootable/gk3boot —— 统一启动入口gk3boot。ROM从这里按源码编libgk3core（core/Android.bp，
+    boot_control HAL与gaokun3-bootimg-extract静态链接）；gk3boot.efi与fastboot.img取自同一版本的
+    release，由device/huawei/gaokun3/prebuilt-gk3boot/gk3boot.lock钉住。revision钉在该版本tag
+    所指的提交上，须与gk3boot.lock的commit相同（vendor/gaokun3-patches/scripts/fetch-gk3boot.py核对）。
+  -->
+  <project path="bootable/gk3boot" name="gaokun3-dev/gk3boot"
+           remote="github" revision="21450afeb164a0e0d7bba0d6eeaa8c22fc729c7a" />
+  <!--
+    external/libcamera —— 换成gaokun3-dev/libcamera：上游libcamera加上qcom-ife管线与IPA、传感器参数与调校
+    文件、Soong构建文件与生成好的generated/（AOSP自带的那份没有qcom-ife）。设备树的相机HAL依赖其中的
+    libcamera_gk3。分支与提交的组织见docs/dev/camera.md。revision钉在提交上。
+    该路径原先是AOSP的项目，已有的源码树第一次同步时须加上repo sync的force-sync选项（见docs/BUILDING.zh-CN.md）。
+  -->
+  <remove-project name="platform/external/libcamera" />
+  <project path="external/libcamera" name="gaokun3-dev/libcamera"
+           remote="github" revision="0fe0413135239cf413a180b5778489639b3403d9" />
+  <!--
+    external/mesa3d —— 换成gaokun3-dev/mesa：上游Mesa（26.3.1）加上Turnip的修正、
+    meson2hermetic配置与生成好的Android.bp（AOSP自带的那份不含freedreno）。设备树的vulkan.freedreno
+    由它构建。分支与提交的组织见docs/dev/mesa-a17.md。revision钉在提交上。
+    该路径原先是AOSP的项目，已有的源码树第一次同步时须加上repo sync的force-sync选项（见docs/BUILDING.zh-CN.md）。
+  -->
+  <remove-project name="platform/external/mesa3d" />
+  <project path="external/mesa3d" name="gaokun3-dev/mesa"
+           remote="github" revision="707cd223ac8de1848928b9cada9708ec084d77cc" />
 </manifest>

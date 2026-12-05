@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Fixed, read-only on-device audit. Never captures, writes or exports templates.
-#include "../../device/huawei/gaokun3/fingerprint/Core.h"
-#include "../../device/huawei/gaokun3/fingerprint/Transport.h"
+// Build with -I<device tree> -I<device tree>/biometrics, the device tree being a checkout of
+// android_device_huawei_gaokun3 or <source tree>/device/huawei/gaokun3.
+#include "fingerprint/Core.h"
+#include "fingerprint/Transport.h"
 #include <algorithm>
 #include <cstdio>
 #include <cstring>

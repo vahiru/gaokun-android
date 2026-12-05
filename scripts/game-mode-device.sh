@@ -9,7 +9,8 @@
 #     ro.* 删掉只影响内存属性区，重启自还原；persist.* 是真持久，靠状态文件还原。
 #   * on 的最后一步是【延迟关 adb】—— 立即关会把正在执行的 shell 一起杀掉。
 #     定时器、安全网必须先布好。开关 adb 只改 adb_enabled：AdbService 据此起停 adbd，
-#     UsbDeviceManager（patches/kernel/ec-usb/0011 补上 android_usb 类以后才有）把 adb 加进或移出 USB 功能，
+#     UsbDeviceManager（linux-patches:flavors/android/patches/ec-usb/0015 补上 android_usb 类以后才有）
+#     把 adb 加进或移出 USB 功能，
 #     并维护 persist.sys.usb.config。sys.usb.config / persist.sys.usb.config 归框架管，
 #     脚本不直接写、也不直接 stop / start adbd，否则框架记录的状态和 gadget 实际对不上（#41 评审）。
 #     关 adb 会立刻断开本会话。
@@ -54,7 +55,7 @@ HIDE_PATHS="/sdcard/MT2"
 # 与 ro.bootimage.build.fingerprint 本机为空，列上无害。
 # ⚠️ Build.FINGERPRINT（android.os.Build 常量）在 zygote 预加载时定死，运行时改不了；
 #    运行时改属性反而会制造 property↔constant 漂移。ROM 级对齐在
-#    patches/android/build-make/0001（config.mk 的 fingerprint 变体段 → user），
+#    crdroid-patches:patches/build-make/0001（config.mk 的 fingerprint 变体段 → user），
 #    下次 ROM 构建后这里的 sed 就是无操作（尾部本来就是 :user/）。
 FP_PROPS="ro.build.fingerprint ro.product.build.fingerprint ro.system.build.fingerprint ro.vendor.build.fingerprint ro.product.system.build.fingerprint ro.product.vendor.build.fingerprint ro.bootimage.build.fingerprint"
 

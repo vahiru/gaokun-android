@@ -1,8 +1,0 @@
-# V4L2硬件编解码服务（android.hardware.media.c2-service-v4l2，qcom-iris）权限扩展。
-# 经file_contexts归入AOSP的mediacodec域，binder、ashmem、gralloc及video_device基础规则已由核心策略提供。
-
-# 进程内的minigbm gralloc读取vendor.minigbm.debug（例如nocompression设置）。
-get_prop(mediacodec, vendor_minigbm_debug_prop)
-
-# 读取v4l2-codec2调试开关vendor.gaokun3.v4l2c2.merge_csd（patches/android/v4l2-codec2/0005）。
-get_prop(mediacodec, vendor_gaokun3_prop)

@@ -25,7 +25,7 @@ com.qti.tuned.lijing_s5k3l6.bin in qccamrearsensor_extension8280.cab.
 
 This prints the two sections as they appear in
 device/huawei/gaokun3/camera/ipa-data/qcom-ife/s5k4h7.yaml or s5k3l6.yaml (the
-same files as src/ipa/qcom-ife/data/ of patches/libcamera).
+same files as src/ipa/qcom-ife/data/ of gaokun3-dev/libcamera).
 
 Usage: gen-s5k4h7-ccm.py <com.qti.tuned.xinli_s5k4h7.bin | com.qti.tuned.lijing_s5k3l6.bin>
 """
@@ -120,7 +120,7 @@ AWB_TAIL = """\
       transversePos: 0.02
       transverseNeg: 0.02
       AwbMode:
-        AwbAuto:
+        Auto:
           lo: 2300
           hi: 7500
   - Ccm:

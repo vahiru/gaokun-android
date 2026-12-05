@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- 电源键（指纹传感器）中心在内屏自然方向下的坐标。自然方向为横屏（2560x1600，原点在左上角），
-         接键盘横放时电源键在左边缘，中心距显示区域顶部约18 mm，约172像素。数据来自华为的外形图和
-         机身尺寸，误差约2 mm。HAL向侧边指纹提示报告同一个位置：起点94，半径78。 -->
-    <dimen name="physical_fingerprint_sensor_center_screen_location_x">0px</dimen>
-    <dimen name="physical_fingerprint_sensor_center_screen_location_y">172px</dimen>
-</resources>

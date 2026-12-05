@@ -4,7 +4,7 @@
 This prints a whole tuning file in the format of the software ISP, which used
 it first. The qcom-ife tuning (device/huawei/gaokun3/camera/ipa-data/qcom-ife/
 ov13b10.yaml, the same file as src/ipa/qcom-ife/data/ov13b10.yaml of
-patches/libcamera) takes its Awb and Ccm sections unchanged.
+gaokun3-dev/libcamera) takes its Awb and Ccm sections unchanged.
 
 The colour correction matrices come from the tuning Huawei's Windows camera
 driver ships for this camera module: com.qti.tuned.ofilm_ov13b10.bin in
@@ -163,7 +163,7 @@ AWB_TAIL = """      priors:
       transversePos: 0.02
       transverseNeg: 0.02
       AwbMode:
-        AwbAuto:
+        Auto:
           lo: 2300
           hi: 7500
   - Ccm:
@@ -174,10 +174,10 @@ FOOTER = """\
   - Adjust:
   - Agc:
       # Keep 30 fps (33 ms) until the gain reaches 8x before lengthening the
-      # exposure to 66 ms; with patches/libcamera/0006-0008 the AGC otherwise
-      # drops a 15-30 fps preview to 15 fps in ordinary room light.
+      # exposure to 66 ms; as the exposure time follows the frame length, the
+      # AGC otherwise drops a 15-30 fps preview to 15 fps in ordinary room light.
       AeExposureMode:
-        ExposureNormal:
+        Normal:
           exposureTime: [ 33000, 66000 ]
           gain: [ 8.0, 15.5 ]
 ...

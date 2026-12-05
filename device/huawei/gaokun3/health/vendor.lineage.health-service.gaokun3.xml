@@ -1,9 +1,0 @@
-<manifest version="1.0" type="device">
-    <!-- 版本2对应vendor.lineage.health-V2-ndk，匹配LineageOS兼容性矩阵（1-2，optional）。
-         仅声明IChargingControl，不实现IFastCharge。 -->
-    <hal format="aidl">
-        <name>vendor.lineage.health</name>
-        <version>2</version>
-        <fqname>IChargingControl/default</fqname>
-    </hal>
-</manifest>

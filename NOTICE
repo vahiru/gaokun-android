@@ -11,30 +11,22 @@ This project as a whole is licensed under the **GNU General Public License,
 version 3 or later** (see LICENSE). It is distributed together with components
 under other licenses; those keep their own terms.
 
-* Device tree, scripts, documentation and everything else original to this
-  repository:
+* Scripts, documentation and everything else original to this repository:
       GNU General Public License v3.0 or later
-* device/huawei/gaokun3/ssc/ (the Snapdragon Sensor Core client):
-      GPL-3.0-or-later. The .proto files are taken verbatim from libssc
-      (Copyright (C) 2022-2026 Dylan Van Assche,
-      https://codeberg.org/dylanvanassche/libssc); the client code is a
-      reimplementation of that protocol, documented in
-      docs/dev/sensors-ssc-protocol.md.
-* Files adapted from the Android Open Source Project keep their **Apache-2.0**
-  headers and copyright lines, because that is how AOSP licenses them.
-  Apache-2.0 is one-way compatible with GPL-3, so they combine cleanly:
-      device/huawei/gaokun3/sensors-hal/{main,Sensor,Sensors}.cpp and
-      sensors-hal/include/sensors-impl/*      (from hardware/interfaces/sensors)
-      device/huawei/gaokun3/boot_control/{BootControl.cpp,BootControl.h,main.cpp}
-                                              (from hardware/interfaces/boot)
-      device/huawei/gaokun3/mesa/gaokun.toml  (Copyright 2024 Google LLC)
-* patches/kernel/ that apply to the Linux kernel:
-      **GNU General Public License v2.0 only** — they are derivative works of
-      Linux and cannot be relicensed. Relicensing this project to GPL-3 does
-      not (and must not) change them. They are distributed alongside, not
-      combined with, the GPL-3 userspace.
-* patches/mesa/ that apply to Mesa:
-      MIT, matching upstream Mesa.
+* The Android device tree (device/huawei/gaokun3 in the source tree) is in its
+  own repository, https://github.com/gaokun3-dev/android_device_huawei_gaokun3,
+  also under the GNU General Public License v3.0 or later. Its NOTICE lists the
+  parts under other licenses: the Snapdragon Sensor Core client's protocol
+  files from libssc, the files adapted from AOSP (Apache-2.0) and the noise
+  suppression service (Apache-2.0, BSD-3-Clause). Paths under
+  device/huawei/gaokun3/ below are files of that repository.
+* The Linux kernel patches are not in this repository: they are in
+      https://github.com/gaokun3-dev/linux-patches under the **GNU General
+      Public License v2.0 only**, like Linux itself. scripts/kernel-source.conf
+      only names the kernel tree built from them.
+* patches/bakasu/ that apply to BakaSU's in-kernel part (kernel/):
+      **GNU General Public License v2.0**, like that part of BakaSU. They are
+      distributed alongside, not combined with, the GPL-3 userspace.
 * fcitx5-android 0.1.3 (Chinese input method, preinstalled in the binary
   releases from 1.0; the APK is not contained in this repository):
       GNU Lesser General Public License v2.1, upstream
@@ -43,25 +35,30 @@ under other licenses; those keep their own terms.
       (with its submodules). The APK is the project's own signed release build.
 * external/hexagonrpc (fetched by the local manifest, not vendored here):
       GNU General Public License v3.0, upstream linux-msm/hexagonrpc.
-* device/huawei/gaokun3/denoise/ (microphone noise suppression service):
-      service/: **Apache-2.0** (SPDX headers), so that it may load Qualcomm's
-      proprietary QNN runtime; service/third_party/pocketfft: BSD-3-Clause.
-      model/: a DeepFilterNet3 network compiled for the Hexagon HTP; DeepFilterNet
-      is MIT OR Apache-2.0 (Copyright (c) 2021 Hendrik Schröter), licence texts
-      next to it. The FastRPC user library (github.com/qualcomm/fastrpc,
-      BSD-3-Clause), the QNN runtime and headers and the CDSP files are NOT in
-      this repository: scripts/fetch-denoise-blobs.py fetches them at build time
-      (device/huawei/gaokun3/denoise/prebuilt/README.md).
-* Proprietary firmware for this device (Huawei .mbn / .jsn / audioreach
-  topology blobs, and the SLPI sensor configuration) is NOT contained in this
-  repository. See device/huawei/gaokun3/firmware/README.md and
-  device/huawei/gaokun3/hexagonrpcd-root/README.md for how to obtain it.
+* Binary files for this device (Huawei .mbn / .jsn / audioreach topology
+  blobs, the SLPI sensor configuration, the Histen audio engine, the microphone
+  array weights, the fingerprint TA and the compiled noise suppression model)
+  are NOT contained in this repository. They are in the separate vendor repository
+  https://github.com/gaokun3-dev/android_vendor_huawei_gaokun3
+  (vendor/huawei/gaokun3), which carries the same third-party components as the
+  binary releases below and is not covered by this project's license (the
+  noise suppression model keeps DeepFilterNet's licence). The QNN runtime and
+  the CDSP files used by the noise suppression service are not in any of these
+  repositories: scripts/fetch-denoise-blobs.py of
+  https://github.com/gaokun3-dev/crdroid-patches fetches them at build time. Where
+  each file comes from: device/huawei/gaokun3/firmware/README.md,
+  device/huawei/gaokun3/hexagonrpcd-root/README.md,
+  device/huawei/gaokun3/effects/prebuilt/README.md,
+  device/huawei/gaokun3/micarray/prebuilt/README.md and
+  device/huawei/gaokun3/denoise/model/README.md.
 
 Third-party proprietary components in the binary releases
 ---------------------------------------------------------
 The paragraph above is about the source repository. The **binary releases**
-(the OTA package, super.img / boot.img and the installer images published on
-GitHub Releases and on the update server) DO contain the following third-party
+(the OTA package and super.img / boot.img published on GitHub Releases and on
+the update server, and the installer images: those already published on this
+repository's GitHub Releases and later ones published in
+https://github.com/gaokun3-dev/installer) DO contain the following third-party
 components. They are **not** covered by this project's GPL license, they are
 not open source, and their copyright belongs to their respective owners
 (Huawei, Qualcomm, Google). We have no license from those owners to

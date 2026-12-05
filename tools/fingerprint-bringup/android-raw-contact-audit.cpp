@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 // Diagnostic-only raw ADC comparison. No frame/template files or auth callbacks.
-#include "../../device/huawei/gaokun3/fingerprint/Core.h"
-#include "../../device/huawei/gaokun3/fingerprint/Transport.h"
+// Build with -I<device tree> -I<device tree>/biometrics, the device tree being a checkout of
+// android_device_huawei_gaokun3 or <source tree>/device/huawei/gaokun3.
+#include "fingerprint/Core.h"
+#include "fingerprint/Transport.h"
 #include <openssl/evp.h>
 #include <algorithm>
 #include <array>

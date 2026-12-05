@@ -1,7 +1,0 @@
-# 传感器HAL：依赖hexagonrpcd（class core，先于hal）拉起SSC服务。
-# 无需配置强依赖，SscHub会自行重试等待（hexagonrpcd启动后SSC约需20秒就绪）。
-service vendor.sensors-gaokun3 /vendor/bin/hw/android.hardware.sensors-service.gaokun3
-    class hal
-    user system
-    group system
-    rlimit rtprio 10 10

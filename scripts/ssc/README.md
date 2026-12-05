@@ -1,6 +1,6 @@
 # SSC传感器配置A/B实验工具
 
-本目录提供在不修改`/vendor`分区、无需整机重启的前提下验证SLPI/SSC传感器JSON配置的实验脚本。SLPI传感器架构与QMI/Protobuf协议详见[`../../docs/dev/sensors-ssc-protocol.md`](../../docs/dev/sensors-ssc-protocol.md)与[`../../device/huawei/gaokun3/hexagonrpcd-root/README.md`](../../device/huawei/gaokun3/hexagonrpcd-root/README.md)。
+本目录提供在不修改`/vendor`分区、无需整机重启的前提下验证SLPI/SSC传感器JSON配置的实验脚本。SLPI传感器架构与QMI/Protobuf协议详见[`../../docs/dev/sensors-ssc-protocol.md`](../../docs/dev/sensors-ssc-protocol.md)与[`../../device/huawei/gaokun3/hexagonrpcd-root/README.md`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/hexagonrpcd-root/README.md)。
 
 ## 一、工作原理
 

@@ -87,7 +87,7 @@ adb logcat -b crash -d > crash.txt         # 只有崩溃记录
 adb shell dmesg > dmesg.txt                # 内核日志
 ```
 
-如果`dmesg`提示权限不足，或者需要音频与蓝牙卡死时自动保存的记录，请先在ReSukiSU管理器中为Shell授予root权限，然后运行：
+如果`dmesg`提示权限不足，或者需要音频与蓝牙卡死时自动保存的记录，请先在BakaSU管理器中为Shell授予root权限，然后运行：
 
 ```sh
 adb shell su -c dmesg > dmesg.txt
@@ -206,6 +206,6 @@ adb shell getprop ro.build.date.utc
 
 ### 为什么`adb root`无法使用？
 
-发布版本不支持`adb root`。需要root shell时，请先在ReSukiSU管理器中为Shell授予root权限，再使用`adb shell su`。
+发布版本不支持`adb root`。需要root shell时，请先在BakaSU管理器中为Shell授予root权限，再使用`adb shell su`。
 
 > v0.7.1及更早的版本默认在5555端口开启了无需授权的网络adb，同一网络中的任何人都可以直接连接并取得root权限。1.0.0-rc.1起已经关闭。如果仍在使用旧版本，请尽快更新，在此之前不要连接不信任的Wi-Fi。

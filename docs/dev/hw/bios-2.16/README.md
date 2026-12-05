@@ -1,6 +1,6 @@
 # BIOS 2.16拆包：清单、工具与复现步骤
 
-[`tools/gk3boot/README.md`](../../../../tools/gk3boot/README.md)中关于固件行为的结论（QcomBds的启动选择、UsbDevice / UsbConfig协议、NVMe无EraseBlock、ButtonsDxe、镜像度量等）均来自对本机BIOS 2.16升级包的离线拆包和静态分析。本页记录拆包链、模块清单与分析工具的用法，便于从同一个官方安装包逐字节复现。
+[gk3boot仓库README](https://github.com/gaokun3-dev/gk3boot/blob/main/README.md)中关于固件行为的结论（QcomBds的启动选择、UsbDevice / UsbConfig协议、NVMe无EraseBlock、ButtonsDxe、镜像度量等）均来自对本机BIOS 2.16升级包的离线拆包和静态分析。本页记录拆包链、模块清单与分析工具的用法，便于从同一个官方安装包逐字节复现。
 
 > **注意**：安装包和拆出的DXE模块属于华为/高通专有二进制，不入版本库（见[`NOTICE`](../../../../NOTICE)）。入库的仅有拆包脚本、分析脚本和按模块列出的清单（名字、GUID、大小、sha256、depex）。
 

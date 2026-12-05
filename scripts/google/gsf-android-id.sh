@@ -12,7 +12,7 @@
 # 权限说明：ID保存在Google Play服务私有目录中（com.google.android.gms/shared_prefs/Checkin.xml；
 # 新版GMS不再写入com.google.android.gsf/databases/gservices.db），读取需要root权限。
 # 依次尝试：1. adb root（开发构建）；2. setprop service.adb.root 1后adb root；
-# 3. ReSukiSU的su -c（发布构建ro.debuggable=0需先安装ReSukiSU管理器并为Shell授予root权限）。
+# 3. BakaSU的su -c（发布构建ro.debuggable=0需先安装BakaSU管理器并为Shell授予root权限）。
 #
 # 用法：bash scripts/google/gsf-android-id.sh [adb-serial]
 
@@ -57,7 +57,7 @@ if [ "$(S id -u 2>/dev/null | tr -d '\r')" = "0" ]; then
 elif [ "$(S "su -c 'id -u'" 2>/dev/null | tr -d '\r')" = "0" ]; then
     R() { A exec-out "su -c '$1'"; }
 else
-    die "需要root权限。发布构建（ro.debuggable=0）：请先安装ReSukiSU管理器，为Shell（com.android.shell）授予root权限后重试；开发构建：请先执行adb root（或adb shell setprop service.adb.root 1 && adb root）"
+    die "需要root权限。发布构建（ro.debuggable=0）：请先安装BakaSU管理器，为Shell（com.android.shell）授予root权限后重试；开发构建：请先执行adb root（或adb shell setprop service.adb.root 1 && adb root）"
 fi
 
 # 整份XML读取至内存后在本机解析，不写入磁盘。
