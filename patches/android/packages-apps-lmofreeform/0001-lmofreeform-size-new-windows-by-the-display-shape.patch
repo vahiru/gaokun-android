@@ -23,10 +23,10 @@ Upstream-Status: Pending
  1 file changed, 3 insertions(+), 2 deletions(-)
 
 diff --git a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt
-index 1f82307..b89ece5 100644
+index ced5b1c..f334ba0 100644
 --- a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt
 +++ b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt
-@@ -353,8 +353,9 @@ class FreeformWindow(
+@@ -492,8 +492,9 @@ class FreeformWindow(
      }
  
      fun measureSize() {

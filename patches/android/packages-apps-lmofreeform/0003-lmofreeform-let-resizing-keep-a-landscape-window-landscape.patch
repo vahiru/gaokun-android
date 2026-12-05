@@ -23,10 +23,10 @@ Upstream-Status: Pending
  2 files changed, 7 insertions(+), 6 deletions(-)
 
 diff --git a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt
-index 6deabe0..f3a94b2 100644
+index 440f2c9..11696d2 100644
 --- a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt
 +++ b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt
-@@ -200,6 +200,7 @@ class FreeformWindow(
+@@ -222,6 +222,7 @@ class FreeformWindow(
          private const val MINIMIZED_PEEK_OFFSET_DP = 24
          // Long enough for the transition that moves the task off this display to finish.
          private const val DISPLAY_RELEASE_DELAY_MS = 500L
@@ -34,7 +34,7 @@ index 6deabe0..f3a94b2 100644
          private const val CHROME_CONFIG_CHANGES = ActivityInfo.CONFIG_UI_MODE or
                  ActivityInfo.CONFIG_DENSITY or ActivityInfo.CONFIG_FONT_SCALE or
                  ActivityInfo.CONFIG_ASSETS_PATHS
-@@ -407,6 +408,9 @@ class FreeformWindow(
+@@ -546,6 +547,9 @@ class FreeformWindow(
          return max(1, maxWidth) to max(1, maxHeight)
      }
  
@@ -45,10 +45,10 @@ index 6deabe0..f3a94b2 100644
       * Gives the content the size [newWidth] x [newHeight], limited to [maxContentSize], and
       * resizes the view, the freeform display and its buffers together, so that they keep one
 diff --git a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/TouchListener.kt b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/TouchListener.kt
-index bbdcc17..6e73644 100644
+index 2213fbb..3131bb5 100644
 --- a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/TouchListener.kt
 +++ b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/TouchListener.kt
-@@ -113,15 +113,12 @@ class ScaleTouchListener(private val window: FreeformWindow, private val isRight
+@@ -114,15 +114,12 @@ class ScaleTouchListener(private val window: FreeformWindow, private val isRight
                  veilView.visibility = View.VISIBLE
              }
              MotionEvent.ACTION_MOVE -> {
