@@ -26,15 +26,15 @@ UEFI 2.16 (关闭Secure Boot)
 3. **Virtual A/B与回滚注意事项**：
    - 通过`update_engine`执行OTA更新后，`super`分区的LP元数据仅保留目标槽位的一套逻辑分区（可通过`lpdump`核实）。`bootctl is-slot-bootable`仅读取`misc`分区标志位，不能代表`super`内仍存在旧槽逻辑分区。
 
-## 二、Android必选内核配置（linux-patches的`config/kernel-config-android.sh`）
+## 二、Android必选内核配置（linux-patches的`flavors/android/config/kernel-config-android.sh`）
 
-主线`defconfig`默认面向通用Linux发行版，大量驱动配为`=m`且缺少Android专属内核特性。由于本项目的Android镜像不部署`/vendor/lib/modules`模块树，[`scripts/kernel-prepare.sh`](../../scripts/kernel-prepare.sh)从`gaokun3_defconfig`开始，运行linux-patches中的[`config/kernel-config-android.sh`](https://github.com/gaokun3-dev/linux-patches/blob/linux-7.4.y/config/kernel-config-android.sh)与`config/kernel-config-7.4.sh`，确保所有板级驱动与Android子系统内建（`=y`）：
+主线`defconfig`默认面向通用Linux发行版，大量驱动配为`=m`且缺少Android专属内核特性。由于本项目的Android镜像不部署`/vendor/lib/modules`模块树，[`scripts/kernel-prepare.sh`](../../scripts/kernel-prepare.sh)从`gaokun3_defconfig`开始，运行linux-patches中的[`flavors/android/config/kernel-config-android.sh`](https://github.com/gaokun3-dev/linux-patches/blob/linux-7.4.y/flavors/android/config/kernel-config-android.sh)与`flavors/android/config/kernel-config-7.4.sh`，确保所有板级驱动与Android子系统内建（`=y`）：
 
 | 类别 | 关键Kconfig项与补丁 | 缺失时的典型故障 |
 |---|---|---|
-| IPC与内存 | `ANDROID_BINDER_IPC=y`、`ANDROID_BINDERFS=y`、`ASHMEM=y`（`linux-patches:patches/core/0003`恢复`ashmem`）、`PSI=y`、`TRANSPARENT_HUGEPAGE_MADVISE=y`、`LRU_GEN_ENABLED=y`、`UCLAMP_BUCKETS_COUNT=20` | `servicemanager`/`lmkd`无法启动，或依赖`/dev/ashmem`的应用崩溃；uclamp桶数不足时Power HAL的非焦点窗口限频无法生效 |
+| IPC与内存 | `ANDROID_BINDER_IPC=y`、`ANDROID_BINDERFS=y`、`ASHMEM=y`（`linux-patches:flavors/android/patches/core/0003`恢复`ashmem`）、`PSI=y`、`TRANSPARENT_HUGEPAGE_MADVISE=y`、`LRU_GEN_ENABLED=y`、`UCLAMP_BUCKETS_COUNT=20` | `servicemanager`/`lmkd`无法启动，或依赖`/dev/ashmem`的应用崩溃；uclamp桶数不足时Power HAL的非焦点窗口限频无法生效 |
 | BPF与文件系统 | `BPF_SYSCALL=y`、`CGROUP_BPF=y`、`FS_VERITY=y`、`F2FS_FS=y`、`DM_SNAPSHOT=y` | `bpfloader`失败触发`init`重启，或Virtual A/B快照映射失败 |
-| `netd`网络栈 | `NETFILTER_XT_MATCH_QUOTA2=y`（`linux-patches:patches/core/0005`移植AOSP `xt_quota2`）、`IP_NF_RAW=y`、`IP6_NF_RAW=y`、`NETFILTER_XT_TARGET_CT=y`、`NETFILTER_XT_MATCH_OWNER=y`、`NETFILTER_XT_MATCH_BPF=y`、`NET_CLS_BPF=y`、`NET_SCH_INGRESS=y` | `netd`在`BandwidthController::enableBandwidthControl()`初始化时报错退出，触发60秒rescue party重启循环 |
+| `netd`网络栈 | `NETFILTER_XT_MATCH_QUOTA2=y`（`linux-patches:flavors/android/patches/core/0005`移植AOSP `xt_quota2`）、`IP_NF_RAW=y`、`IP6_NF_RAW=y`、`NETFILTER_XT_TARGET_CT=y`、`NETFILTER_XT_MATCH_OWNER=y`、`NETFILTER_XT_MATCH_BPF=y`、`NET_CLS_BPF=y`、`NET_SCH_INGRESS=y` | `netd`在`BandwidthController::enableBandwidthControl()`初始化时报错退出，触发60秒rescue party重启循环 |
 | 远端处理器与QMI | `QCOM_Q6V5_PAS=y`、`QCOM_SYSMON=y`、`QCOM_FASTRPC=y`、`QCOM_PD_MAPPER=y`、`QRTR=y`、`QRTR_SMD=y`、`QRTR_MHI=y` | ADSP/CDSP/SLPI与Wi-Fi QMI无法建立通信 |
 | 板级外设驱动 | `DRM_MSM=y`、`TOUCHSCREEN_HIMAX_HX83121A_SPI=y`、`TOUCHSCREEN_HIMAX_HX83121A_PEN=y`、`ATH11K_PCI=y`、`CFG80211_CERTIFICATION_ONUS=y`、`ATH_REG_DYNAMIC_USER_REG_HINTS=y`、`BT_HCIUART_QCA=y`、`EC_HUAWEI_GAOKUN=y`、`TYPEC_UCSI=y`、`QCOM_SPMI_ADC_TM5=y`、`HUAWEI_GAOKUN3_CAMERA_PROBER=y`、`VIDEO_S5K4H7=y`、`VIDEO_S5K3L6=y`、`GPIO_SHARED_PROXY=y`、`GAOKUN3_FPCMD=y`、`INPUT_JOYSTICK=y` | 屏幕、触控/手写笔、Wi-Fi及国家码、蓝牙、EC电池/Type-C、板载温控区、前后摄模组探测、侧边指纹或有线游戏手柄不可用 |
 

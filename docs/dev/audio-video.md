@@ -17,7 +17,7 @@
 
 ### 2. 必须内建（`=y`）的内核配置
 
-由于Android无外置模块加载流程，且Audioreach/SoundWire组件间存在严格的probe时序依赖，以下驱动在linux-patches的`config/kernel-config-android.sh`中必须设为`=y`：
+由于Android无外置模块加载流程，且Audioreach/SoundWire组件间存在严格的probe时序依赖，以下驱动在linux-patches的`flavors/android/config/kernel-config-android.sh`中必须设为`=y`：
 
 - `CONFIG_QRTR_SMD=y`：使AP能够通过RPMSG与ADSP上的Q6服务建立QRTR通信。
 - `CONFIG_PINCTRL_LPASS_LPI=y`、`CONFIG_PINCTRL_SC8280XP_LPASS_LPI=y`、`CONFIG_SC_LPASSCC_8280XP=y`：LPASS LPI引脚与时钟控制器；若缺失则`swr0`/`swr1`/`swr2`与`rxmacro`/`txmacro`/`vamacro`/`wsamacro`全部因`EPROBE_DEFER`挂起。

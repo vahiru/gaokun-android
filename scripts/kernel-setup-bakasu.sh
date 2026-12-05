@@ -19,8 +19,8 @@
 #   Kbuild 的 KERNEL_TYPE 只按版本号判 —— 7.x 会被判成 "GKI 2.0"，
 #   所以那道 "TP hooks are incompatible with Non-GKI" 的门我们本来就过得去，
 #   内核源码里【一个钩子都不用插】。代价只是 CONFIG_FTRACE_SYSCALLS=y
-#   （sys_enter tracepoint 由它提供），linux-patches 的 config/kernel-config-android.sh
-#   检测到 drivers/kernelsu 就会开启。
+#   （sys_enter tracepoint 由它提供），
+#   linux-patches 的 flavors/android/config/kernel-config-android.sh 检测到 drivers/kernelsu 就会开启。
 set -uo pipefail
 
 # 钉死的上游 commit（BakaSU 主线，2026-12-04；内核 UAPI 6，要用对应的 BakaSU 管理器 ——
@@ -140,5 +140,6 @@ echo
 [ -e "$KSU_DIR/.git" ] || { echo "✗ $KSU_DIR/.git 不在 —— Kbuild 会直接报错" >&2; exit 1; }
 [ -f "$KSU_DIR/.git/shallow" ] && echo "⚠️ 这是浅克隆，构建期 Kbuild 会自己联网 unshallow" >&2
 
-echo "下一步：配置内核（scripts/kernel-prepare.sh 会接着做）。linux-patches 的 config/kernel-config-android.sh"
+echo "下一步：配置内核（scripts/kernel-prepare.sh 会接着做）。"
+echo "linux-patches 的 flavors/android/config/kernel-config-android.sh"
 echo "检测到 drivers/kernelsu 就会 --enable KSU / KSU_TRACEPOINT_HOOK / FTRACE_SYSCALLS 并加进 MUST_Y 断言。"

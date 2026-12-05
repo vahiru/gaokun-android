@@ -50,7 +50,7 @@ UCSI初始化偶尔失败（`PPM init failed`，`/sys/class/typec`为空，见[i
 
 默认的唤醒条件只有断线和GTK更新失败（`device/huawei/gaokun3/wifi/wpa_supplicant.conf`的`wowlan_triggers`）。收包唤醒的规则由vendor服务`gaokun3_wifiwake`（`bin/gaokun3-wifi-wake.sh`）设置，做法照ChromeOS：只让推送连接的服务器发来的TCP包叫醒系统。它从`/proc/net/tcp`、`/proc/net/tcp6`找远端端口是5228–5230的已建立连接（Google Play服务的FCM长连接用这几个端口；分不出连接属于哪个应用，别的应用连到这几个端口也会算进去），每个服务器地址一条规则，连同上面两个条件用`iw phy <phy> wowlan enable ... patterns ...`设下去；醒着时每10秒核对一次，地址变了、或者`wpa_supplicant`重设触发条件把规则冲掉了，就重新设。一分钟内被叫醒超过3次、或十分钟内超过10次（`ath11k_wow`的`event_count`），就撤掉规则10分钟，防止唤醒风暴。不走Google推送的应用（比如国内版微信、QQ）匹配不上，还是要等下一次唤醒（见[known-limitations.zh-CN.md](../known-limitations.zh-CN.md)）。Play服务换了服务器之后，要等系统醒着满10秒规则才跟上；走VPN，或者IPv4连接经464XLAT转成IPv6时，`/proc`里的地址和Wi-Fi上的包对不上，规则不会匹配。
 
-Wi-Fi叫醒系统之后，会拉着`WAKE#`一会儿。恢复时内核先撤掉唤醒中断的唤醒设置，再重新打开设备中断（`linux-patches:patches/pcie-pm/0009`），否则低电平触发的`WAKE#`中断会在这段空档里反复触发，一次恢复多出几千到两万多个中断。固件因为收到的东西叫醒系统时（唤醒原因不是`UNSPECIFIED`），`ath11k_wow`唤醒源保持`ath11k.wow_wakeup_ms`毫秒（默认1000，`linux-patches:patches/wifi/0024`），让收包的进程来得及运行，不然Android约0.1秒后就又挂起了。它的`event_count`就是固件叫醒系统的次数，用户态可以拿来给收包规则限流。
+Wi-Fi叫醒系统之后，会拉着`WAKE#`一会儿。恢复时内核先撤掉唤醒中断的唤醒设置，再重新打开设备中断（`linux-patches:patches/pcie-pm/0009`），否则低电平触发的`WAKE#`中断会在这段空档里反复触发，一次恢复多出几千到两万多个中断。固件因为收到的东西叫醒系统时（唤醒原因不是`UNSPECIFIED`），`ath11k_wow`唤醒源保持`ath11k.wow_wakeup_ms`毫秒（默认1000，`linux-patches:flavors/android/patches/wifi/0024`），让收包的进程来得及运行，不然Android约0.1秒后就又挂起了。它的`event_count`就是固件叫醒系统的次数，用户态可以拿来给收包规则限流。
 
 排查：被`WAKE#`叫醒时`/sys/power/pm_wakeup_irq`是`/proc/interrupts`里`0006:01:00.0:wakeup`那一行的中断号。内核开了`CONFIG_ATH11K_DEBUG`时，`echo 2 > /sys/module/ath11k/parameters/debug_mask`之后日志里有`wow wakeup host reason`，`UNSPECIFIED`一般是主机自己醒来时固件的回答，`PATTERN_MATCH_FOUND`是收包规则匹配上了。现在设着的规则看`iw phy phy0 wowlan show`，服务的记录看`logcat -s gaokun3-wifiwake`。
 

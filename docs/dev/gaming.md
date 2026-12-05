@@ -6,8 +6,8 @@
 
 | 方向 | 改动 | 解决的问题与取舍 | 位置 |
 |---|---|---|---|
-| 地址空间 | **39位用户虚拟地址窗口**（`linux-patches:patches/core/0006`） | 主线arm64内核默认给64位进程分配$2^{48}$地址空间，而部分Unity `il2cpp`游戏（如《英雄联盟手游》）假定用户态指针不超过$2^{39}$，启动即崩溃。补丁保持48位页表，将64位进程默认mmap窗口压到39位（`ARM64_USER_MMAP_WINDOW_39`、`ARCH_MMAP_RND_BITS_MAX=24`，与手机一致） | linux-patches（补丁与`config/kernel-config-android.sh`） |
-| 内核版本 | **按应用UID伪装`uname`版本**（`linux-patches:patches/core/0008` + Parts设置） | 部分环境检测只接受4/5/6开头的Android通用内核版本，见到7.x直接判异常。只改变应用进程读到的版本号，系统组件仍读真实版本（见第2节） | `linux-patches:patches/core/0008`、`init.gaokun3.rc`、Parts `AppKernelSettingsActivity`、crdroid-patches |
+| 地址空间 | **39位用户虚拟地址窗口**（`linux-patches:flavors/android/patches/core/0006`） | 主线arm64内核默认给64位进程分配$2^{48}$地址空间，而部分Unity `il2cpp`游戏（如《英雄联盟手游》）假定用户态指针不超过$2^{39}$，启动即崩溃。补丁保持48位页表，将64位进程默认mmap窗口压到39位（`ARM64_USER_MMAP_WINDOW_39`、`ARCH_MMAP_RND_BITS_MAX=24`，与手机一致） | linux-patches（补丁与`flavors/android/config/kernel-config-android.sh`） |
+| 内核版本 | **按应用UID伪装`uname`版本**（`linux-patches:flavors/android/patches/core/0008` + Parts设置） | 部分环境检测只接受4/5/6开头的Android通用内核版本，见到7.x直接判异常。只改变应用进程读到的版本号，系统组件仍读真实版本（见第2节） | `linux-patches:flavors/android/patches/core/0008`、`init.gaokun3.rc`、Parts `AppKernelSettingsActivity`、crdroid-patches |
 | 图形接口 | **按应用在GL_VERSION中报告高通驱动版本**（`crdroid-patches:patches/frameworks-base/0002` + Parts） | 虚幻引擎只在GL_VERSION里读到不低于下限的高通驱动版本（`V@<版本>`）时，才给Adreno 6xx选择开启Vulkan的设备档案；ANGLE的GL_VERSION不含驱动版本，只带Vulkan着色器的游戏（如《无限暖暖》）因此启动即退出。在"设置 → 系统 → GPU驱动兼容"中选定的应用启动时，`GraphicsEnvironment`设置环境变量`ANGLE_GL_VERSION`，使其读到`OpenGL ES 3.2 V@0762.10 (ANGLE 2.1)`；名单存于`Settings.Global`的`gaokun3_angle_gl_version_pkgs`，经`CoreSettingsObserver`传给应用，默认为空。未采用全局属性`debug.angle.gl_version`：Edge等Chromium浏览器自带的ANGLE也会读到它，把WebGL 1的ES 2.0上下文报告为3.2，在Edge上实测WebGL 1因此无法使用 | crdroid-patches、Parts `GlDriverVersionSettingsActivity` |
 | 图形接口 | **SPIR-V的`FMin`、`FMax`与`FClamp`保留无穷大**（上游修正） | 《无限暖暖》所用的虚幻引擎5移动端色调映射用`clamp(x * +Inf, -1, 1)`求符号，着色器没有声明`SignedZeroInfNanPreserve`；Mesa依照规范允许的做法假设不会出现无穷大，删去了这个clamp，输出变为NaN，3D画面全黑。上游的修正让这三种运算总是保留无穷大（详见[`gpu-turnip.md`](gpu-turnip.md)） | 上游Mesa提交`4df9d03`（26.2起包含） |
 | 图形接口 | **原神的深度数据在分块渲染下也写回** | 原神在深度缓冲被invalidate之后仍要读取它（由`TU_DEBUG=sysmem`与`gmem`的对比推断）。经ANGLE时这变成`STORE_OP_DONT_CARE`，Turnip按分块渲染执行的步骤不把深度写回内存，水面在部分帧中整片消失，灌木后方的物体在部分帧中显示到前方。补丁新增driconf选项`tu_dont_care_as_store`，与`tu_dont_care_as_load`一起只对原神打开（详见[`gpu-turnip.md`](gpu-turnip.md)） | gaokun3-dev/mesa的`tu: Add tu_dont_care_as_store and enable it for Genshin Impact` |
@@ -22,9 +22,9 @@
 | 调度 | **Power HAL（lineage-libperfmgr）** | 触摸、启动应用、游戏加载时提高top-app的uclamp下限，HWUI等的ADPF会话按帧耗时调整线程的uclamp；RT任务不再一运行就把整簇CPU拉到最高频率 | `device/huawei/gaokun3/power/`，详见[`power/README.md`](https://github.com/gaokun3-dev/android_device_huawei_gaokun3/blob/lineage-24.0/power/README.md) |
 | 内存 | **开机后不自动压缩全部系统进程**（`crdroid-patches:patches/frameworks-base/0001`） | crDroid（取自CAF）原本在开机20分钟后把全部系统进程的内存回收一遍，SurfaceFlinger、音频服务正在使用的页面被逐出，正在玩游戏时会出现约1秒的剧烈掉帧和爆音。AOSP和LineageOS的正式版本不会自动压缩系统进程，补丁与之一致 | crdroid-patches |
 
-## 2. 按应用UID伪装内核版本（`linux-patches:patches/core/0008`）
+## 2. 按应用UID伪装内核版本（`linux-patches:flavors/android/patches/core/0008`）
 
-在1.0.0-rc.2和rc.3中，旧版`linux-patches:patches/core/0008`直接覆写全局`init_uts_ns`，导致全系统都读到`6.6.30-android15-8-g0a4d3c12b3`。但这会让系统组件也误以为运行在6.6内核上（例如crDroid 13 / Android 17的`netd`在读到6.6版本时会启用未在主线7.2上验证过的L4S BPF路径，`BpfHandler.cpp:174-178`），在`adb shell`和系统设置中也看不到真实内核版本。
+在1.0.0-rc.2和rc.3中，旧版`linux-patches:flavors/android/patches/core/0008`直接覆写全局`init_uts_ns`，导致全系统都读到`6.6.30-android15-8-g0a4d3c12b3`。但这会让系统组件也误以为运行在6.6内核上（例如crDroid 13 / Android 17的`netd`在读到6.6版本时会启用未在主线7.2上验证过的L4S BPF路径，`BpfHandler.cpp:174-178`），在`adb shell`和系统设置中也看不到真实内核版本。
 
 因此现行方案改为**仅对应用UID返回设定的版本串**，可在"设置 → 系统 → 内核版本伪装"中开关或修改，重启后生效：
 
@@ -37,7 +37,7 @@
 部分游戏和反作弊框架会做环境检测。我们的边界原则是**只修正移植遗留的不一致与主线内核缺失的AOSP隐私边界，不伪造硬件证明链，也不单独维护两套发版内核**：
 
 * **纳入镜像的如实修正**：
-  * 补齐主线内核缺失的AOSP netlink隐私边界（`linux-patches:patches/core/0007`：阻止普通应用通过`RTM_GETLINK` / `RTM_GETNEIGH`读取物理MAC与局域网邻居表）；
+  * 补齐主线内核缺失的AOSP netlink隐私边界（`linux-patches:flavors/android/patches/core/0007`：阻止普通应用通过`RTM_GETLINK` / `RTM_GETNEIGH`读取物理MAC与局域网邻居表）；
   * 对齐`Build.FINGERPRINT`尾部的变体段与`ro.build.type=user`（`crdroid-patches:patches/build-make/0001`）；
   * 移除不再使用的SwiftShader `execmem` SELinux规则（硬件Vulkan已由turnip提供）。
 * **不做的事**：

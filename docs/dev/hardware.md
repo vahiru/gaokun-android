@@ -69,7 +69,7 @@ SC8280XP在`gaokun3`上启用了3个DWC3控制器，各自的角色能力不同�
 | `a400000.usb` | `usb_2` | 底部磁吸键盘POGO接口 | 仅`host` | 内部多端口控制器，专用于原装键盘盖 |
 
 - **USB角色切换与休眠行为**：
-  - 本机Type-C控制器由华为EC驱动`ucsi_huawei_gaokun`（`huawei_gaokun_ec.ucsi.0`）上报状态，`linux-patches:patches/ec-usb/0013`将UCSI与`usb_role_sw`解绑，避免EC在连接电脑时误报数据角色把port0切离device模式。
+  - 本机Type-C控制器由华为EC驱动`ucsi_huawei_gaokun`（`huawei_gaokun_ec.ucsi.0`）上报状态，`linux-patches:flavors/android/patches/ec-usb/0013`将UCSI与`usb_role_sw`解绑，避免EC在连接电脑时误报数据角色把port0切离device模式。
   - `a600000.usb-role-switch`的实际Host/Device切换与连接电脑时的防休眠锁（`gaokun3_usbhost`）由用户态USB端口HAL（`vendor.usb-gaokun3`，位于`device/huawei/gaokun3/usb/`）负责。调试时也可直接写入`/sys/class/usb_role/a600000.usb-role-switch/role`。
 
 ## 五、专用固件清单（`/vendor/firmware/`与ramdisk）
