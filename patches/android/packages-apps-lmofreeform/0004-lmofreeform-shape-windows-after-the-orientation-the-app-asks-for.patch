@@ -1,0 +1,426 @@
+From: Akisaira <akisaira@outlook.com>
+Subject: [PATCH] LMOFreeform: shape windows after the orientation the app asks
+ for
+
+A new window's shape depended on the display alone. An activity
+locked to portrait and opened on a landscape display was letterboxed
+in the middle of a landscape window: on a 2560x1600 display, Coolapk's
+main activity would get about 784 of the window's 1600 px. Orientation
+requests do not help there, because the task stack listener only
+reports requests an activity makes at runtime, not the orientation it
+declares.
+
+Requests at runtime swapped the current width and height. Since
+applySize() clamps a size to the screen, a 1600x1120 window turned
+portrait and back came back about 1350x1120. Only
+SCREEN_ORIENTATION_PORTRAIT, LANDSCAPE and SENSOR_LANDSCAPE were
+recognised.
+
+Keep the shape the app asks for: the activity's declared
+screenOrientation when the window opens, then each orientation it
+requests (ActivityInfo.isFixedOrientationPortrait/Landscape()); a
+request for an orientation that is not fixed lets the window follow
+the display again from the next display change. A new window, and a
+window after the display changes, takes the size from measureSize()
+turned to that shape and scaled down, keeping its aspect ratio, to fit
+the screen. When a request turns the window, the size it had in the
+other shape is kept and restored when it turns back; the first turn to
+a shape fits the turned size on the screen. A square window has
+neither shape and is not remembered, so a request gives it the size
+last used in the shape asked for, or else that shape's default size.
+A minimized window is turned as well and shows the new
+shape when it is restored.
+
+A turn keeps the window's top left corner where it was. After a turn
+or a display change the window springs, if needed, to where all of it
+is within the display minus the system bars: makeSureFreeformInScreen()
+only keeps the window's centre on the screen, which left the title bar
+or a resize handle off the screen. Restoring a minimized window does
+the same if a display change or a turn resized it meanwhile, since its
+saved position belongs to the old size. changeOrientation() has no
+callers left and goes away.
+
+The display listener reads the new size from DisplayInfo, but the
+limits come from the window metrics of this context, whose
+configuration can still be that of the old orientation at that point.
+A portrait-locked app turned back to landscape could then keep a
+1120x1600 content on a 1600 px tall screen and be squeezed again. So
+once the configuration changes orientation or screen size, content
+over the limits is fitted to them again, keeping its aspect ratio,
+and the window is kept on the screen. A density change refreshes the
+chrome first, which already clamps the content to the new height of
+the bars one axis at a time, so content that no longer fits only gets
+shorter; the window is then kept on the screen as well.
+
+Assisted-by: Claude:claude-opus-5-5
+Origin: local
+Upstream-Status: Pending
+---
+ .../server/ui/FreeformTaskStackListener.kt    |  32 +--
+ .../freeform/server/ui/FreeformWindow.kt      | 204 +++++++++++++++---
+ 2 files changed, 178 insertions(+), 58 deletions(-)
+
+diff --git a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformTaskStackListener.kt b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformTaskStackListener.kt
+index fe7d2eb..e71c455 100644
+--- a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformTaskStackListener.kt
++++ b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformTaskStackListener.kt
+@@ -10,8 +10,6 @@ import android.view.Surface
+ import com.libremobileos.freeform.server.Debug.dlog
+ import com.libremobileos.freeform.server.LMOFreeformServiceHolder
+ import com.libremobileos.freeform.server.SystemServiceHolder
+-import kotlin.math.max
+-import kotlin.math.min
+ 
+ class FreeformTaskStackListener(
+     private val displayId: Int,
+@@ -22,10 +20,6 @@ class FreeformTaskStackListener(
+ 
+     companion object {
+         private const val TAG = "LMOFreeform/FreeformTaskStackListener"
+-
+-        const val PORTRAIT = 1
+-        const val LANDSCAPE_1 = 0
+-        const val LANDSCAPE_2 = 6
+     }
+ 
+     override fun onTaskStackChanged() {
+@@ -104,30 +98,8 @@ class FreeformTaskStackListener(
+     override fun onActivityRequestedOrientationChanged(taskId: Int, requestedOrientation: Int) {
+         if (taskId == this.taskId) {
+             dlog(TAG, "onActivityRequestedOrientationChanged: $requestedOrientation")
+-            window.postOnHandler {
+-                val max = max(freeformConfig.width, freeformConfig.height)
+-                val min = min(freeformConfig.width, freeformConfig.height)
+-                val maxHangUp = max(freeformConfig.hangUpWidth, freeformConfig.hangUpHeight)
+-                val minHangUp = min(freeformConfig.hangUpWidth, freeformConfig.hangUpHeight)
+-                when (requestedOrientation) {
+-                    PORTRAIT -> {
+-                        dlog(TAG, "PORTRAIT")
+-                        freeformConfig.width = min
+-                        freeformConfig.height = max
+-                        freeformConfig.hangUpWidth = minHangUp
+-                        freeformConfig.hangUpHeight = maxHangUp
+-                    }
+-                    LANDSCAPE_1, LANDSCAPE_2 -> {
+-                        dlog(TAG, "LANDSCAPE")
+-                        freeformConfig.width = max
+-                        freeformConfig.height = min
+-                        freeformConfig.hangUpWidth = maxHangUp
+-                        freeformConfig.hangUpHeight = minHangUp
+-                    }
+-                }
+-                // Resize the freeform display and its buffers along with the view.
+-                applySize(freeformConfig.width, freeformConfig.height)
+-            }
++            val portrait = FreeformWindow.shapeOf(requestedOrientation)
++            window.postOnHandler { turnContent(portrait) }
+         }
+     }
+ 
+diff --git a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt
+index f3a94b2..f33b66e 100644
+--- a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt
++++ b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt
+@@ -2,10 +2,12 @@ package com.libremobileos.freeform.server.ui
+ 
+ import android.annotation.SuppressLint
+ import android.content.BroadcastReceiver
++import android.content.ComponentName
+ import android.content.Context
+ import android.content.Intent
+ import android.content.IntentFilter
+ import android.content.pm.ActivityInfo
++import android.content.pm.PackageManager
+ import android.content.res.Configuration
+ import android.graphics.drawable.Drawable
+ import android.hardware.display.DisplayManager
+@@ -15,6 +17,7 @@ import android.graphics.SurfaceTexture
+ import android.os.Build
+ import android.os.Handler
+ import android.os.Process
++import android.os.UserHandle
+ import android.util.FloatProperty
+ import android.util.Slog
+ import android.view.Display
+@@ -120,6 +123,7 @@ class FreeformWindow(
+                 dlog(TAG, "config changed: ${Configuration.configurationDiffToString(diff)}")
+                 recreateChrome()
+             }
++            if (diff and SCREEN_CONFIG_CHANGES != 0) refitOnScreen()
+         }
+     }
+     // Set once the task went back to the default display, which then must not remove it.
+@@ -147,6 +151,22 @@ class FreeformWindow(
+     private var appIcon: Drawable? = null
+     private var isInitialized = false
+ 
++    /**
++     * Shape the app asks for: portrait (true), landscape (false) or either (null). Starts from the
++     * orientation its activity declares and follows its requests at runtime.
++     */
++    private var appWantsPortrait: Boolean? = null
++
++    /**
++     * Content size last used in each shape (key: portrait), so that turning the window back
++     * restores it instead of turning a size that was cut down to fit the other shape. Cleared
++     * when the display changes.
++     */
++    private val lastSizeByShape = HashMap<Boolean, Pair<Int, Int>>()
++
++    /** Whether a display change or a turn resized the window while it was minimized. */
++    private var resizedWhileMinimized = false
++
+     private val displayManager = context.getSystemService(DisplayManager::class.java)
+     private val displayListener = object : DisplayManager.DisplayListener {
+         private val info = DisplayInfo()
+@@ -164,12 +184,14 @@ class FreeformWindow(
+             defaultDisplayWidth = info.appWidth
+             defaultDisplayHeight = info.appHeight
+             defaultDisplayRotation = info.rotation
+-            measureSize()
+-            changeOrientation()
+-            if (freeformConfig.isHangUp) toMinimizedIcon()
+-            else makeSureFreeformInScreen()
+-            measureScale()
+-            resizeFreeformDisplay()
++            lastSizeByShape.clear()
++            defaultContentSize().let { (width, height) -> applySize(width, height) }
++            if (freeformConfig.isHangUp) {
++                resizedWhileMinimized = true
++                toMinimizedIcon()
++            } else {
++                keepOnScreen()
++            }
+         }
+     }
+ 
+@@ -204,6 +226,16 @@ class FreeformWindow(
+         private const val CHROME_CONFIG_CHANGES = ActivityInfo.CONFIG_UI_MODE or
+                 ActivityInfo.CONFIG_DENSITY or ActivityInfo.CONFIG_FONT_SCALE or
+                 ActivityInfo.CONFIG_ASSETS_PATHS
++        // Changes of the area the window is laid out in, or of the height of its bars.
++        private const val SCREEN_CONFIG_CHANGES = ActivityInfo.CONFIG_ORIENTATION or
++                ActivityInfo.CONFIG_SCREEN_SIZE or ActivityInfo.CONFIG_DENSITY
++
++        /** Shape an orientation asks for: portrait (true), landscape (false) or either (null). */
++        fun shapeOf(orientation: Int): Boolean? = when {
++            ActivityInfo.isFixedOrientationPortrait(orientation) -> true
++            ActivityInfo.isFixedOrientationLandscape(orientation) -> false
++            else -> null
++        }
+     }
+ 
+     init {
+@@ -397,15 +429,136 @@ class FreeformWindow(
+      * Called in system handler
+      */
+     fun maxContentSize(): Pair<Int, Int> {
++        val (areaWidth, areaHeight) = usableArea()
++        return max(1, areaWidth) to max(1, areaHeight - barsHeight())
++    }
++
++    /** Size of the display minus the system bars, the area the window is laid out in. */
++    private fun usableArea(): Pair<Int, Int> {
+         val metrics = windowManager.currentWindowMetrics
+         val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
+             WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout()
+         )
+-        val bars = max(0, topBarView?.layoutParams?.height ?: 0) +
+-                max(0, bottomBarView?.layoutParams?.height ?: 0)
+-        val maxWidth = metrics.bounds.width() - insets.left - insets.right
+-        val maxHeight = metrics.bounds.height() - insets.top - insets.bottom - bars
+-        return max(1, maxWidth) to max(1, maxHeight)
++        return metrics.bounds.width() - insets.left - insets.right to
++                metrics.bounds.height() - insets.top - insets.bottom
++    }
++
++    /** Height of the window's top and bottom bars together. */
++    private fun barsHeight(): Int =
++        max(0, topBarView?.layoutParams?.height ?: 0) + max(0, bottomBarView?.layoutParams?.height ?: 0)
++
++    /**
++     * Moves the window, if needed, so that all of it is within [usableArea] as far as it fits,
++     * with the spring of [makeSureFreeformInScreen], which only keeps its centre on the screen.
++     * The window is centred in that area, offset by windowParams.x and y.
++     * Called in system handler
++     */
++    private fun keepOnScreen() {
++        if (freeformLayout == null || isClosing || isViewRemoved || freeformConfig.isHangUp) return
++        // Start from where the window is, not from where a running spring would take it.
++        cancelPositionSprings()
++        val (areaWidth, areaHeight) = usableArea()
++        val xLimit = max(0, (areaWidth - freeformConfig.width) / 2)
++        val yLimit = max(0, (areaHeight - freeformConfig.height - barsHeight()) / 2)
++        val x = windowParams.x.coerceIn(-xLimit, xLimit)
++        val y = windowParams.y.coerceIn(-yLimit, yLimit)
++        if (x != windowParams.x) xSpring.animateToFinalPosition(x.toFloat())
++        if (y != windowParams.y) ySpring.animateToFinalPosition(y.toFloat())
++    }
++
++    /**
++     * Fits the content into [maxContentSize] again, keeping its aspect ratio, and keeps the window
++     * on the screen, once this context's configuration follows a change of the display. The
++     * display listener can run before that, and so size the window against the bounds and system
++     * bars of the old orientation.
++     * Called in system handler
++     */
++    private fun refitOnScreen() {
++        if (isClosing || isViewRemoved) return
++        val (maxWidth, maxHeight) = maxContentSize()
++        if (freeformConfig.width > maxWidth || freeformConfig.height > maxHeight) {
++            fitContent(freeformConfig.width, freeformConfig.height).let { (width, height) ->
++                applySize(width, height)
++            }
++        }
++        if (freeformConfig.isHangUp) resizedWhileMinimized = true
++        else keepOnScreen()
++    }
++
++    /** [width] x [height] scaled down, keeping its aspect ratio, until it fits [maxContentSize]. */
++    private fun fitContent(width: Int, height: Int): Pair<Int, Int> {
++        val (maxWidth, maxHeight) = maxContentSize()
++        val scale = min(1f, min(maxWidth.toFloat() / width, maxHeight.toFloat() / height))
++        return max(1, (width * scale).roundToInt()) to max(1, (height * scale).roundToInt())
++    }
++
++    /**
++     * Default content size for the display: [measureSize] turned to the shape the app asks for,
++     * so that an activity locked to portrait is not letterboxed in a landscape window, and fitted
++     * on the screen.
++     * Called in system handler
++     */
++    private fun defaultContentSize(): Pair<Int, Int> {
++        measureSize()
++        var width = freeformConfig.width
++        var height = freeformConfig.height
++        val portrait = appWantsPortrait
++        if (portrait != null && (height >= width) != portrait) {
++            width = freeformConfig.height
++            height = freeformConfig.width
++        }
++        return fitContent(width, height)
++    }
++
++    /** Shape the activity being opened declares in its manifest, see [appWantsPortrait]. */
++    private fun declaredShape(): Boolean? {
++        if (appConfig.userId < 0) return null
++        val orientation = runCatching {
++            context.createContextAsUser(UserHandle.of(appConfig.userId), 0).packageManager
++                .getActivityInfo(
++                    ComponentName(appConfig.packageName, appConfig.activityName),
++                    PackageManager.ComponentInfoFlags.of(0L)
++                ).screenOrientation
++        }.getOrElse {
++            Slog.w(TAG, "Cannot read the orientation of ${appConfig.activityName}: $it")
++            return null
++        }
++        return shapeOf(orientation)
++    }
++
++    /**
++     * Turns the window to the shape an orientation request of the app asks for ([portrait], or
++     * null for an orientation that is not fixed), back to the size it last had in that shape if
++     * it had one.
++     * Called in system handler
++     */
++    fun turnContent(portrait: Boolean?) {
++        // An orientation that is not fixed lets the window follow the display again.
++        appWantsPortrait = portrait
++        if (portrait == null || isClosing || isViewRemoved) return
++        val width = freeformConfig.width
++        val height = freeformConfig.height
++        // A square window has neither shape: it is not kept, and turning it would not change it.
++        val shape = if (width == height) null else height > width
++        if (shape == portrait) return
++        if (shape != null) lastSizeByShape[shape] = width to height
++        val (newWidth, newHeight) = lastSizeByShape[portrait]
++            ?: if (shape != null) fitContent(height, width) else defaultContentSize()
++        if (freeformConfig.isHangUp) {
++            applySize(newWidth, newHeight)
++            resizedWhileMinimized = true
++            return
++        }
++        val layout = freeformLayout ?: return
++        cancelPositionSprings()
++        applySize(newWidth, newHeight)
++        // Keep the top left corner where it was, then bring the window back onto the screen if
++        // the turn took part of it off.
++        windowParams.x += (freeformConfig.width - width) / 2
++        windowParams.y += (freeformConfig.height - height) / 2
++        runCatching { windowManager.updateViewLayout(layout, windowParams) }
++            .onFailure { Slog.w(TAG, "updateViewLayout failed: $it") }
++        keepOnScreen()
+     }
+ 
+     /** Smallest width and height, in pixels, that resizing leaves the content. */
+@@ -414,10 +567,11 @@ class FreeformWindow(
+     /**
+      * Gives the content the size [newWidth] x [newHeight], limited to [maxContentSize], and
+      * resizes the view, the freeform display and its buffers together, so that they keep one
+-     * aspect ratio and touches land where they are shown.
++     * aspect ratio and touches land where they are shown. Before the freeform display exists,
++     * [resizeDisplay] is false: it is created with the size in freeformConfig.
+      * Called in system handler
+      */
+-    fun applySize(newWidth: Int, newHeight: Int) {
++    fun applySize(newWidth: Int, newHeight: Int, resizeDisplay: Boolean = true) {
+         val (maxWidth, maxHeight) = maxContentSize()
+         freeformConfig.width = newWidth.coerceIn(1, maxWidth)
+         freeformConfig.height = newHeight.coerceIn(1, maxHeight)
+@@ -430,7 +584,7 @@ class FreeformWindow(
+             }
+         }
+         measureScale()
+-        resizeFreeformDisplay()
++        if (resizeDisplay) resizeFreeformDisplay()
+     }
+ 
+     /**
+@@ -444,6 +598,11 @@ class FreeformWindow(
+             surfaceTextureListener = this@FreeformWindow
+         }
+         if (!inflateChrome()) return false
++        // Chosen only now, since fitting the content on the screen takes the heights of the bars.
++        appWantsPortrait = declaredShape()
++        defaultContentSize().let { (width, height) ->
++            applySize(width, height, resizeDisplay = false)
++        }
+         windowParams.apply {
+             type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+             width = WindowManager.LayoutParams.WRAP_CONTENT
+@@ -700,11 +859,14 @@ class FreeformWindow(
+             showMinimizedViews(false)
+             freeformConfig.isHangUp = false
+             view.setOnTouchListener(this)
++            // The saved position belongs to the size the window had when it was minimized.
++            if (resizedWhileMinimized) keepOnScreen()
+         } else {
+             freeformConfig.apply {
+                 notInHangUpX = windowParams.x
+                 notInHangUpY = windowParams.y
+             }
++            resizedWhileMinimized = false
+             showMinimizedViews(true)
+             windowParams.flags = windowParams.flags and
+                     WindowManager.LayoutParams.FLAG_ALT_FOCUSABLE_IM.inv()
+@@ -791,20 +953,6 @@ class FreeformWindow(
+         }
+     }
+ 
+-    /**
+-     * Change freeform orientation
+-     * Called in system handler
+-     */
+-    fun changeOrientation() {
+-        val rootView = freeformRootView ?: return
+-        if (freeformConfig.isHangUp) return
+-
+-        rootView.layoutParams = rootView.layoutParams.apply {
+-            width = freeformConfig.width
+-            height = freeformConfig.height
+-        }
+-    }
+-
+     private fun isSidebarAllApps() =
+         appConfig.packageName == SIDEBAR_PACKAGE && appConfig.activityName == ALL_APP_ACTIVITY
+ 

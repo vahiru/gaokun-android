@@ -15,8 +15,8 @@ After a resize the two could end up with different aspect ratios:
 * A WRAP_CONTENT window is measured within the display minus the
   system bars, so whatever did not fit was squeezed: the top bar shrank
   to a few pixels and the view no longer had the aspect ratio of the
-  display it shows, e.g. a 1840x1397 view for a 1600x1600 display.
-  The picture was stretched sideways.
+  display it shows, e.g. a view about 1840x1400 showing a 1600x1600
+  display. The picture was stretched sideways.
 * onTouch() scaled both axes by freeformConfig.scale, which was
   computed for the unclamped size, so taps reached the app above where
   they were shown and opened the wrong item.
@@ -28,8 +28,10 @@ display minus the system bars and the window's own bars, and
 applySize(), which clamps a size to it and then resizes the view, the
 freeform display and its buffers together. Resizing, the clamp in
 makeSureFreeformInScreen() and orientation requests now go through
-applySize(); dragging already stops at the limit. Touches are mapped
-per axis from the view's actual size to the display's size.
+applySize(); dragging already stops at the limit. So does refreshing
+the chrome, since a density change gives the bars a new height.
+Touches are mapped per axis from the view's actual size to the
+display's size.
 
 maxContentSize() takes the system bars from the display's window
 metrics. The window's own insets would not do: they only cover the
@@ -40,41 +42,38 @@ Assisted-by: Claude:claude-opus-5-5
 Origin: local
 Upstream-Status: Pending
 ---
- .../server/ui/FreeformTaskStackListener.kt    |  6 +-
- .../freeform/server/ui/FreeformWindow.kt      | 74 ++++++++++++++++---
- .../freeform/server/ui/TouchListener.kt       | 23 +++---
- 3 files changed, 81 insertions(+), 22 deletions(-)
+ .../server/ui/FreeformTaskStackListener.kt    |  3 +-
+ .../freeform/server/ui/FreeformWindow.kt      | 66 ++++++++++++++++---
+ .../freeform/server/ui/TouchListener.kt       | 15 +++--
+ 3 files changed, 69 insertions(+), 15 deletions(-)
 
 diff --git a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformTaskStackListener.kt b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformTaskStackListener.kt
-index e36517f..37f7fad 100644
+index aa64c1a..fe7d2eb 100644
 --- a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformTaskStackListener.kt
 +++ b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformTaskStackListener.kt
-@@ -124,7 +124,11 @@ class FreeformTaskStackListener(
-                     window.freeformConfig.hangUpHeight = minHangUp
+@@ -125,7 +125,8 @@ class FreeformTaskStackListener(
+                         freeformConfig.hangUpHeight = minHangUp
+                     }
                  }
-             }
--            window.handler.post { window.changeOrientation() }
-+            window.handler.post {
+-                changeOrientation()
 +                // Resize the freeform display and its buffers along with the view.
-+                window.applySize(window.freeformConfig.width, window.freeformConfig.height)
-+                if (window.freeformConfig.isHangUp) window.changeOrientation()
-+            }
++                applySize(freeformConfig.width, freeformConfig.height)
+             }
          }
      }
- 
 diff --git a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt
-index f8c24ab..e2d836f 100644
+index b89ece5..6deabe0 100644
 --- a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt
 +++ b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt
-@@ -19,6 +19,7 @@ import android.view.Surface
+@@ -26,6 +26,7 @@ import android.view.Surface
  import android.view.TextureView
  import android.view.View
  import android.view.ViewGroup
 +import android.view.WindowInsets
  import android.view.WindowManager
+ import android.view.animation.PathInterpolator
  import android.widget.FrameLayout
- import android.widget.ImageView
-@@ -217,9 +218,15 @@ class FreeformWindow(
+@@ -320,9 +321,15 @@ class FreeformWindow(
  
      @SuppressLint("ClickableViewAccessibility")
      override fun onTouch(view: View, event: MotionEvent): Boolean {
@@ -91,7 +90,7 @@ index f8c24ab..e2d836f 100644
          }
          newEvent.transform(scaleMatrix)
          newEvent.setSource(InputDevice.SOURCE_TOUCHSCREEN)
-@@ -276,6 +283,57 @@ class FreeformWindow(
+@@ -380,6 +387,48 @@ class FreeformWindow(
          }
      }
  
@@ -134,56 +133,56 @@ index f8c24ab..e2d836f 100644
 +            }
 +        }
 +        measureScale()
-+        LMOFreeformServiceHolder.resizeFreeform(
-+            this,
-+            freeformConfig.freeformWidth,
-+            freeformConfig.freeformHeight,
-+            freeformConfig.densityDpi
-+        )
-+        freeformView?.surfaceTexture?.setDefaultBufferSize(
-+            freeformConfig.freeformWidth,
-+            freeformConfig.freeformHeight
-+        )
++        resizeFreeformDisplay()
 +    }
 +
      /**
       * Called in system handler
       */
-@@ -417,16 +475,12 @@ class FreeformWindow(
+@@ -522,7 +571,8 @@ class FreeformWindow(
+                 visibility = View.INVISIBLE
+             }
+         }
+-        resizeFreeformDisplay()
++        // The bars may have changed height with the density.
++        applySize(freeformConfig.width, freeformConfig.height)
+     }
+ 
+     fun setHiddenForRecents(hidden: Boolean) {
+@@ -684,16 +734,12 @@ class FreeformWindow(
       * Called in uiHandler
       */
      fun makeSureFreeformInScreen() {
 -        val rootView = freeformRootView ?: return
--        
 +        if (freeformRootView == null) return
-+
-         if (!freeformConfig.isHangUp) {
--            val maxWidth = defaultDisplayWidth
--            val maxHeight = (defaultDisplayHeight * 0.9).roundToInt()
--            if (rootView.layoutParams.width > maxWidth || rootView.layoutParams.height > maxHeight) {
--                rootView.layoutParams = rootView.layoutParams.apply {
--                    width = min(rootView.width, maxWidth)
--                    height = min(rootView.height, maxHeight)
--                }
-+            val (maxWidth, maxHeight) = maxContentSize()
-+            if (freeformConfig.width > maxWidth || freeformConfig.height > maxHeight) {
-+                applySize(freeformConfig.width, freeformConfig.height)
-             }
+         if (freeformConfig.isHangUp) return
+ 
+-        val maxWidth = defaultDisplayWidth
+-        val maxHeight = (defaultDisplayHeight * 0.9).roundToInt()
+-        if (rootView.layoutParams.width > maxWidth || rootView.layoutParams.height > maxHeight) {
+-            rootView.layoutParams = rootView.layoutParams.apply {
+-                width = min(rootView.width, maxWidth)
+-                height = min(rootView.height, maxHeight)
+-            }
++        val (maxWidth, maxHeight) = maxContentSize()
++        if (freeformConfig.width > maxWidth || freeformConfig.height > maxHeight) {
++            applySize(freeformConfig.width, freeformConfig.height)
          }
-         if (windowParams.x < -(defaultDisplayWidth / 2)) FreeformAnimation.moveInScreenAnimator(windowParams.x, -(defaultDisplayWidth / 2), 300, true, this)
+         val x = windowParams.x.coerceIn(-(defaultDisplayWidth / 2), defaultDisplayWidth / 2)
+         val y = windowParams.y.coerceIn(-(defaultDisplayHeight / 2), defaultDisplayHeight / 2)
 diff --git a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/TouchListener.kt b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/TouchListener.kt
-index e2786ba..318f319 100644
+index c5e7c22..bbdcc17 100644
 --- a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/TouchListener.kt
 +++ b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/TouchListener.kt
-@@ -10,6 +10,7 @@ import android.view.View
- import com.libremobileos.freeform.server.LMOFreeformServiceHolder
+@@ -11,6 +11,7 @@ import com.libremobileos.freeform.server.LMOFreeformServiceHolder
  import com.libremobileos.freeform.server.SystemServiceHolder
+ import kotlin.math.abs
  import kotlin.math.max
 +import kotlin.math.min
  import kotlin.math.roundToInt
  
  class MoveTouchListener(
-@@ -88,6 +89,8 @@ class RightViewClickListener(private val displayId: Int) : View.OnClickListener
+@@ -91,6 +92,8 @@ class RightViewClickListener(private val window: FreeformWindow) : View.OnClickL
  class ScaleTouchListener(private val window: FreeformWindow, private val isRight: Boolean = true): View.OnTouchListener {
      private var startX = 0.0f
      private var startY = 0.0f
@@ -192,7 +191,7 @@ index e2786ba..318f319 100644
      @SuppressLint("ClickableViewAccessibility")
      override fun onTouch(v: View, event: MotionEvent): Boolean {
          val rootView = window.freeformRootView ?: return true
-@@ -98,6 +101,11 @@ class ScaleTouchListener(private val window: FreeformWindow, private val isRight
+@@ -101,6 +104,11 @@ class ScaleTouchListener(private val window: FreeformWindow, private val isRight
              MotionEvent.ACTION_DOWN -> {
                  startX = event.rawX
                  startY = event.rawY
@@ -204,7 +203,7 @@ index e2786ba..318f319 100644
                  rootView.visibility = View.INVISIBLE
                  veilView.visibility = View.VISIBLE
              }
-@@ -111,23 +119,16 @@ class ScaleTouchListener(private val window: FreeformWindow, private val isRight
+@@ -114,20 +122,19 @@ class ScaleTouchListener(private val window: FreeformWindow, private val isRight
                          if (xDelta < 0) width = height
                          else height = width
                      }
@@ -215,20 +214,16 @@ index e2786ba..318f319 100644
                  startY = event.rawY
              }
              MotionEvent.ACTION_UP -> {
--                freeformView.surfaceTexture?.let { surfaceTexture ->
+                 if (freeformView.surfaceTexture != null) {
 -                    window.freeformConfig.width = rootView.layoutParams.width
 -                    window.freeformConfig.height = rootView.layoutParams.height
-+                if (freeformView.surfaceTexture != null) {
 +                    window.applySize(rootView.layoutParams.width, rootView.layoutParams.height)
-                     window.handler.post { window.makeSureFreeformInScreen() }
+                     window.postOnHandler {
+                         makeSureFreeformInScreen()
+                         onUserInteraction()
+                     }
 -                    window.measureScale()
--                    LMOFreeformServiceHolder.resizeFreeform(
--                        window,
--                        window.freeformConfig.freeformWidth,
--                        window.freeformConfig.freeformHeight,
--                        window.freeformConfig.densityDpi
--                    )
--                    surfaceTexture.setDefaultBufferSize(window.freeformConfig.freeformWidth, window.freeformConfig.freeformHeight)
+-                    window.resizeFreeformDisplay()
                      // Delay the unveiling until after the scaling is complete
-                     window.handler.postDelayed({
+                     rootView.postDelayed({
                          rootView.visibility = View.VISIBLE
