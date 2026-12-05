@@ -9,40 +9,24 @@ a landscape display got the portrait formula: on a 2560x1600 panel the
 window was 1792x640 and its freeform display 2560x914, so an activity
 locked to portrait was letterboxed into a 326x914 column. Rotated to
 portrait, the display got the landscape formula, which asked for
-content 6554 px wide.
+content more than 6000 px wide.
 
 Decide portrait or landscape from the display's width and height, as
-setSidebarAwarePosition() already does. defaultDisplayRotation had no
-other reader and goes away.
+setSidebarAwarePosition() already does. The display listener still
+uses defaultDisplayRotation to notice when the display turns.
 
 Assisted-by: Claude:claude-opus-5-5
 Origin: local
 Upstream-Status: Pending
 ---
- .../com/libremobileos/freeform/server/ui/FreeformWindow.kt | 7 +++----
- 1 file changed, 3 insertions(+), 4 deletions(-)
+ .../com/libremobileos/freeform/server/ui/FreeformWindow.kt   | 5 +++--
+ 1 file changed, 3 insertions(+), 2 deletions(-)
 
 diff --git a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt
-index f4d8dcc..f8c24ab 100644
+index 1f82307..b89ece5 100644
 --- a/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt
 +++ b/freeform-server/src/main/java/com/libremobileos/freeform/server/ui/FreeformWindow.kt
-@@ -55,7 +55,6 @@ class FreeformWindow(
-     private var displayId = Display.INVALID_DISPLAY
-     var defaultDisplayWidth = context.resources.displayMetrics.widthPixels
-     var defaultDisplayHeight = context.resources.displayMetrics.heightPixels
--    var defaultDisplayRotation = context.display.rotation
-     private val hangUpGestureListener = HangUpGestureListener(this)
-     private val defaultDisplayInfo = DisplayInfo()
-     private val destroyRunnable = Runnable { destroy("destroyRunnable", true) }
-@@ -69,7 +68,6 @@ class FreeformWindow(
-             dlog(TAG, "onRotationChanged($rotation)")
-             defaultDisplayWidth = context.resources.displayMetrics.widthPixels
-             defaultDisplayHeight = context.resources.displayMetrics.heightPixels
--            defaultDisplayRotation = context.display.rotation
-             measureSize()
-             handler.post {
-                 changeOrientation()
-@@ -251,8 +249,9 @@ class FreeformWindow(
+@@ -353,8 +353,9 @@ class FreeformWindow(
      }
  
      fun measureSize() {
